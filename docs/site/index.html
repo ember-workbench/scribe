@@ -330,7 +330,7 @@ export const pin = defineCommand({
 <p>The command server for Rails, with the command log and undo, the search endpoint, scoped search keys and indexers.</p></div>
 <span class="wo-status is-ok">On RubyGems · 1.0.0</span></div>
 <div class="wo-install"><code>bundle add scribe-rails</code><button type="button" class="wo-copy" data-copy="bundle add scribe-rails" hidden>Copy</button></div>
-<pre class="wo-snippet"><code class="language-ruby">class RenameNote &lt; Scribe::Command
+<pre class="wo-snippet" tabindex="0"><code class="language-ruby">class RenameNote &lt; Scribe::Command
   id &quot;note.rename&quot;
   title &quot;Rename the note&quot;
   needs :note
@@ -358,7 +358,7 @@ end</code></pre>
 <p>The command server for Django, with the command log and undo, the search view, scoped search keys and indexers.</p></div>
 <span class="wo-status is-ok">On PyPI · 1.0.0</span></div>
 <div class="wo-install"><code>pip install scribe-django</code><button type="button" class="wo-copy" data-copy="pip install scribe-django" hidden>Copy</button></div>
-<pre class="wo-snippet"><code class="language-python">@command(&quot;note.rename&quot;, &quot;Rename the note&quot;, needs=[&quot;note&quot;], undoable=True,
+<pre class="wo-snippet" tabindex="0"><code class="language-python">@command(&quot;note.rename&quot;, &quot;Rename the note&quot;, needs=[&quot;note&quot;], undoable=True,
          arguments={&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;title&quot;: TITLE}, &quot;required&quot;: [&quot;title&quot;]})
 def rename(ctx: RunContext) -&gt; None:
     note = Note.objects.get(pk=ctx.context[&quot;note&quot;])
@@ -379,7 +379,7 @@ def rename(ctx: RunContext) -&gt; None:
 <p>The command router for FastAPI, with the command log and undo, the search route, scoped search keys and indexers.</p></div>
 <span class="wo-status is-ok">On PyPI · 1.0.0</span></div>
 <div class="wo-install"><code>pip install scribe-fastapi</code><button type="button" class="wo-copy" data-copy="pip install scribe-fastapi" hidden>Copy</button></div>
-<pre class="wo-snippet"><code class="language-python">from scribe_fastapi import Scribe
+<pre class="wo-snippet" tabindex="0"><code class="language-python">from scribe_fastapi import Scribe
 from scribe_fastapi.models import metadata
 
 metadata.create_all(engine)  # or add `metadata` to the target metadata of Alembic
@@ -397,7 +397,7 @@ scribe.mount(app, prefix=&quot;/scribe&quot;)</code></pre>
 <p>The command server for Laravel, with the command log and undo, the search route, scoped search keys and indexers.</p></div>
 <span class="wo-status is-ok">On Packagist · v1.0.0</span></div>
 <div class="wo-install"><code>composer require joegaudet/scribe-laravel</code><button type="button" class="wo-copy" data-copy="composer require joegaudet/scribe-laravel" hidden>Copy</button></div>
-<pre class="wo-snippet"><code class="language-php">final class RenameNote extends Command
+<pre class="wo-snippet" tabindex="0"><code class="language-php">final class RenameNote extends Command
 {
     public string $id = 'note.rename';
     public string $title = 'Rename the note';
@@ -428,7 +428,7 @@ Scribe::commands([RenameNote::class]);</code></pre>
 <p>Mounts the Node command server, @scribe-ts/server, in an Express app.</p></div>
 <span class="wo-status is-ok">On npm · 1.1.0</span></div>
 <div class="wo-install"><code>npm install @scribe-ts/server @scribe-ts/express</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/server @scribe-ts/express" hidden>Copy</button></div>
-<pre class="wo-snippet"><code class="language-typescript">import express from 'express'
+<pre class="wo-snippet" tabindex="0"><code class="language-typescript">import express from 'express'
 import { scribe, scribeErrors, scribeWrites } from '@scribe-ts/express'
 
 app.use('/scribe', scribe(server))
@@ -445,7 +445,7 @@ app.use(scribeErrors(server))</code></pre>
 <p>Registers the Node command server, @scribe-ts/server, in a Fastify app.</p></div>
 <span class="wo-status is-ok">On npm · 1.1.0</span></div>
 <div class="wo-install"><code>npm install @scribe-ts/server @scribe-ts/fastify</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/server @scribe-ts/fastify" hidden>Copy</button></div>
-<pre class="wo-snippet"><code class="language-typescript">import Fastify from 'fastify'
+<pre class="wo-snippet" tabindex="0"><code class="language-typescript">import Fastify from 'fastify'
 import { scribe, scribeWrites } from '@scribe-ts/fastify'
 
 const app = Fastify()
@@ -465,7 +465,7 @@ await app.register(async scope =&gt; {
 <p>Mounts the Node command server, @scribe-ts/server, in a Hono app.</p></div>
 <span class="wo-status is-ok">On npm · 1.1.0</span></div>
 <div class="wo-install"><code>npm install @scribe-ts/server @scribe-ts/hono</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/server @scribe-ts/hono" hidden>Copy</button></div>
-<pre class="wo-snippet"><code class="language-typescript">import { Hono } from 'hono'
+<pre class="wo-snippet" tabindex="0"><code class="language-typescript">import { Hono } from 'hono'
 import { scribe, scribeWrites } from '@scribe-ts/hono'
 
 const app = new Hono()
@@ -482,7 +482,7 @@ app.patch('/notes/:id', scribeWrites(server), updateNote)</code></pre>
 <p>Serves the Node command server, @scribe-ts/server, from Next.js route handlers.</p></div>
 <span class="wo-status is-ok">On npm · 1.1.0</span></div>
 <div class="wo-install"><code>npm install @scribe-ts/server @scribe-ts/next</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/server @scribe-ts/next" hidden>Copy</button></div>
-<pre class="wo-snippet"><code class="language-typescript">// app/scribe/[...path]/route.ts
+<pre class="wo-snippet" tabindex="0"><code class="language-typescript">// app/scribe/[...path]/route.ts
 import { scribeRoutes } from '@scribe-ts/next'
 export const { GET, POST } = scribeRoutes(server)
 

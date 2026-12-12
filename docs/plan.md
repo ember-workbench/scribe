@@ -56,6 +56,7 @@ has an ADR in `docs/adr/`.
 | 29  | Dogfood           | The guide uses the Scribe palette (Cmd+K) and the in-browser index. The marketing page shows the Neon demo.                       |
 | 30  | Mode              | Autonomous to release. Draft PRs. I return with the one release command.                                                          |
 | 31  | Quality bar       | Each component has a harness test and Jig stories. The project has a marketing site and a guide like the other projects.          |
+| 32  | Duo rail          | A `<PaletteTrigger>` opens the palette by touch. On the iPhone Duo outer screen it goes into the Joinery shell rail (ADR 0018).   |
 
 ## Quality bar for every component
 
@@ -258,6 +259,19 @@ server, all checked by the conformance suites. The later milestones fan out.
 - The `workbench` CLI: find wheels under `python/*/pyproject.toml` and the Laravel package,
   next to the npm packages and gems. Show their versions in `workbench status`.
 - Add `joegaudet/scribe:~/dev/scribe` to `repos.txt` when the GitHub repo exists.
+
+### M15: The palette on the iPhone Duo (ADR 0018, proposed)
+
+Starts when Joinery releases the shell rail (joegaudet/ember-joinery#60).
+
+1. The maintainer moves Scribe to that Joinery release and runs `pnpm gate`.
+2. `<PaletteTrigger>` in `@scribe-ts/palette`, with its harness, render tests and stories.
+3. `@rail`: the button in `<ShellToolbarItems>`. Tests with `setupSystemRail(hooks)`.
+4. The dialog keeps clear of the rail. A Duo story with `@toolbar="on"`.
+5. The rail button of the standalone build, from `isRailInset()`.
+6. A guide page ("The iPhone Duo"), the rail button in the guide shell, a line on the
+   marketing page, and a changeset for `@scribe-ts/palette` and `@scribe-ts/test-support`.
+7. A check on a real Duo, then the release.
 
 ## Toolchain checks
 

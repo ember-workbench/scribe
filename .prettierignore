@@ -24,3 +24,10 @@ scripts/workbench-footer/
 docs/site/workbench-footer.css
 docs-app/app/styles/workbench-footer.css
 docs-app/app/components/workbench-footer.gts
+# The Ember Workbench "Works on" rack: a copy of the kit, the files it writes, and its settings,
+# which `--registries` writes. Change workbench-works-on.json, then run
+# `node scripts/workbench-works-on/works-on.mjs`.
+scripts/workbench-works-on/
+docs/site/workbench-works-on.css
+docs/site/workbench-works-on.js
+workbench-works-on.json

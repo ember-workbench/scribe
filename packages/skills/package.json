@@ -16,7 +16,7 @@
     "url": "git+https://github.com/joegaudet/scribe.git",
     "directory": "packages/skills"
   },
-  "homepage": "https://joegaudet.com/scribe/",
+  "homepage": "https://ember-workbench.dev/scribe/",
   "bugs": "https://github.com/joegaudet/scribe/issues",
   "type": "module",
   "types": "./dist/index.d.ts",

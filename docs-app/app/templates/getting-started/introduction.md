@@ -9,4 +9,4 @@ FastAPI, Next.js, Node and Laravel.
 ## Status
 
 Scribe is in development. This guide changes with each milestone of the
-[plan](https://github.com/joegaudet/scribe/blob/main/docs/plan.md).
+[plan](https://github.com/ember-workbench/scribe/blob/main/docs/plan.md).

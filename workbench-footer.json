@@ -4,7 +4,7 @@
   "links": [
     ["Guide", "guide/"],
     ["Stories", "stories/"],
-    ["GitHub", "https://github.com/joegaudet/scribe"],
+    ["GitHub", "https://github.com/ember-workbench/scribe"],
     ["llms.txt", "llms.txt"]
   ],
   "targets": [

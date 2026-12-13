@@ -146,7 +146,7 @@ export function createApp(pool: pg.Pool, options: { jwk?: string; origins?: stri
         id: 'nav.github',
         title: 'Go to the GitHub repo',
         section: 'go-to',
-        run: () => ({ href: 'https://github.com/joegaudet/scribe' }),
+        run: () => ({ href: 'https://github.com/ember-workbench/scribe' }),
       }),
       defineCommand({
         id: 'book.open',

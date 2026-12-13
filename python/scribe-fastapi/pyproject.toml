@@ -14,7 +14,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://ember-workbench.dev/scribe/"
-Source = "https://github.com/joegaudet/scribe/tree/main/python/scribe-fastapi"
+Source = "https://github.com/ember-workbench/scribe/tree/main/python/scribe-fastapi"
 
 [dependency-groups]
 dev = [

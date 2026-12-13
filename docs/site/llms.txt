@@ -53,4 +53,4 @@
 
 - Guide: https://ember-workbench.dev/scribe/guide/
 - Stories: https://ember-workbench.dev/scribe/stories/
-- Protocol: https://github.com/joegaudet/scribe/blob/main/docs/protocol.md
+- Protocol: https://github.com/ember-workbench/scribe/blob/main/docs/protocol.md

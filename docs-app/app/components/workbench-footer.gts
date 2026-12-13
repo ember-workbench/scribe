@@ -8,7 +8,7 @@ const WorkbenchFooter = <template>
 <li><a href="https://ember-workbench.dev/scribe/">Home</a></li>
 <li><a href="https://ember-workbench.dev/scribe/guide/">Guide</a></li>
 <li><a href="https://ember-workbench.dev/scribe/stories/">Stories</a></li>
-<li><a href="https://github.com/joegaudet/scribe">GitHub</a></li>
+<li><a href="https://github.com/ember-workbench/scribe">GitHub</a></li>
 <li><a href="https://ember-workbench.dev/scribe/llms.txt">llms.txt</a></li>
 </ul>
 </div>

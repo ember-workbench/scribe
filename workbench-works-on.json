@@ -1,7 +1,7 @@
 {
   "tool": "scribe",
   "name": "Scribe",
-  "repo": "https://github.com/joegaudet/scribe",
+  "repo": "https://github.com/ember-workbench/scribe",
   "branch": "main",
   "accent": [
     "#4338ca",

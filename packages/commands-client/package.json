@@ -6,11 +6,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/scribe.git",
+    "url": "git+https://github.com/ember-workbench/scribe.git",
     "directory": "packages/commands-client"
   },
   "homepage": "https://ember-workbench.dev/scribe/",
-  "bugs": "https://github.com/joegaudet/scribe/issues",
+  "bugs": "https://github.com/ember-workbench/scribe/issues",
   "keywords": [
     "search",
     "command-palette",

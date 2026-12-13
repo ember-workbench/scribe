@@ -25,7 +25,10 @@ module('Unit | routablePath', function () {
     assert.strictEqual(routablePath('/scribe/', HERE, ROOT), undefined, 'the project site')
     assert.strictEqual(routablePath('/scribe/demo/', HERE, ROOT), undefined, 'the demo')
     assert.strictEqual(routablePath('/real-enums/', HERE, ROOT), undefined)
-    assert.strictEqual(routablePath('https://github.com/ember-workbench/scribe', HERE, ROOT), undefined)
+    assert.strictEqual(
+      routablePath('https://github.com/ember-workbench/scribe', HERE, ROOT),
+      undefined,
+    )
   })
 
   test('a jump to a heading on this page is left to the browser', function (assert) {

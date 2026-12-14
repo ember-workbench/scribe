@@ -1,5 +1,5 @@
 {
-  "repo": "joegaudet/scribe",
+  "repo": "ember-workbench/scribe",
   "node": "24.11.1",
   "npm": {
     "packages": "packages/*",

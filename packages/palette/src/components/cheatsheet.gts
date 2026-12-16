@@ -3,7 +3,7 @@ import { Kbd } from '@ember-joinery/ember'
 import { available, type Command } from '../command.ts'
 import { contexts as pageContexts, type ContextRegistry } from '../context.ts'
 import { keyLabels } from '../keys.ts'
-import { SECTIONS, type Section } from '../machine.ts'
+import { bySection, mergeSections, sectionOf, type Section } from '../sections.ts'
 import { sectionTitle, translate } from '../i18n.ts'
 import { messages } from '../messages.ts'
 
@@ -28,25 +28,17 @@ interface Row {
 export default class Cheatsheet extends Component<CheatsheetSignature> {
   get groups(): { title: string; rows: Row[] }[] {
     const context = (this.args.contexts ?? pageContexts).contextFor(document.activeElement)
-    const known = new Map(SECTIONS.map(section => [section.id, section]))
-    for (const section of this.args.sections ?? []) known.set(section.id, section)
     const commands = this.args.commands.filter(
       command => command.keys?.length && !command.surface && available(command, context),
     )
-    const sectionOf = (command: Command) =>
-      command.section ?? (command.needs?.length ? 'page' : 'app')
-    return [...known.values()]
-      .sort((a, b) => a.rank - b.rank)
-      .map(section => ({
-        title: sectionTitle(this, section),
-        rows: commands
-          .filter(command => sectionOf(command) === section.id)
-          .map(command => ({
-            title: command.title,
-            labels: keyLabels(command.keys![0]!, this.args.mac),
-          })),
-      }))
-      .filter(group => group.rows.length > 0)
+    // As in the palette: a section that is not known comes after the known sections.
+    return bySection(commands, sectionOf, mergeSections(this.args.sections)).map(group => ({
+      title: sectionTitle(this, group),
+      rows: group.items.map(command => ({
+        title: command.title,
+        labels: keyLabels(command.keys![0]!, this.args.mac),
+      })),
+    }))
   }
 
   join = (labels: string[]) => labels.join(' ')

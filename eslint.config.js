@@ -4,7 +4,7 @@ import ember from 'eslint-plugin-ember/recommended'
 import prettier from 'eslint-config-prettier'
 import globals from 'globals'
 
-// The Ember packages and apps. The other packages are plain TypeScript (CLAUDE.md).
+// The Ember packages and apps. The other packages are plain TypeScript (AGENTS.md).
 const emberFiles = ['packages/ember/**', 'packages/palette/**', 'docs-app/**', 'test-app/**']
 
 export default tseslint.config(

@@ -50,6 +50,7 @@ export interface SearchOptions<T extends Doc = Doc, F extends keyof T & string =
   /** The first query, page and refinements, for example from the URL. */
   q?: string
   page?: number
+  /** A refinement of a field that is not a facet of the index or of `facets` is ignored. */
   refinements?: Refinements<F>
   /** Called after each change of the query, page or refinements. */
   onChange?: (params: SearchParams<F>) => void
@@ -113,7 +114,7 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
     this.options = options
     this.q = options.q ?? ''
     this.page = options.page ?? 1
-    this.refinements = options.refinements ?? {}
+    this.refinements = this.facetRefinements(options.refinements ?? {})
     associateDestroyableChild(parent, this)
     registerDestructor(this, () => this.cancel())
     this.run()
@@ -219,6 +220,21 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
   cancel(): void {
     this.clearTimer()
     this.controller?.abort()
+  }
+
+  /**
+   * The refinements of the facets of the index and of `facets`. A field name can come from a
+   * URL, and some providers write it into the filter text as it is.
+   */
+  private facetRefinements(refinements: Refinements<F>): Refinements<F> {
+    const { index, facets = [] } = this.options
+    const isFacet = (field: string): field is F =>
+      [...index.facets, ...facets].some(facet => facet === field)
+    const kept: Refinements<F> = {}
+    for (const [field, values] of Object.entries<string[] | undefined>(refinements)) {
+      if (values && isFacet(field)) kept[field] = values
+    }
+    return kept
   }
 
   /** Tells the host of a change by the user. The first search is not a change. */

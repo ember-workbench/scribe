@@ -8,6 +8,7 @@ import {
   type SearchResult,
 } from '@scribe-ts/core'
 import { Machine } from '@switchyard-ts/core'
+import { searchQueryParams } from '../src/query-params.ts'
 import { SearchPhase, SearchState, type SearchOptions } from '../src/search-state.ts'
 
 interface Book extends Doc {
@@ -211,6 +212,26 @@ describe('SearchState', () => {
   it('sends no filter for a facet that has no list of values', () => {
     make({ refinements: { genre: undefined } })
     expect(provider.last().query.filter).toBeUndefined()
+  })
+
+  it('ignores a first refinement of a field that is not a facet', () => {
+    // The keys of the `refine` query param are text of the user.
+    const { refinements } = searchQueryParams<'genre'>().parse({
+      refine: '{"genre":["g"],"title:=`x` || genre":["y"]}',
+    })
+    const state = make({ refinements })
+    expect(state.refinements).toEqual({ genre: ['g'] })
+    expect(provider.last().query.filter).toEqual({ field: 'genre', op: 'in', value: ['g'] })
+  })
+
+  it('keeps a first refinement of a facet of the `facets` option', () => {
+    const plain = defineIndex<Book>()({ name: 'books', searchable: ['title'] })
+    const state = new SearchState<Book, 'genre'>(
+      {},
+      { provider, index: plain, facets: ['genre'], refinements: { genre: ['g'] } },
+    )
+    states.push(state)
+    expect(provider.last().query.filter).toEqual({ field: 'genre', op: 'in', value: ['g'] })
   })
 
   it('starts from the given query, page and refinements, and tells each change', async () => {

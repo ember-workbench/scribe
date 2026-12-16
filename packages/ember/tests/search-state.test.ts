@@ -142,6 +142,19 @@ describe('SearchState', () => {
     expect(state.error).toBeNull()
   })
 
+  it('is empty only when the last search is done and found nothing', async () => {
+    const state = make()
+    expect(state.isEmpty).toBe(false)
+    provider.last().resolve(result([]))
+    await settle()
+    expect(state.isEmpty).toBe(true)
+    state.setPage(2)
+    expect(state.isEmpty).toBe(false)
+    provider.last().resolve(result(['Dune']))
+    await settle()
+    expect(state.isEmpty).toBe(false)
+  })
+
   it('keeps its status in a Switchyard machine', async () => {
     const state = make()
     expect(state.machine).toBeInstanceOf(Machine)

@@ -148,7 +148,7 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
 
   /** True when the last search is done and found nothing. */
   get isEmpty(): boolean {
-    return this.status === 'ready' && this.result !== null && this.total === 0
+    return this.machine.matches(SearchPhase.Ready) && this.result !== null && this.total === 0
   }
 
   /** Sets the typed text. The search runs after the debounce, from page 1. */

@@ -10,7 +10,13 @@ const OTHER = 0.3
 const GAP = 0.005
 const SEPARATOR = /[\s\-_./:]/
 
-/** A score from 0 (no match) to 1 (an exact match). */
+/** True when the letter at `k` starts the text or a word of it. */
+const startsWord = (text: string, k: number) => k === 0 || SEPARATOR.test(text[k - 1] as string)
+
+/**
+ * A score from 0 (no match) to 1 (an empty query). An exact match gets the highest score that
+ * a typed query can get.
+ */
 export function score(text: string, query: string): number {
   if (query === '') return 1
   const t = text.toLowerCase()
@@ -25,9 +31,8 @@ export function score(text: string, query: string): number {
     if (known !== undefined) return known
     let result = 0
     for (let k = t.indexOf(q[i] as string, j); k !== -1; k = t.indexOf(q[i] as string, k + 1)) {
-      const start = k === 0 || SEPARATOR.test(t[k - 1] as string)
-      const letter =
-        k === j && i > 0 ? CONTIGUOUS : start ? WORD_START : Math.max(OTHER - GAP * (k - j), 0.1)
+      const apart = startsWord(t, k) ? WORD_START : Math.max(OTHER - GAP * (k - j), 0.1)
+      const letter = k === j && i > 0 ? CONTIGUOUS : apart
       result = Math.max(result, letter * best(i + 1, k + 1))
     }
     memo.set(key, result)

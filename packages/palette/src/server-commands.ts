@@ -1,4 +1,4 @@
-import type { CommandResource, JsonSchema } from '@scribe-ts/protocol'
+import type { CommandResource, CommandRunResource, JsonSchema } from '@scribe-ts/protocol'
 import type { SearchProvider } from '@scribe-ts/core'
 import type { CommandsClient } from '@scribe-ts/commands-client'
 import type { Command, OptionLoader, Step } from './command.ts'
@@ -39,11 +39,8 @@ function coerce(value: string, property: Property | undefined): unknown {
   return value
 }
 
-/**
- * A palette command of a catalog resource. Its steps come from the server steps, and then from
- * the required arguments of the JSON Schema that no step gives.
- */
-export function serverCommand(resource: CommandResource, config: ServerConfig): Command {
+/** The steps of a catalog resource: its server steps, then each required argument with no step. */
+function stepsOf(resource: CommandResource, config: ServerConfig): Step[] {
   const { client } = config
   const { attributes } = resource
   const properties = propertiesOf(attributes.arguments)
@@ -70,6 +67,23 @@ export function serverCommand(resource: CommandResource, config: ServerConfig): 
   const required = (attributes.arguments['required'] ?? []) as string[]
   for (const name of required)
     if (!steps.some(step => step.name === name)) steps.push(schemaStep(name, properties[name]))
+  return steps
+}
+
+/** The text of the error of a run that failed. */
+const failureOf = ({ attributes }: CommandRunResource) =>
+  attributes.error?.detail ?? attributes.error?.title ?? 'The command failed.'
+
+/**
+ * A palette command of a catalog resource. Its steps come from the server steps, and then from
+ * the required arguments of the JSON Schema that no step gives.
+ */
+export function serverCommand(resource: CommandResource, config: ServerConfig): Command {
+  const { client } = config
+  const { attributes } = resource
+  const properties = propertiesOf(attributes.arguments)
+  const steps = stepsOf(resource, config)
+  const needs = attributes.needs ?? []
 
   return {
     id: resource.id,
@@ -87,7 +101,7 @@ export function serverCommand(resource: CommandResource, config: ServerConfig): 
       const outcome = await client.run({
         command: resource.id,
         arguments: values,
-        context: Object.fromEntries((attributes.needs ?? []).map(key => [key, context[key] ?? ''])),
+        context: Object.fromEntries(needs.map(key => [key, context[key] ?? ''])),
         scope,
         group,
       })
@@ -97,10 +111,7 @@ export function serverCommand(resource: CommandResource, config: ServerConfig): 
           signal,
           onProgress: r => progress(r.attributes.progress ?? 0),
         })
-      if (run.attributes.status === 'failed')
-        throw new Error(
-          run.attributes.error?.detail ?? run.attributes.error?.title ?? 'The command failed.',
-        )
+      if (run.attributes.status === 'failed') throw new Error(failureOf(run))
       if (attributes.undoable && scope && outcome.seq !== null)
         logged({ scope, group, seq: outcome.seq })
       return run.attributes.result

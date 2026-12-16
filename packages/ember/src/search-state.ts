@@ -19,8 +19,9 @@ export type Refinements<F extends string = string> = Partial<Record<F, string[]>
 
 /** The facets with one selected value or more, each with its values. */
 export function refinedFacets<F extends string>(refinements: Refinements<F>): [string, string[]][] {
-  return Object.entries(refinements as Record<string, string[]>).filter(
-    ([, values]) => values.length > 0,
+  // The type permits a facet with no list (`{ genre: undefined }`).
+  return Object.entries<string[] | undefined>(refinements).filter(
+    (entry): entry is [string, string[]] => (entry[1]?.length ?? 0) > 0,
   )
 }
 
@@ -238,8 +239,13 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
     const controller = new AbortController()
     this.controller = controller
     this.machine.request()
-    this.options.provider
-      .search<T>(this.options.index.name, { ...this.query, signal: controller.signal })
+    // An `async` function gives a rejected promise for an error that `search` throws at once.
+    const search = async (): Promise<SearchResult<T>> =>
+      this.options.provider.search<T>(this.options.index.name, {
+        ...this.query,
+        signal: controller.signal,
+      })
+    search()
       .then(
         result => {
           if (controller.signal.aborted) return

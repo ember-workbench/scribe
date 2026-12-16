@@ -8,7 +8,7 @@ import {
   type SearchResult,
 } from '@scribe-ts/core'
 import { Machine } from '@switchyard-ts/core'
-import { SearchPhase, SearchState } from '../src/search-state.ts'
+import { SearchPhase, SearchState, type SearchOptions } from '../src/search-state.ts'
 
 interface Book extends Doc {
   title: string
@@ -71,7 +71,7 @@ describe('SearchState', () => {
   })
 
   // A plain object is the parent. The render tests destroy a real component.
-  const make = (options = {}) => {
+  const make = (options: Partial<SearchOptions<Book, 'genre'>> = {}) => {
     const state = new SearchState(
       {},
       { provider, index: books, debounce: 100, perPage: 2, ...options },
@@ -179,6 +179,19 @@ describe('SearchState', () => {
     expect(state.error?.message).toBe('Failed to fetch')
   })
 
+  it('gives the error of a search that throws before it gives a promise', async () => {
+    const hooks = { begin: vi.fn(() => 'token'), end: vi.fn() }
+    provider.search = () => {
+      throw new TypeError('Not ready')
+    }
+    const state = make({ hooks })
+    await settle()
+    expect(state.status).toBe('error')
+    expect(state.error?.kind).toBe('network')
+    expect(state.error?.message).toBe('Not ready')
+    expect(hooks.end).toHaveBeenCalledWith('token')
+  })
+
   it('refines by facet values, with the filter of the host', async () => {
     const state = make({ filter: { field: 'year', op: 'gt', value: 1900 } })
     state.toggle('genre', 'fantasy')
@@ -193,6 +206,11 @@ describe('SearchState', () => {
     state.toggle('genre', 'fantasy')
     state.toggle('genre', 'mystery')
     expect(provider.last().query.filter).toEqual({ field: 'year', op: 'gt', value: 1900 })
+  })
+
+  it('sends no filter for a facet that has no list of values', () => {
+    make({ refinements: { genre: undefined } })
+    expect(provider.last().query.filter).toBeUndefined()
   })
 
   it('starts from the given query, page and refinements, and tells each change', async () => {

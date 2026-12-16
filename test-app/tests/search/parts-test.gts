@@ -1,8 +1,8 @@
-// The parts of <Search>: the loading state, the cleanup, the blocks and the labels of the app.
-// search-test.gts has the main paths.
+// The parts of <Search>: the focus, the loading state, the cleanup, the blocks and the labels of
+// the app. search-test.gts has the main paths.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render, rerender } from '@ember/test-helpers'
+import { getWarnings, render, rerender } from '@ember/test-helpers'
 import { tracked } from '@glimmer/tracking'
 import { role, testId } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
@@ -16,8 +16,30 @@ import {
   type SearchResult,
 } from '@scribe-ts/core'
 import { Search } from '@scribe-ts/ember'
-import { ScribeHarness, SearchHarness, SearchHighlightHarness } from '@scribe-ts/test-support'
+import {
+  ScribeHarness,
+  SearchHarness,
+  SearchHighlightHarness,
+  SearchPaginationHarness,
+} from '@scribe-ts/test-support'
 import { books, fakeBooks } from './books.ts'
+
+/** The page: what a test reads outside the elements of the search parts. */
+class PageHarness extends ScribeHarness {
+  /** The label of the control that has the focus, or null. */
+  async focused(): Promise<string | null> {
+    const active = document.activeElement
+    const label = active instanceof HTMLButtonElement ? active.labels[0] : undefined
+    return label?.textContent?.replace(/\s+/g, ' ').trim() ?? null
+  }
+
+  /** The style warnings that Ember gave in this test. */
+  async styleWarnings(): Promise<string[]> {
+    return getWarnings()
+      .filter(warning => warning.options?.id === 'ember-htmlbars.style-xss-warning')
+      .map(warning => warning.message)
+  }
+}
 
 /** The held providers of the current test. */
 const held = new Set<HeldBooks>()
@@ -70,6 +92,73 @@ module('Search | parts', function (hooks) {
   hooks.afterEach(function () {
     for (const provider of held) provider.release()
     held.clear()
+  })
+
+  test('keeps the focus on a facet value that stays in its place', async function () {
+    const provider = fakeBooks()
+    await render(
+      <template>
+        <Search @provider={{provider}} @index={{books}} @perPage={{50}} as |s|>
+          <s.Facets @field="genre" @label="Genre" />
+        </Search>
+      </template>,
+    )
+    const genre = new SearchHarness(ember()).facets('Genre')
+    const page = new PageHarness(ember())
+    // `classic` is the first value before and after the change, so Glimmer does not move it.
+    await genre.toggle('classic')
+    await genre.isChecked('classic').should.be.true()
+    await page.focused.should.equal('classic (8)')
+    await genre.toggle('classic')
+    await genre.isChecked('classic').should.be.false()
+    await page.focused.should.equal('classic (8)')
+  })
+
+  test('does nothing for a click on the current page', async function () {
+    const provider = fakeBooks()
+    class Changes {
+      @tracked count = 0
+      add = () => {
+        this.count += 1
+      }
+    }
+    const changes = new Changes()
+    await render(
+      <template>
+        <Search
+          @provider={{provider}}
+          @index={{books}}
+          @perPage={{3}}
+          @onChange={{changes.add}}
+          as |s|
+        >
+          <s.Pagination />
+        </Search>
+        <output data-test-changes>{{changes.count}}</output>
+      </template>,
+    )
+    const pages = new SearchPaginationHarness(ember())
+    const shown = ScribeHarness.at(ember(), testId('changes'))
+    await pages.goTo(2)
+    await shown.text.should.equal('1')
+    await pages.goTo(2)
+    await shown.text.should.equal('1')
+    await pages.current.should.equal(2)
+  })
+
+  test('gives no style warning of Ember', async function () {
+    const provider = fakeBooks()
+    await render(
+      <template>
+        <Search @provider={{provider}} @index={{books}} @perPage={{3}} as |s|>
+          <s.Results as |hit|><s.Hit>{{hit.document.title}}</s.Hit></s.Results>
+          <s.Pagination />
+        </Search>
+      </template>,
+    )
+    // The next page shows the loading state, then the ready state.
+    await new SearchPaginationHarness(ember()).next()
+    await new PageHarness(ember()).styleWarnings.should.eql([])
   })
 
   test('keeps the last hits and is busy while a new request runs', async function () {

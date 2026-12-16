@@ -17,6 +17,13 @@ import {
 /** The selected values of each facet. */
 export type Refinements<F extends string = string> = Partial<Record<F, string[]>>
 
+/** The facets with one selected value or more, each with its values. */
+export function refinedFacets<F extends string>(refinements: Refinements<F>): [string, string[]][] {
+  return Object.entries(refinements as Record<string, string[]>).filter(
+    ([, values]) => values.length > 0,
+  )
+}
+
 /** The part of the state that a URL keeps (`searchQueryParams()`). */
 export interface SearchParams<F extends string = string> {
   q: string
@@ -188,9 +195,11 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
   /** The query that the state sends now. */
   get query(): SearchQuery {
     const { options } = this
-    const refined: Filter[] = Object.entries(this.refinements as Record<string, string[]>)
-      .filter(([, values]) => values.length > 0)
-      .map(([field, value]) => ({ field, op: 'in', value }))
+    const refined: Filter[] = refinedFacets(this.refinements).map(([field, value]) => ({
+      field,
+      op: 'in',
+      value,
+    }))
     const filters = [...(options.filter ? [options.filter] : []), ...refined]
     return {
       ...options.query,

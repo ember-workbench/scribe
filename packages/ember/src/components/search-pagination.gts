@@ -40,7 +40,8 @@ export default class SearchPagination extends Component<SearchPaginationSignatur
   }
 
   go = (page: number) => {
-    if (page >= 1 && page <= this.args.state.pageCount) this.args.state.setPage(page)
+    const { state } = this.args
+    if (page !== state.page && page >= 1 && page <= state.pageCount) state.setPage(page)
   }
   previous = () => this.go(this.args.state.page - 1)
   next = () => this.go(this.args.state.page + 1)

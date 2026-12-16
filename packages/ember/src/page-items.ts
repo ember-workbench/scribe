@@ -7,7 +7,6 @@ export function pageItems(page: number, count: number): (number | 'gap')[] {
   const shown = [1, page - 1, page, page + 1, count]
     .filter(n => n >= 1 && n <= count)
     .filter((n, i, all) => all.indexOf(n) === i)
-    .sort((a, b) => a - b)
   if (page <= 2) shown.splice(1, 0, ...[2, 3].filter(n => !shown.includes(n)))
   shown.sort((a, b) => a - b)
   return shown.flatMap((n, i) => (i > 0 && n - (shown[i - 1] ?? 0) > 1 ? ['gap' as const, n] : [n]))

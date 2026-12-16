@@ -17,7 +17,7 @@ export function searchResource<T extends Doc, F extends keyof T & string>(
   options: SearchOptions<T, F>,
 ): SearchState<T, F> {
   return new SearchState(parent, {
-    hooks: { begin: () => waiter.beginAsync(), end: token => waiter.endAsync(token as never) },
+    hooks: { begin: () => waiter.beginAsync(), end: token => waiter.endAsync(token) },
     ...options,
   })
 }

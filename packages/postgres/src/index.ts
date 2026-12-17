@@ -47,50 +47,76 @@ function parse(text: string): Answer | null {
   }
 }
 
+type FetchFn = NonNullable<PostgresOptions['fetch']>
+
+function requestBody(requests: SearchRequest[]): string {
+  return JSON.stringify({
+    data: requests.map(({ index, query }) => {
+      // The signal does not go over the wire.
+      const { signal: _signal, ...rest } = query
+      return { type: 'searches', attributes: { index, query: rest } }
+    }),
+  })
+}
+
+interface Target {
+  fetchFn: FetchFn
+  endpoint: string
+  headers: Record<string, string> | undefined
+}
+
+async function post(
+  { fetchFn, endpoint, headers }: Target,
+  requests: SearchRequest[],
+): Promise<Response> {
+  const signal = requests.find(r => r.query.signal)?.query.signal
+  try {
+    return await fetchFn(endpoint, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': MEDIA_TYPE, accept: MEDIA_TYPE },
+      body: requestBody(requests),
+      ...(signal ? { signal } : {}),
+    })
+  } catch (caught) {
+    if (signal?.aborted) throw caught
+    throw new SearchError('network', 'The search endpoint did not answer', {
+      provider: NAME,
+      cause: caught,
+    })
+  }
+}
+
+function failure(response: Response, body: { document: Answer | null; text: string }) {
+  const { document, text } = body
+  const error = document?.errors?.[0]
+  return new SearchError(
+    error?.code === 'unsupported' ? 'unsupported' : SearchError.kindOf(response.status),
+    error?.title ?? `HTTP ${response.status}`,
+    { provider: NAME, status: response.status, raw: document ?? text },
+  )
+}
+
+function toResults(document: Answer | null): SearchResult[] {
+  return (document?.data ?? []).map(item => ({
+    ...item.attributes,
+    hits: item.attributes.hits.map(hit => ({ ...hit, raw: hit })),
+    raw: item,
+  }))
+}
+
 /** A search provider on the search endpoint of a Scribe server. */
 export function postgres(options: PostgresOptions): SearchProvider {
   const endpoint = `${options.url.replace(/\/$/, '')}/search-results`
   const fetchFn = options.fetch ?? ((input, init) => fetch(input, init))
 
+  const target: Target = { fetchFn, endpoint, headers: options.headers }
+
   async function multiSearch(requests: SearchRequest[]): Promise<SearchResult[]> {
-    const signal = requests.find(r => r.query.signal)?.query.signal
-    const body = {
-      data: requests.map(({ index, query }) => {
-        // The signal does not go over the wire.
-        const { signal: _signal, ...rest } = query
-        return { type: 'searches', attributes: { index, query: rest } }
-      }),
-    }
-    let response: Response
-    try {
-      response = await fetchFn(endpoint, {
-        method: 'POST',
-        headers: { ...options.headers, 'content-type': MEDIA_TYPE, accept: MEDIA_TYPE },
-        body: JSON.stringify(body),
-        ...(signal ? { signal } : {}),
-      })
-    } catch (caught) {
-      if (signal?.aborted) throw caught
-      throw new SearchError('network', 'The search endpoint did not answer', {
-        provider: NAME,
-        cause: caught,
-      })
-    }
+    const response = await post(target, requests)
     const text = await response.text()
     const document = parse(text)
-    if (!response.ok) {
-      const error = document?.errors?.[0]
-      throw new SearchError(
-        error?.code === 'unsupported' ? 'unsupported' : SearchError.kindOf(response.status),
-        error?.title ?? `HTTP ${response.status}`,
-        { provider: NAME, status: response.status, raw: document ?? text },
-      )
-    }
-    return (document?.data ?? []).map(item => ({
-      ...item.attributes,
-      hits: item.attributes.hits.map(hit => ({ ...hit, raw: hit })),
-      raw: item,
-    }))
+    if (!response.ok) throw failure(response, { document, text })
+    return toResults(document)
   }
 
   const provider: SearchProvider = {

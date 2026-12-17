@@ -24,16 +24,22 @@ module Scribe
     extend ActiveSupport::Concern
 
     class_methods do
-      def scribe_commands(**options) = around_action(:scribe_command, **options)
+      def scribe_commands(**options)
+        around_action(:scribe_command, **options)
+      end
     end
 
     private
 
     # The version of `If-Match`, or nil for no check.
-    def scribe_if_match = @scribe_headers&.dig(:if_match)
+    def scribe_if_match
+      @scribe_headers&.dig(:if_match)
+    end
 
     # Raises `Scribe::Stale` (a 409 answer) when `If-Match` names another version of the record.
-    def scribe_check_version!(instance) = Log.check_version!(instance, scribe_if_match)
+    def scribe_check_version!(instance)
+      Log.check_version!(instance, scribe_if_match)
+    end
 
     def scribe_command(&action)
       @scribe_headers = Headers.from_request(request)
@@ -60,13 +66,15 @@ module Scribe
     def scribe_transaction(command, actor, &action)
       seq = nil
       LogEntry.transaction do
-        _, seq = Log.open(command_id: command[:id], scope: command[:scope], actor: actor,
-                          group: @scribe_headers[:group], client_id: @scribe_headers[:client_id], &action)
-        unless response.successful?
-          seq = nil
-          raise ActiveRecord::Rollback
-        end
+        seq = scribe_log_open(command, actor, &action)
+        raise ActiveRecord::Rollback unless response.successful?
       end
+      response.successful? ? seq : nil
+    end
+
+    def scribe_log_open(command, actor, &action)
+      _, seq = Log.open(command_id: command[:id], scope: command[:scope], actor: actor,
+                        group: @scribe_headers[:group], client_id: @scribe_headers[:client_id], &action)
       seq
     end
 

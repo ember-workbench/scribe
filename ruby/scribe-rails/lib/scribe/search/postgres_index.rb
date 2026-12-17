@@ -63,6 +63,7 @@ module Scribe
       # pgvector column). `tsvector`: a stored tsvector column of all the searchable fields
       # (`PostgresIndex.tsvector_column_sql`). `connection`: a proc that gives the Active Record
       # connection. The default is the connection of `ActiveRecord::Base`.
+      # skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
       def initialize(table:, strategy:, schema:, language: "simple", tsvector: nil, connection: nil)
         raise ArgumentError, "Unknown strategy #{strategy}" unless FEATURES.key?(strategy.to_s)
 
@@ -79,9 +80,13 @@ module Scribe
         @connection = connection || -> { ActiveRecord::Base.connection }
       end
 
-      def features = FEATURES[strategy]
+      def features
+        FEATURES[strategy]
+      end
 
-      def self.ident(name) = %("#{name.to_s.gsub('"', '""')}")
+      def self.ident(name)
+        %("#{name.to_s.gsub('"', '""')}")
+      end
 
       # The SQL of a filter. Each value is a parameter. The server checks the fields of the
       # client filter first. A policy filter of the host can name other columns of the table.
@@ -156,7 +161,7 @@ module Scribe
         page, per_page = page_of(query)
         vector = query.dig("semantic", "vector")
         sql = if vector && keyword
-                hybrid_sql(query, conditions, keyword, headlines, params, vector)
+                hybrid_sql(query, conditions, keyword, headlines, params)
               else
                 all = conditions.dup
                 score = ""
@@ -187,16 +192,34 @@ module Scribe
 
       private
 
-      def ident(name) = self.class.ident(name)
-      def from = "#{table.split('.').map { |n| ident(n) }.join('.')} t"
-      def vector_column = "t.#{ident(schema[:vector])}"
-      def where(conditions) = conditions.empty? ? "" : "WHERE #{conditions.join(' AND ')}"
-      def words(query) = query["q"].to_s.downcase.scan(/[\p{L}\p{N}]+/)
-      def keyword?(query) = words(query).any?
-      def hybrid?(query) = keyword?(query) && query.dig("semantic", "vector")
-      def vector_literal(vector) = "[#{vector.map { |n| Float(n) }.join(',')}]"
+      def ident(name)
+        self.class.ident(name)
+      end
+      def from
+        "#{table.split('.').map { |n| ident(n) }.join('.')} t"
+      end
+      def vector_column
+        "t.#{ident(schema[:vector])}"
+      end
+      def where(conditions)
+        conditions.empty? ? "" : "WHERE #{conditions.join(' AND ')}"
+      end
+      def words(query)
+        query["q"].to_s.downcase.scan(/[\p{L}\p{N}]+/)
+      end
+      def keyword?(query)
+        words(query).any?
+      end
+      def hybrid?(query)
+        keyword?(query) && query.dig("semantic", "vector")
+      end
+      def vector_literal(vector)
+        "[#{vector.map { |n| Float(n) }.join(',')}]"
+      end
 
-      def page_of(query) = [query["page"] || 1, query["perPage"] || 20]
+      def page_of(query)
+        [query["page"] || 1, query["perPage"] || 20]
+      end
 
       def fields(query)
         Array(query["fields"] || schema[:searchable]).map(&:to_s) & schema[:searchable]
@@ -282,7 +305,8 @@ module Scribe
       end
 
       # Hybrid: reciprocal rank fusion of the keyword list and the vector list (ADR 0003).
-      def hybrid_sql(query, conditions, keyword, headlines, params, vector)
+      def hybrid_sql(query, conditions, keyword, headlines, params)
+        vector = query.dig("semantic", "vector")
         ratio = query.dig("semantic", "ratio") || 0.5
         distance = "#{vector_column} <=> #{params.p(vector_literal(vector))}::vector"
         filter = conditions.any? ? "AND #{conditions.join(' AND ')}" : ""
@@ -295,15 +319,21 @@ module Scribe
             SELECT t.id, row_number() OVER (ORDER BY #{distance}, t.id) AS r
               FROM #{from} #{where(conditions)}
               ORDER BY r LIMIT #{RRF_DEPTH}
-          ), fused AS (
+          ), #{fused_sql(params, ratio)}
+          SELECT #{doc_sql} AS doc, f.score AS score, count(*) OVER () AS total#{headlines.map { |h| ", #{h}" }.join}
+            FROM fused f JOIN #{from} ON t.id = f.id
+           ORDER BY #{Array(query['sort']).any? ? order(query, '') : 'f.score DESC, t.id'}
+        SQL
+      end
+
+      def fused_sql(params, ratio)
+        <<~SQL.chomp
+          fused AS (
             SELECT id, sum(w / (#{RRF_K} + r)) AS score FROM (
               SELECT id, r, #{params.p(1 - ratio)}::float8 AS w FROM kw
               UNION ALL SELECT id, r, #{params.p(ratio)}::float8 AS w FROM vec
             ) u GROUP BY id
           )
-          SELECT #{doc_sql} AS doc, f.score AS score, count(*) OVER () AS total#{headlines.map { |h| ", #{h}" }.join}
-            FROM fused f JOIN #{from} ON t.id = f.id
-           ORDER BY #{Array(query['sort']).any? ? order(query, '') : 'f.score DESC, t.id'}
         SQL
       end
 

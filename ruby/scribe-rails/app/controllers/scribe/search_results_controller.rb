@@ -52,23 +52,30 @@ module Scribe
       check_names(query["facets"], schema[:facets], "#{pointer}/facets")
       check_names(query["fields"], searchable, "#{pointer}/fields")
       check_names(query["highlight"], searchable, "#{pointer}/highlight")
-      sort = query["sort"]
-      invalid!("#{pointer}/sort", "a list of sort fields") unless sort.nil? || sort.is_a?(Array)
-      Array(sort).each_with_index do |s, i|
-        next if s.is_a?(Hash) && ["id", *schema[:sortable]].include?(s["field"]) && %w[asc desc].include?(s["direction"])
+      check_sort(query["sort"], schema[:sortable], "#{pointer}/sort")
+      check_paging(query, pointer)
+      check_semantic(query["semantic"], "#{pointer}/semantic") unless query["semantic"].nil?
+      known = ["id", *searchable, *schema[:facets], *schema[:sortable]]
+      check_filter(query["filter"], known, "#{pointer}/filter") if query["filter"]
+      query
+    end
 
-        invalid!("#{pointer}/sort/#{i}", "the index cannot sort by #{s.is_a?(Hash) ? s['field'] : s}")
+    def check_sort(sort, sortable, pointer)
+      invalid!(pointer, "a list of sort fields") unless sort.nil? || sort.is_a?(Array)
+      Array(sort).each_with_index do |s, i|
+        next if s.is_a?(Hash) && ["id", *sortable].include?(s["field"]) && %w[asc desc].include?(s["direction"])
+
+        invalid!("#{pointer}/#{i}", "the index cannot sort by #{s.is_a?(Hash) ? s['field'] : s}")
       end
+    end
+
+    def check_paging(query, pointer)
       { "page" => nil, "perPage" => 250 }.each do |name, max|
         n = query[name]
         next if n.nil? || (n.is_a?(Integer) && n >= 1 && (max.nil? || n <= max))
 
         invalid!("#{pointer}/#{name}", "#{name} is a positive integer")
       end
-      check_semantic(query["semantic"], "#{pointer}/semantic") unless query["semantic"].nil?
-      known = ["id", *searchable, *schema[:facets], *schema[:sortable]]
-      check_filter(query["filter"], known, "#{pointer}/filter") if query["filter"]
-      query
     end
 
     def check_semantic(semantic, pointer)

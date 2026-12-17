@@ -183,6 +183,21 @@ class Scribe:
 
         return router
 
+    def _open_command(
+        self, request: Request, headers: Any, user: Any, store: SqlStore
+    ) -> OpenCommand | None:
+        if headers.command is None or request.method in ("GET", "HEAD"):
+            return None
+        return OpenCommand(
+            store,
+            command=headers.command.id,
+            scope=headers.command.scope or "",
+            actor=self.config.actor(user),
+            group=headers.group,
+            client_id=headers.client_id,
+            if_match=headers.if_match,
+        )
+
     def _write_dependency(
         self, get_user: Callable[..., Any]
     ) -> Callable[..., AsyncIterator[Write]]:
@@ -201,24 +216,14 @@ class Scribe:
                 response.headers[HEADER_SEQ] = str(seq)
 
             store = SqlStore(session, on_append)
-            command = None
             try:
-                if headers.command is not None and request.method not in ("GET", "HEAD"):
-                    command = OpenCommand(
-                        store,
-                        command=headers.command.id,
-                        scope=headers.command.scope or "",
-                        actor=self.config.actor(user),
-                        group=headers.group,
-                        client_id=headers.client_id,
-                        if_match=headers.if_match,
+                command = self._open_command(request, headers, user, store)
+                if command is not None and headers.client_id:
+                    seq = await run_in_threadpool(
+                        store.logged_retry, command.actor, headers.client_id
                     )
-                    if headers.client_id:
-                        seq = await run_in_threadpool(
-                            store.logged_retry, command.actor, headers.client_id
-                        )
-                        if seq is not None:
-                            raise Retry(seq)
+                    if seq is not None:
+                        raise Retry(seq)
                 if command is None:
                     yield Write(session, None)
                 else:

@@ -43,6 +43,10 @@ def filter_sql(filter: Filter, fields: set[str], params: Params) -> str:
             return f"({joiner.join(filter_sql(f, fields, params) for f in filter[key]) or empty})"
     if "not" in filter:
         return f"(NOT {filter_sql(filter['not'], fields, params)})"
+    return _leaf_sql(filter, fields, params)
+
+
+def _leaf_sql(filter: Filter, fields: set[str], params: Params) -> str:
     if filter.get("field") not in fields:
         raise invalid("Invalid query", detail=f"The index has no field {filter.get('field')}")
     column = f"t.{ident(filter['field'])}"

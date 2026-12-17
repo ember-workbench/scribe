@@ -33,6 +33,12 @@ def snapshot(instance: models.Model) -> dict[str, Any]:
     return result
 
 
+def _op(before: dict[str, Any] | None, after: dict[str, Any] | None) -> str:
+    if before is None:
+        return "create"
+    return "delete" if after is None else "update"
+
+
 def record(
     instance: models.Model, before: dict[str, Any] | None, after: dict[str, Any] | None
 ) -> None:
@@ -45,7 +51,7 @@ def record(
     pk = instance._meta.pk
     assert pk is not None
     object_id = instance.pk if instance.pk is not None else (before or after or {})[pk.attname]
-    op = "create" if before is None else "delete" if after is None else "update"
+    op = _op(before, after)
     changed_before, changed_after = diff(before, after)
     record_change(
         Change(

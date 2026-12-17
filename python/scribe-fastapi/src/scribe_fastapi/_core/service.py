@@ -92,6 +92,10 @@ def _latest(changes: list[Change]) -> list[Change]:
     return list(latest.values())
 
 
+def _has_needs(command: Any, have: list[str] | None) -> bool:
+    return have is None or all(key in have for key in command.needs)
+
+
 class Service:
     def __init__(self, config: Config, store: Store, session: Any = None):
         self.config = config
@@ -105,8 +109,7 @@ class Service:
         data = [
             command.resource()
             for command in self.config.registry
-            if command.allows(user, {})
-            and (have is None or all(key in have for key in command.needs))
+            if command.allows(user, {}) and _has_needs(command, have)
         ]
         return Reply(200, {"data": data})
 
@@ -336,10 +339,7 @@ class Service:
 
     # --- search tokens ------------------------------------------------------------------------
 
-    def token(self, user: Any, body: Any) -> Reply:
-        attributes = _attributes(body)
-        provider = str(attributes.get("provider") or "")
-        index = str(attributes.get("index") or "")
+    def _token_config(self, user: Any, provider: str, index: str) -> TokenConfig:
         tokens = self.config.tokens
         if tokens is None or provider not in PROVIDERS or provider not in tokens.keys:
             raise not_found(f"Token minting for {provider}")
@@ -347,6 +347,13 @@ class Service:
             raise not_found(f"Index {index}")
         if tokens.allowed and not tokens.allowed(user, provider, index):
             raise forbidden()
+        return tokens
+
+    def token(self, user: Any, body: Any) -> Reply:
+        attributes = _attributes(body)
+        provider = str(attributes.get("provider") or "")
+        index = str(attributes.get("index") or "")
+        tokens = self._token_config(user, provider, index)
         now = self.config.now()
         expires_at = int(now.timestamp()) + tokens.ttl
         token = mint(tokens, provider, index, user, expires_at)

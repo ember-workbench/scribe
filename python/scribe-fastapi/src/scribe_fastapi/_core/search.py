@@ -211,6 +211,10 @@ def _check_filter(filter: Any, known: set[str], pointer: str) -> None:
     if "not" in filter:
         _check_filter(filter["not"], known, f"{pointer}/not")
         return
+    _check_leaf(filter, known, pointer)
+
+
+def _check_leaf(filter: dict[str, Any], known: set[str], pointer: str) -> None:
     if filter.get("field") not in known:
         raise _bad(f"the index has no field {filter.get('field')}", f"{pointer}/field")
     if filter.get("op") not in OPS:
@@ -249,15 +253,16 @@ def fts(
         )
     )
     text = "concat_ws(' ', " + ", ".join(f"t.{ident(f)}::text" for f in fields) + ")"
-    parts = []
-    for i, term in enumerate(terms):
+
+    def term_sql(i: int, term: str) -> str:
         last = i == len(terms) - 1
         exact = f"({vector}) @@ to_tsquery({config}, {params.p(f'{term}:*' if last else term)})"
         if not typo or len(term) <= 3:
-            parts.append(f"({exact})")
-        else:
-            similar = f"word_similarity({params.p(term)}, {text}) >= {TYPO_SIMILARITY}"
-            parts.append(f"({exact} OR {similar})")
+            return f"({exact})"
+        similar = f"word_similarity({params.p(term)}, {text}) >= {TYPO_SIMILARITY}"
+        return f"({exact} OR {similar})"
+
+    parts = [term_sql(i, term) for i, term in enumerate(terms)]
 
     def tsquery() -> str:
         return f"to_tsquery({config}, {params.p(prefixed(terms))})"

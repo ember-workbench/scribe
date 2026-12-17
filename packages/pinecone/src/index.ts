@@ -98,20 +98,11 @@ async function vectorOf(query: SearchQuery, embed: Embed | undefined): Promise<n
 async function post(
   send: Send,
   url: string,
-  apiVersion: string,
-  payload: unknown,
+  init: RequestInit,
   signal: AbortSignal | undefined,
 ): Promise<Response> {
   try {
-    return await send(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Pinecone-Api-Version': apiVersion,
-      },
-      body: JSON.stringify(payload),
-      ...(signal ? { signal } : {}),
-    })
+    return await send(url, { ...init, ...(signal ? { signal } : {}) })
   } catch (cause) {
     if (signal?.aborted) throw cause
     throw new SearchError('network', 'pinecone: the request failed.', { provider: NAME, cause })
@@ -182,13 +173,15 @@ export function pinecone(options: PineconeOptions): SearchProvider {
       ...(query.filter ? { filter: pineconeFilter(query.filter) } : {}),
     }
     const url = `${base}/${encodeURIComponent(index)}/query`
-    const response = await post(
-      send,
-      url,
-      options.apiVersion ?? '2026-07',
-      payload,
-      query.signal ?? undefined,
-    )
+    const init = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Pinecone-Api-Version': options.apiVersion ?? '2026-07',
+      },
+      body: JSON.stringify(payload),
+    }
+    const response = await post(send, url, init, query.signal ?? undefined)
     return toResult<T>(await readBody(response), page, perPage)
   }
 

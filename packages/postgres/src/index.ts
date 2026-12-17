@@ -49,32 +49,35 @@ function parse(text: string): Answer | null {
 
 type FetchFn = NonNullable<PostgresOptions['fetch']>
 
-function requestBody(requests: SearchRequest[]): string {
-  return JSON.stringify({
+/** The body of a request, before its JSON text. An error here is not a network error. */
+function requestData(requests: SearchRequest[]) {
+  return {
     data: requests.map(({ index, query }) => {
       // The signal does not go over the wire.
       const { signal: _signal, ...rest } = query
       return { type: 'searches', attributes: { index, query: rest } }
     }),
-  })
+  }
 }
 
 interface Target {
   fetchFn: FetchFn
   endpoint: string
-  headers: Record<string, string> | undefined
+  /** The options are read at each request: the caller can change `headers` after the call. */
+  options: PostgresOptions
 }
 
 async function post(
-  { fetchFn, endpoint, headers }: Target,
+  { fetchFn, endpoint, options }: Target,
   requests: SearchRequest[],
 ): Promise<Response> {
   const signal = requests.find(r => r.query.signal)?.query.signal
+  const data = requestData(requests)
   try {
     return await fetchFn(endpoint, {
       method: 'POST',
-      headers: { ...headers, 'content-type': MEDIA_TYPE, accept: MEDIA_TYPE },
-      body: requestBody(requests),
+      headers: { ...options.headers, 'content-type': MEDIA_TYPE, accept: MEDIA_TYPE },
+      body: JSON.stringify(data),
       ...(signal ? { signal } : {}),
     })
   } catch (caught) {
@@ -109,7 +112,7 @@ export function postgres(options: PostgresOptions): SearchProvider {
   const endpoint = `${options.url.replace(/\/$/, '')}/search-results`
   const fetchFn = options.fetch ?? ((input, init) => fetch(input, init))
 
-  const target: Target = { fetchFn, endpoint, headers: options.headers }
+  const target: Target = { fetchFn, endpoint, options }
 
   async function multiSearch(requests: SearchRequest[]): Promise<SearchResult[]> {
     const response = await post(target, requests)

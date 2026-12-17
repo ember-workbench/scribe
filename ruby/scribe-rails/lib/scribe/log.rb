@@ -51,6 +51,7 @@ module Scribe
       nil
     end
 
+    # skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
     def append(command_id, scope, actor, group, client_id, changes)
       # shortcut: max + 1 in the transaction, with a unique index on (scope, seq); a write that
       # races another write in the same scope fails. Use a lock row per scope if that happens.

@@ -74,7 +74,6 @@ class ModelReverter:
         if found is not None:
             session.delete(found)
             session.flush()
-        return None
 
     def _value(self, name: str, value: Any) -> Any:
         kind = self.columns[name].columns[0].type.python_type

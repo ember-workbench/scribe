@@ -21,15 +21,34 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .protocol import ScribeError, error, invalid
+from .sql import (
+    START,
+    STOP,
+    Filter,
+    Params,
+    filter_sql,
+    highlight_parts,
+    ident,
+    table_sql,
+    vector_literal,
+)
 
-Filter = dict[str, Any]
 Execute = Callable[[str, dict[str, Any]], list[dict[str, Any]]]
 
 # The features of each strategy. `bm25-paradedb` and `bm25-lakebase` are not in this port.
 FEATURES = {
     "fts": {"text", "facets", "highlight", "typo", "sort", "filters"},
     "vector": {"vector", "facets", "sort", "filters"},
-    "hybrid": {"text", "facets", "highlight", "typo", "sort", "filters", "vector", "hybrid"},
+    "hybrid": {
+        "text",
+        "facets",
+        "highlight",
+        "typo",
+        "sort",
+        "filters",
+        "vector",
+        "hybrid",
+    },
 }
 OPS = ("eq", "neq", "in", "nin", "lt", "lte", "gt", "gte")
 # pg_trgm `word_similarity` from this value is a typo match. It is the pg_trgm default.
@@ -37,9 +56,6 @@ TYPO_SIMILARITY = 0.6
 # The RRF constant k of Cormack et al., and the depth of each ranked list that RRF mixes.
 RRF_K = 60
 RRF_DEPTH = 200
-# Markers for ts_headline. They cannot be in a document: they are control characters.
-START = "\u0002"
-STOP = "\u0003"
 WEIGHTS = "ABCD"
 PLAIN = re.compile(r"^[a-z_][a-z0-9_]*$")
 
@@ -71,15 +87,6 @@ class SearchIndex:
     @property
     def fields(self) -> set[str]:
         return {"id", *self.searchable, *self.facets, *self.sortable}
-
-
-def ident(name: str) -> str:
-    """Quotes an identifier. The names come from the index config, not from the client."""
-    return '"' + name.replace('"', '""') + '"'
-
-
-def table_sql(name: str) -> str:
-    return ".".join(ident(part) for part in name.split("."))
 
 
 def tsvector_column_sql(
@@ -118,18 +125,6 @@ def prefixed(terms: list[str]) -> str:
     return " & ".join(f"{t}:*" if i == len(terms) - 1 else t for i, t in enumerate(terms))
 
 
-class Params:
-    """Collects the parameters of one statement. `p(value)` gives its named placeholder."""
-
-    def __init__(self) -> None:
-        self.values: dict[str, Any] = {}
-
-    def p(self, value: Any) -> str:
-        name = f"p{len(self.values) + 1}"
-        self.values[name] = value
-        return f"%({name})s"
-
-
 def _bad(title: str, pointer: str) -> ScribeError:
     return invalid("Invalid query", detail=title, source={"pointer": pointer})
 
@@ -143,6 +138,47 @@ def _integer(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _check_names(query: dict[str, Any], key: str, allowed: list[str], pointer: str) -> None:
+    given = query.get(key)
+    if given is None or given is False:
+        return
+    if not isinstance(given, list):
+        raise _bad("a list of field names", f"{pointer}/{key}")
+    for i, name in enumerate(given):
+        if name not in allowed:
+            raise _bad(f"the index has no field {name}", f"{pointer}/{key}/{i}")
+
+
+def _check_sort(index: SearchIndex, query: dict[str, Any], pointer: str) -> None:
+    sort = query.get("sort")
+    if sort is not None and not isinstance(sort, list):
+        raise _bad("a list of sort fields", f"{pointer}/sort")
+    for i, item in enumerate(sort or []):
+        if not _sortable(index, item if isinstance(item, dict) else {}):
+            field_name = item.get("field") if isinstance(item, dict) else None
+            raise _bad(f"the index cannot sort by {field_name}", f"{pointer}/sort/{i}")
+
+
+def _sortable(index: SearchIndex, item: dict[str, Any]) -> bool:
+    return item.get("field") in ["id", *index.sortable] and item.get("direction") in ("asc", "desc")
+
+
+def _check_paging(query: dict[str, Any], pointer: str) -> None:
+    for key in ("page", "perPage"):
+        n = query.get(key)
+        if n is not None and (not _integer(n) or n < 1 or (key == "perPage" and n > 250)):
+            raise _bad(f"{key} is a positive integer", f"{pointer}/{key}")
+
+
+def _check_semantic(query: dict[str, Any], pointer: str) -> None:
+    semantic = query.get("semantic")
+    if semantic is None:
+        return
+    vector = semantic.get("vector") if isinstance(semantic, dict) else None
+    if vector is not None and not (isinstance(vector, list) and all(_number(v) for v in vector)):
+        raise _bad("semantic.vector is a list of numbers", f"{pointer}/semantic/vector")
+
+
 def check_query(index: SearchIndex, value: Any, pointer: str) -> dict[str, Any]:
     """Checks a query of the search endpoint against the fields of the index."""
     if not isinstance(value, dict):
@@ -150,43 +186,14 @@ def check_query(index: SearchIndex, value: Any, pointer: str) -> dict[str, Any]:
     query = dict(value)
     if not isinstance(query.get("q"), str):
         raise _bad("q is a string", f"{pointer}/q")
-
-    def names(key: str, allowed: list[str]) -> None:
-        given = query.get(key)
-        if given is None or given is False:
-            return
-        if not isinstance(given, list):
-            raise _bad("a list of field names", f"{pointer}/{key}")
-        for i, name in enumerate(given):
-            if name not in allowed:
-                raise _bad(f"the index has no field {name}", f"{pointer}/{key}/{i}")
-
-    names("facets", index.facets)
-    names("fields", index.searchable)
-    names("highlight", index.searchable)
-    sort = query.get("sort")
-    if sort is not None and not isinstance(sort, list):
-        raise _bad("a list of sort fields", f"{pointer}/sort")
-    for i, item in enumerate(sort or []):
-        item = item if isinstance(item, dict) else {}
-        if item.get("field") not in ["id", *index.sortable] or item.get("direction") not in (
-            "asc",
-            "desc",
-        ):
-            raise _bad(f"the index cannot sort by {item.get('field')}", f"{pointer}/sort/{i}")
-    for key in ("page", "perPage"):
-        n = query.get(key)
-        if n is not None and (not _integer(n) or n < 1 or (key == "perPage" and n > 250)):
-            raise _bad(f"{key} is a positive integer", f"{pointer}/{key}")
+    _check_names(query, "facets", index.facets, pointer)
+    _check_names(query, "fields", index.searchable, pointer)
+    _check_names(query, "highlight", index.searchable, pointer)
+    _check_sort(index, query, pointer)
+    _check_paging(query, pointer)
     if query.get("filter") is not None:
         _check_filter(query["filter"], index.fields, f"{pointer}/filter")
-    semantic = query.get("semantic")
-    if semantic is not None:
-        vector = semantic.get("vector") if isinstance(semantic, dict) else None
-        if vector is not None and not (
-            isinstance(vector, list) and all(_number(v) for v in vector)
-        ):
-            raise _bad("semantic.vector is a list of numbers", f"{pointer}/semantic/vector")
+    _check_semantic(query, pointer)
     return query
 
 
@@ -203,35 +210,18 @@ def _check_filter(filter: Any, known: set[str], pointer: str) -> None:
                 _check_filter(part, known, f"{pointer}/{key}/{i}")
             return
     if "not" in filter:
-        return _check_filter(filter["not"], known, f"{pointer}/not")
+        _check_filter(filter["not"], known, f"{pointer}/not")
+        return
+    _check_leaf(filter, known, pointer)
+
+
+def _check_leaf(filter: dict[str, Any], known: set[str], pointer: str) -> None:
     if filter.get("field") not in known:
         raise _bad(f"the index has no field {filter.get('field')}", f"{pointer}/field")
     if filter.get("op") not in OPS:
         raise _bad(f"no operator {filter.get('op')}", f"{pointer}/op")
     if (filter["op"] in ("in", "nin")) != isinstance(filter.get("value"), list):
         raise _bad("in and nin take a list, other operators a value", f"{pointer}/value")
-
-
-def filter_sql(filter: Filter, fields: set[str], params: Params) -> str:
-    """The SQL of a filter. Each value is a parameter. Each field must be a field of the index."""
-    for key, joiner, empty in (("and", " AND ", "true"), ("or", " OR ", "false")):
-        if key in filter:
-            return f"({joiner.join(filter_sql(f, fields, params) for f in filter[key]) or empty})"
-    if "not" in filter:
-        return f"(NOT {filter_sql(filter['not'], fields, params)})"
-    if filter.get("field") not in fields:
-        raise invalid("Invalid query", detail=f"The index has no field {filter.get('field')}")
-    column = f"t.{ident(filter['field'])}"
-    value = filter["value"]
-    op = filter["op"]
-    if op == "in":
-        return f"{column} = ANY({params.p(value)})"
-    if op == "nin":
-        return f"NOT ({column} = ANY({params.p(value)}))"
-    if op == "neq":
-        return f"{column} IS DISTINCT FROM {params.p(value)}"
-    sign = {"eq": "=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}[op]
-    return f"{column} {sign} {params.p(value)}"
 
 
 @dataclass
@@ -264,15 +254,16 @@ def fts(
         )
     )
     text = "concat_ws(' ', " + ", ".join(f"t.{ident(f)}::text" for f in fields) + ")"
-    parts = []
-    for i, term in enumerate(terms):
+
+    def term_sql(i: int, term: str) -> str:
         last = i == len(terms) - 1
         exact = f"({vector}) @@ to_tsquery({config}, {params.p(f'{term}:*' if last else term)})"
         if not typo or len(term) <= 3:
-            parts.append(f"({exact})")
-        else:
-            similar = f"word_similarity({params.p(term)}, {text}) >= {TYPO_SIMILARITY}"
-            parts.append(f"({exact} OR {similar})")
+            return f"({exact})"
+        similar = f"word_similarity({params.p(term)}, {text}) >= {TYPO_SIMILARITY}"
+        return f"({exact} OR {similar})"
+
+    parts = [term_sql(i, term) for i, term in enumerate(terms)]
 
     def tsquery() -> str:
         return f"to_tsquery({config}, {params.p(prefixed(terms))})"
@@ -285,32 +276,12 @@ def fts(
     return Keyword(" AND ".join(parts), score, tsquery, lambda: config)
 
 
-def highlight_parts(text: str) -> list[dict[str, Any]]:
-    """Splits the text of ts_headline into parts at the markers."""
-    result = []
-    for n, piece in enumerate(text.split(START)):
-        if n == 0:
-            if piece:
-                result.append({"text": piece, "match": False})
-            continue
-        matched, _, rest = piece.partition(STOP)
-        if matched:
-            result.append({"text": matched, "match": True})
-        if rest:
-            result.append({"text": rest, "match": False})
-    return result
+def _where(conditions: list[str]) -> str:
+    return f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
 
-def _vector_literal(vector: list[float]) -> str:
-    return "[" + ",".join(str(v) for v in vector) + "]"
-
-
-def search(index: SearchIndex, query: dict[str, Any], execute: Execute) -> dict[str, Any]:
-    """Runs one checked query. The result has the attributes of a `search-results` resource."""
-    started = time.monotonic()
+def _check_features(index: SearchIndex, terms: list[str], vector: Any) -> None:
     supported = FEATURES[index.strategy]
-    vector = (query.get("semantic") or {}).get("vector")
-    terms = words(query["q"])
     if terms and "text" not in supported:
         raise _unsupported("text")
     if vector and "vector" not in supported:
@@ -318,65 +289,87 @@ def search(index: SearchIndex, query: dict[str, Any], execute: Execute) -> dict[
     if vector and not index.vector:
         raise _unsupported("vector (the index has no vector column)")
 
-    known = index.fields
-    fields = [f for f in (query.get("fields") or index.searchable) if f in index.searchable]
-    typo = query.get("typo", True) is not False
-    page = query.get("page") or 1
-    per_page = query.get("perPage") or 20
-    sort = query.get("sort") or []
 
-    def parts(params: Params) -> tuple[list[str], Keyword | None]:
-        conditions = [filter_sql(query["filter"], known, params)] if query.get("filter") else []
-        keyword = fts(index, fields, terms, typo, params) if terms else None
+class _Statements:
+    """The SQL statements of one checked query: the hits, the total and the facets."""
+
+    def __init__(self, index: SearchIndex, query: dict[str, Any], execute: Execute):
+        self.index = index
+        self.query = query
+        self.execute = execute
+        self.semantic = query.get("semantic") or {}
+        self.vector = self.semantic.get("vector")
+        self.terms = words(query["q"])
+        _check_features(index, self.terms, self.vector)
+        self.fields = [
+            f for f in (query.get("fields") or index.searchable) if f in index.searchable
+        ]
+        self.typo = query.get("typo", True) is not False
+        self.page = query.get("page") or 1
+        self.per_page = query.get("perPage") or 20
+        self.sort = query.get("sort") or []
+        self.source = f"{table_sql(index.table)} t"
+        self.vector_column = f"t.{ident(index.vector)}" if index.vector else ""
+        self.highlight = self._highlight_fields()
+
+    def _highlight_fields(self) -> list[str]:
+        if self.query.get("highlight") is False:
+            return []
+        return self.query.get("highlight") or self.fields
+
+    def parts(self, params: Params) -> tuple[list[str], Keyword | None]:
+        query = self.query
+        conditions = (
+            [filter_sql(query["filter"], self.index.fields, params)] if query.get("filter") else []
+        )
+        keyword = (
+            fts(self.index, self.fields, self.terms, self.typo, params) if self.terms else None
+        )
         return conditions, keyword
 
-    def where(conditions: list[str]) -> str:
-        return f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    def doc(self) -> str:
+        # The document leaves out the vector and the stored tsvector: they are large.
+        hidden = [name for name in (self.index.vector, self.index.tsvector) if name]
+        doc = "(to_jsonb(t)" + "".join(f" - '{n.replace(chr(39), chr(39) * 2)}'" for n in hidden)
+        return doc + ")::text"
 
-    source = f"{table_sql(index.table)} t"
-    vector_column = f"t.{ident(index.vector)}" if index.vector else ""
-    # The document leaves out the vector and the stored tsvector: they are large.
-    hidden = [name for name in (index.vector, index.tsvector) if name]
-    doc = "(to_jsonb(t)" + "".join(f" - '{n.replace(chr(39), chr(39) * 2)}'" for n in hidden)
-    doc += ")::text"
-
-    # 1. The hits of the page.
-    params = Params()
-    conditions, keyword = parts(params)
-    highlight = [] if query.get("highlight") is False else (query.get("highlight") or fields)
-    options = f"StartSel={START}, StopSel={STOP}, HighlightAll=true"
-    headlines = (
-        [
-            f"ts_headline({keyword.config()}, coalesce(t.{ident(f)}::text, ''), "
+    def headlines(self, keyword: Keyword | None, params: Params) -> str:
+        if not keyword:
+            return ""
+        options = f"StartSel={START}, StopSel={STOP}, HighlightAll=true"
+        return "".join(
+            f", ts_headline({keyword.config()}, coalesce(t.{ident(f)}::text, ''), "
             f"{keyword.tsquery()}, {params.p(options)}) AS {ident(f'_h_{f}')}"
-            for f in highlight
-        ]
-        if keyword
-        else []
-    )
-    extra = "".join(f", {h}" for h in headlines)
+            for f in self.highlight
+        )
 
-    def order(score: str) -> str:
-        if sort:
+    def order(self, score: str) -> str:
+        if self.sort:
             columns = [
                 f"t.{ident(s['field'])} {'DESC' if s['direction'] == 'desc' else 'ASC'}"
-                for s in sort
+                for s in self.sort
             ]
             return ", ".join([*columns, "t.id"])
         return f"{score} DESC, t.id" if score else "t.id"
 
-    if vector and keyword:
+    def paging(self, params: Params) -> str:
+        return f"LIMIT {params.p(self.per_page)} OFFSET {params.p((self.page - 1) * self.per_page)}"
+
+    def hybrid_sql(
+        self, params: Params, conditions: list[str], keyword: Keyword, extra: str
+    ) -> str:
         # Hybrid: reciprocal rank fusion of the keyword list and the vector list (ADR 0003).
-        ratio = (query.get("semantic") or {}).get("ratio", 0.5)
-        distance = f"{vector_column} <=> {params.p(_vector_literal(vector))}::vector"
+        ratio = self.semantic.get("ratio", 0.5)
+        distance = f"{self.vector_column} <=> {params.p(vector_literal(self.vector))}::vector"
         also = f"AND {' AND '.join(conditions)}" if conditions else ""
-        sql = f"""WITH kw AS (
+        source = self.source
+        return f"""WITH kw AS (
             SELECT t.id, row_number() OVER (ORDER BY {keyword.score()} DESC, t.id) AS r
               FROM {source} WHERE {keyword.match} {also}
               ORDER BY r LIMIT {RRF_DEPTH}
           ), vec AS (
             SELECT t.id, row_number() OVER (ORDER BY {distance}, t.id) AS r
-              FROM {source} {where(conditions)}
+              FROM {source} {_where(conditions)}
               ORDER BY r LIMIT {RRF_DEPTH}
           ), fused AS (
             SELECT id, sum(w / ({RRF_K} + r)) AS score FROM (
@@ -384,86 +377,111 @@ def search(index: SearchIndex, query: dict[str, Any], execute: Execute) -> dict[
               UNION ALL SELECT id, r, {params.p(ratio)}::float8 AS w FROM vec
             ) u GROUP BY id
           )
-          SELECT {doc} AS doc, f.score AS score, count(*) OVER () AS total {extra}
+          SELECT {self.doc()} AS doc, f.score AS score, count(*) OVER () AS total {extra}
             FROM fused f JOIN {source} ON t.id = f.id
-           ORDER BY {order('') if sort else 'f.score DESC, t.id'}
-           LIMIT {params.p(per_page)} OFFSET {params.p((page - 1) * per_page)}"""
-    else:
+           ORDER BY {self.order("") if self.sort else "f.score DESC, t.id"}
+           {self.paging(params)}"""
+
+    def plain_sql(
+        self, params: Params, conditions: list[str], keyword: Keyword | None, extra: str
+    ) -> str:
         score = ""
         every = list(conditions)
         if keyword:
             every.append(keyword.match)
             score = keyword.score()
-        elif vector:
-            score = f"(1 - ({vector_column} <=> {params.p(_vector_literal(vector))}::vector))"
-        sql = f"""SELECT {doc} AS doc, {score or 'NULL::float8'} AS score {extra}
-             FROM {source} {where(every)}
-            ORDER BY {order(score)}
-            LIMIT {params.p(per_page)} OFFSET {params.p((page - 1) * per_page)}"""
-    rows = execute(sql, params.values)
+        elif self.vector:
+            vector = f"{params.p(vector_literal(self.vector))}::vector"
+            score = f"(1 - ({self.vector_column} <=> {vector}))"
+        return f"""SELECT {self.doc()} AS doc, {score or "NULL::float8"} AS score {extra}
+             FROM {self.source} {_where(every)}
+            ORDER BY {self.order(score)}
+            {self.paging(params)}"""
 
-    # 2. The total of the filtered set.
-    if vector and keyword:
-        if rows:
-            total = int(rows[0]["total"])
-        elif page == 1:
-            total = 0
+    def hits(self) -> tuple[list[dict[str, Any]], Keyword | None]:
+        params = Params()
+        conditions, keyword = self.parts(params)
+        extra = self.headlines(keyword, params)
+        if self.vector and keyword:
+            sql = self.hybrid_sql(params, conditions, keyword, extra)
         else:
-            # A page after the last one of a hybrid query: count the fused list on page 1.
-            first = {**query, "page": 1, "perPage": 1, "facets": [], "highlight": False}
-            total = search(index, first, execute)["total"]
-    else:
-        count_params = Params()
-        counted, counted_keyword = parts(count_params)
-        if counted_keyword and not vector:
-            counted.append(counted_keyword.match)
-        count = f"SELECT count(*) AS n FROM {source} {where(counted)}"
-        answer = execute(count, count_params.values)
-        total = int(answer[0]["n"]) if answer else 0
+            sql = self.plain_sql(params, conditions, keyword, extra)
+        return self.execute(sql, params.values), keyword
 
-    # 3. The facet counts over the filtered set: one GROUP BY for each facet.
-    facets: dict[str, list[dict[str, Any]]] = {}
-    for facet in query.get("facets") or []:
+    def total(self, rows: list[dict[str, Any]], keyword: Keyword | None) -> int:
+        if self.vector and keyword:
+            return self._hybrid_total(rows)
+        count_params = Params()
+        counted, counted_keyword = self.parts(count_params)
+        if counted_keyword and not self.vector:
+            counted.append(counted_keyword.match)
+        count = f"SELECT count(*) AS n FROM {self.source} {_where(counted)}"
+        answer = self.execute(count, count_params.values)
+        return int(answer[0]["n"]) if answer else 0
+
+    def _hybrid_total(self, rows: list[dict[str, Any]]) -> int:
+        if rows:
+            return int(rows[0]["total"])
+        if self.page == 1:
+            return 0
+        # A page after the last one of a hybrid query: count the fused list on page 1.
+        first = {**self.query, "page": 1, "perPage": 1, "facets": [], "highlight": False}
+        return search(self.index, first, self.execute)["total"]
+
+    def facet(self, facet: str) -> list[dict[str, Any]]:
         facet_params = Params()
-        conds, facet_keyword = parts(facet_params)
+        conds, facet_keyword = self.parts(facet_params)
         # A hybrid query ranks the whole filtered set, so its facets count the whole set.
-        if facet_keyword and not vector:
+        if facet_keyword and not self.vector:
             conds.append(facet_keyword.match)
-        answer = execute(
-            f"SELECT t.{ident(facet)}::text AS value, count(*) AS count FROM {source} "
-            f"{where(conds)} GROUP BY 1 ORDER BY 2 DESC, 1",
+        answer = self.execute(
+            f"SELECT t.{ident(facet)}::text AS value, count(*) AS count FROM {self.source} "
+            f"{_where(conds)} GROUP BY 1 ORDER BY 2 DESC, 1",
             facet_params.values,
         )
-        facets[facet] = [
+        return [
             {"value": str(row["value"]), "count": int(row["count"])}
             for row in answer
             if row["value"] is not None
         ]
 
-    hits = []
-    for row in rows:
-        document = json.loads(row["doc"])
-        document["id"] = str(document["id"])
-        highlights = (
-            {f: highlight_parts(str(row.get(f"_h_{f}") or "")) for f in highlight}
-            if keyword
-            else {}
-        )
-        score = row.get("score")
-        hits.append(
-            {
-                "id": document["id"],
-                "document": document,
-                "score": None if score is None else float(score),
-                "highlights": highlights,
-            }
-        )
+    def build_hits(
+        self, rows: list[dict[str, Any]], keyword: Keyword | None
+    ) -> list[dict[str, Any]]:
+        hits = []
+        for row in rows:
+            document = json.loads(row["doc"])
+            document["id"] = str(document["id"])
+            highlights = (
+                {f: highlight_parts(str(row.get(f"_h_{f}") or "")) for f in self.highlight}
+                if keyword
+                else {}
+            )
+            score = row.get("score")
+            hits.append(
+                {
+                    "id": document["id"],
+                    "document": document,
+                    "score": None if score is None else float(score),
+                    "highlights": highlights,
+                }
+            )
+        return hits
+
+
+def search(index: SearchIndex, query: dict[str, Any], execute: Execute) -> dict[str, Any]:
+    """Runs one checked query. The result has the attributes of a `search-results` resource."""
+    started = time.monotonic()
+    statements = _Statements(index, query, execute)
+    rows, keyword = statements.hits()
+    total = statements.total(rows, keyword)
+    facets = {facet: statements.facet(facet) for facet in query.get("facets") or []}
     return {
-        "hits": hits,
+        "hits": statements.build_hits(rows, keyword),
         "total": total,
         "totalExact": True,
-        "page": page,
-        "perPage": per_page,
+        "page": statements.page,
+        "perPage": statements.per_page,
         "facets": facets,
         "tookMs": round((time.monotonic() - started) * 1000),
     }

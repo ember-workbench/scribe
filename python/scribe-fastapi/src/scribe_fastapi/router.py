@@ -85,6 +85,7 @@ class Scribe:
     database of `session_factory`.
     """
 
+    # skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
     def __init__(
         self,
         *,

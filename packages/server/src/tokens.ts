@@ -51,6 +51,7 @@ const hmac = (key: string, message: string) => createHmac('sha256', key).update(
 const base64Url = (text: string) => Buffer.from(text).toString('base64url')
 
 /** Mints a scoped key for one filter and one index. `expiresAt` is in seconds since the epoch. */
+// skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
 export function mintToken(
   config: TokenConfig,
   provider: TokenProvider,

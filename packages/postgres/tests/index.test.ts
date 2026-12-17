@@ -74,6 +74,51 @@ describe('postgres (recorded answers)', () => {
       postgres({ url: 'https://app.test/scribe', fetch }).search('books', { q: 'x' }),
     ).rejects.toMatchObject({ kind: 'network' })
   })
+
+  it('rethrows the fetch error when the signal is aborted', async () => {
+    const controller = new AbortController()
+    const reason = new Error('stop')
+    const fetch = async () => {
+      controller.abort()
+      throw reason
+    }
+    await expect(
+      postgres({ url: 'https://app.test/scribe', fetch }).search('books', {
+        q: 'x',
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(reason)
+  })
+
+  it('uses the HTTP status for an answer that is not JSON', async () => {
+    const { fetch } = recorded(502, '<html>bad gateway</html>')
+    const caught = await postgres({ url: 'https://app.test/scribe', fetch })
+      .search('books', { q: 'x' })
+      .catch((error: unknown) => error)
+    expect(caught).toBeInstanceOf(SearchError)
+    expect(caught).toMatchObject({
+      kind: 'engine',
+      message: 'HTTP 502',
+      provider: 'postgres',
+    })
+  })
+
+  it('throws an engine SearchError when the answer has no result', async () => {
+    const { fetch } = recorded(200, '{"data":[]}')
+    await expect(
+      postgres({ url: 'https://app.test/scribe', fetch }).search('books', { q: 'x' }),
+    ).rejects.toMatchObject({ kind: 'engine', message: 'The answer has no result' })
+  })
+
+  it('maps many results with multiSearch', async () => {
+    const { fetch, requests } = recorded(200, fixture('dune.json'))
+    const results = await postgres({ url: 'https://app.test/scribe', fetch }).multiSearch([
+      { index: 'books', query: { q: 'a' } },
+      { index: 'films', query: { q: 'b' } },
+    ])
+    expect(results).toHaveLength(1)
+    expect(((await (requests[0] as Request).json()) as { data: unknown[] }).data).toHaveLength(2)
+  })
 })
 
 describe('postgres on the Node server (in process)', () => {

@@ -1,6 +1,6 @@
 {
   "name": "@scribe-ts/postgres",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "The Postgres adapter for Scribe: it calls the Scribe server search endpoint.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

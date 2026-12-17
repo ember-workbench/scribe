@@ -59,10 +59,14 @@ function requestBody(requests: SearchRequest[]): string {
   })
 }
 
+interface Target {
+  fetchFn: FetchFn
+  endpoint: string
+  headers: Record<string, string> | undefined
+}
+
 async function post(
-  fetchFn: FetchFn,
-  endpoint: string,
-  headers: Record<string, string> | undefined,
+  { fetchFn, endpoint, headers }: Target,
   requests: SearchRequest[],
 ): Promise<Response> {
   const signal = requests.find(r => r.query.signal)?.query.signal
@@ -82,7 +86,8 @@ async function post(
   }
 }
 
-function failure(response: Response, document: Answer | null, text: string): SearchError {
+function failure(response: Response, body: { document: Answer | null; text: string }) {
+  const { document, text } = body
   const error = document?.errors?.[0]
   return new SearchError(
     error?.code === 'unsupported' ? 'unsupported' : SearchError.kindOf(response.status),
@@ -104,11 +109,13 @@ export function postgres(options: PostgresOptions): SearchProvider {
   const endpoint = `${options.url.replace(/\/$/, '')}/search-results`
   const fetchFn = options.fetch ?? ((input, init) => fetch(input, init))
 
+  const target: Target = { fetchFn, endpoint, headers: options.headers }
+
   async function multiSearch(requests: SearchRequest[]): Promise<SearchResult[]> {
-    const response = await post(fetchFn, endpoint, options.headers, requests)
+    const response = await post(target, requests)
     const text = await response.text()
     const document = parse(text)
-    if (!response.ok) throw failure(response, document, text)
+    if (!response.ok) throw failure(response, { document, text })
     return toResults(document)
   }
 

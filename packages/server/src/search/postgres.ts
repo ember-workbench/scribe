@@ -166,6 +166,20 @@ export function postgresSearch(options: PostgresSearchOptions): SearchProvider {
   return provider
 }
 
+type LeafOp = Extract<Filter, { op: string }>['op']
+
+/** The SQL of each comparison. `column` is the quoted column, `value` is the placeholder. */
+const COMPARISONS: Record<LeafOp, (column: string, value: string) => string> = {
+  eq: (column, value) => `${column} = ${value}`,
+  neq: (column, value) => `${column} IS DISTINCT FROM ${value}`,
+  in: (column, value) => `${column} = ANY(${value})`,
+  nin: (column, value) => `NOT (${column} = ANY(${value}))`,
+  lt: (column, value) => `${column} < ${value}`,
+  lte: (column, value) => `${column} <= ${value}`,
+  gt: (column, value) => `${column} > ${value}`,
+  gte: (column, value) => `${column} >= ${value}`,
+}
+
 /** The SQL of a filter. Each value is a parameter. Each field must be a field of the index. */
 function filterSql(filter: Filter, fields: Set<string>, params: Params): string {
   if ('and' in filter)
@@ -175,25 +189,7 @@ function filterSql(filter: Filter, fields: Set<string>, params: Params): string 
   if ('not' in filter) return `(NOT ${filterSql(filter.not, fields, params)})`
   if (!fields.has(filter.field))
     throw new SearchError('bad-query', `The index has no field ${filter.field}`, { provider: NAME })
-  const column = `t.${ident(filter.field)}`
-  switch (filter.op) {
-    case 'eq':
-      return `${column} = ${params.p(filter.value)}`
-    case 'neq':
-      return `${column} IS DISTINCT FROM ${params.p(filter.value)}`
-    case 'in':
-      return `${column} = ANY(${params.p(filter.value)})`
-    case 'nin':
-      return `NOT (${column} = ANY(${params.p(filter.value)}))`
-    case 'lt':
-      return `${column} < ${params.p(filter.value)}`
-    case 'lte':
-      return `${column} <= ${params.p(filter.value)}`
-    case 'gt':
-      return `${column} > ${params.p(filter.value)}`
-    case 'gte':
-      return `${column} >= ${params.p(filter.value)}`
-  }
+  return COMPARISONS[filter.op](`t.${ident(filter.field)}`, params.p(filter.value))
 }
 
 /** The SQL parts of a keyword query on one statement. */
@@ -209,29 +205,38 @@ interface Keyword {
   config(): string
 }
 
+/** The input of a keyword builder. */
+interface KeywordInput {
+  index: PostgresIndex
+  fields: string[]
+  terms: string[]
+  typo: boolean
+  params: Params
+}
+
+const WEIGHTS = ['A', 'B', 'C', 'D']
+
+/** The tsvector of the fields: the stored column, or the weighted vector of the fields. */
+function ftsVector({ index, fields }: KeywordInput, config: string): string {
+  if (index.tsvector && fields.join() === index.schema.searchable.join())
+    return `t.${ident(index.tsvector)}`
+  return fields
+    .map(
+      (f, i) =>
+        `setweight(to_tsvector(${config}, coalesce(t.${ident(f)}::text, '')), '${WEIGHTS[Math.min(i, 3)]}')`,
+    )
+    .join(' || ')
+}
+
 /**
  * `fts`: each word must match. A word matches the weighted tsvector of the searchable fields
  * (the last word as a prefix, because the user is still typing). With typos on, a word of four
  * or more letters also matches by pg_trgm `word_similarity`.
  */
-function fts(
-  index: PostgresIndex,
-  fields: string[],
-  terms: string[],
-  typo: boolean,
-  params: Params,
-): Keyword {
-  const config = `${params.p(index.language ?? 'simple')}::regconfig`
-  const weights = ['A', 'B', 'C', 'D']
-  const stored = index.tsvector && fields.join() === index.schema.searchable.join()
-  const vector = stored
-    ? `t.${ident(index.tsvector as string)}`
-    : fields
-        .map(
-          (f, i) =>
-            `setweight(to_tsvector(${config}, coalesce(t.${ident(f)}::text, '')), '${weights[Math.min(i, 3)]}')`,
-        )
-        .join(' || ')
+function fts(input: KeywordInput): Keyword {
+  const { fields, terms, typo, params } = input
+  const config = `${params.p(input.index.language ?? 'simple')}::regconfig`
+  const vector = ftsVector(input, config)
   const text = `concat_ws(' ', ${fields.map(f => `t.${ident(f)}::text`).join(', ')})`
   const tsTerm = (term: string, last: boolean) =>
     `to_tsquery(${config}, ${params.p(last ? `${term}:*` : term)})`
@@ -254,13 +259,7 @@ function fts(
  * typos and a prefix on the last word. The table needs a ParadeDB index on its id and its
  * searchable fields: `CREATE INDEX ON books USING paradedb (id, title, author)`.
  */
-function bm25(
-  fields: string[],
-  terms: string[],
-  typo: boolean,
-  params: Params,
-  language: string,
-): Keyword {
+function bm25({ index, fields, terms, typo, params }: KeywordInput): Keyword {
   const match = terms
     .map((term, i) => {
       const last = i === terms.length - 1
@@ -269,7 +268,7 @@ function bm25(
       return `(${fields.map(f => `t.${ident(f)} ||| ${value}`).join(' OR ')})`
     })
     .join(' AND ')
-  const config = () => `${params.p(language)}::regconfig`
+  const config = () => `${params.p(index.language ?? 'simple')}::regconfig`
   const tsquery = () => `to_tsquery(${config()}, ${params.p(prefixed(terms))})`
   return { match, score: () => 'pdb.score(t.id)', tsquery, config }
 }
@@ -279,20 +278,15 @@ function bm25(
  * match is the `fts` match. The score is the BM25 score of the index. `<@>` gives a negative
  * score (lower is better), so the score here is its negation.
  */
-function lakebase(
-  index: PostgresIndex,
-  fields: string[],
-  terms: string[],
-  typo: boolean,
-  params: Params,
-): Keyword {
+function lakebase(input: KeywordInput): Keyword {
+  const { index, terms, params } = input
   if (!index.tsvector || !index.bm25Index)
     throw new SearchError(
       'unsupported',
       'bm25-lakebase needs the index options tsvector and bm25Index',
       { provider: NAME },
     )
-  const base = fts(index, fields, terms, typo, params)
+  const base = fts(input)
   const column = `t.${ident(index.tsvector)}`
   return {
     ...base,
@@ -316,79 +310,125 @@ function parts(text: string): HighlightPart[] {
   return result
 }
 
-async function run(
-  pool: Queryable,
-  index: PostgresIndex,
-  query: SearchQuery,
-): Promise<SearchResult> {
-  const started = Date.now()
+/** What each statement of one search needs. */
+interface Plan {
+  pool: Queryable
+  index: PostgresIndex
+  query: SearchQuery
+  terms: string[]
+  vector: number[] | undefined
+  fields: string[]
+  known: Set<string>
+  /** The FROM source: the table with its alias. */
+  from: string
+  /** The keyword builder of the index. */
+  keywordBuilder: (input: KeywordInput) => Keyword
+}
+
+/** The keyword builder of a keyword strategy. */
+const KEYWORD_BUILDERS = {
+  fts,
+  'bm25-paradedb': bm25,
+  'bm25-lakebase': lakebase,
+} as const
+
+/** Throws when the index cannot run the query. */
+function assertSupported(index: PostgresIndex, terms: string[], vector: unknown): void {
   const supported = FEATURES[index.strategy]
+  if (terms.length > 0 && !supported.includes('text')) throw SearchError.unsupported(NAME, 'text')
+  if (vector) assertVectorSupported(index, terms.length > 0)
+}
+
+function assertVectorSupported(index: PostgresIndex, withText: boolean): void {
+  const supported = FEATURES[index.strategy]
+  if (!supported.includes('vector')) throw SearchError.unsupported(NAME, 'vector')
+  if (withText && !supported.includes('hybrid')) throw SearchError.unsupported(NAME, 'hybrid')
+  if (!index.schema.vector)
+    throw new SearchError('unsupported', 'The index has no vector column', { provider: NAME })
+}
+
+function makePlan(pool: Queryable, index: PostgresIndex, query: SearchQuery): Plan {
   const vector = query.semantic?.vector
   const terms = words(query.q)
-  if (terms.length > 0 && !supported.includes('text')) throw SearchError.unsupported(NAME, 'text')
-  if (vector && !supported.includes('vector')) throw SearchError.unsupported(NAME, 'vector')
-  if (vector && terms.length > 0 && !supported.includes('hybrid'))
-    throw SearchError.unsupported(NAME, 'hybrid')
-  if (vector && !index.schema.vector)
-    throw new SearchError('unsupported', 'The index has no vector column', { provider: NAME })
-
+  assertSupported(index, terms, vector)
   const { searchable, facets = [], sortable = [], filterable = [] } = index.schema
-  const known = new Set(['id', ...searchable, ...facets, ...sortable, ...filterable])
-  const fields = (query.fields ?? searchable).filter(f => searchable.includes(f))
-  const typo = query.typo ?? true
-  const page = query.page ?? 1
-  const perPage = query.perPage ?? 20
-  const keywordStrategy = index.strategy === 'hybrid' ? (index.keyword ?? 'fts') : index.strategy
-  const language = index.language ?? 'simple'
-
-  /** The WHERE clause and the score of one statement. */
-  const parts_ = (params: Params) => {
-    const conditions = query.filter ? [filterSql(query.filter, known, params)] : []
-    let keyword: Keyword | null = null
-    if (terms.length > 0)
-      keyword =
-        keywordStrategy === 'bm25-paradedb'
-          ? bm25(fields, terms, typo, params, language)
-          : keywordStrategy === 'bm25-lakebase'
-            ? lakebase(index, fields, terms, typo, params)
-            : fts(index, fields, terms, typo, params)
-    return { conditions, keyword }
+  const strategy = index.strategy === 'hybrid' ? (index.keyword ?? 'fts') : index.strategy
+  return {
+    pool,
+    index,
+    query,
+    terms,
+    vector,
+    fields: (query.fields ?? searchable).filter(f => searchable.includes(f)),
+    known: new Set(['id', ...searchable, ...facets, ...sortable, ...filterable]),
+    from: `${table(index.table)} t`,
+    keywordBuilder: KEYWORD_BUILDERS[strategy as keyof typeof KEYWORD_BUILDERS] ?? fts,
   }
-  const where = (conditions: string[]) =>
-    conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
-  const from = `${table(index.table)} t`
-  const vectorColumn = index.schema.vector ? `t.${ident(index.schema.vector)}` : ''
-  // The document leaves out the vector: it is large, and the client does not show it.
-  // The document leaves out the stored tsvector too.
-  const hidden = [index.schema.vector, index.tsvector].filter((name): name is string => !!name)
-  const doc = `to_jsonb(t)${hidden.map(name => ` - '${name.replace(/'/g, "''")}'`).join('')}`
+}
 
-  // 1. The hits of the page.
-  const params = new Params()
-  const { conditions, keyword } = parts_(params)
-  const highlight = query.highlight === false ? [] : (query.highlight ?? fields)
-  const headlines = keyword
-    ? highlight.map(
-        f =>
-          `ts_headline(${keyword.config()}, coalesce(t.${ident(f)}::text, ''), ${keyword.tsquery()}, ${params.p(`StartSel=${START}, StopSel=${STOP}, HighlightAll=true`)}) AS ${ident(`_h_${f}`)}`,
-      )
-    : []
-  const order = (score: string) =>
-    query.sort?.length
-      ? [
-          ...query.sort.map(s => `t.${ident(s.field)} ${s.direction === 'desc' ? 'DESC' : 'ASC'}`),
-          't.id',
-        ].join(', ')
-      : score
-        ? `${score} DESC, t.id`
-        : 't.id'
-  let sql: string
-  if (vector && keyword) {
-    // Hybrid: reciprocal rank fusion of the keyword list and the vector list (ADR 0003).
-    const ratio = query.semantic?.ratio ?? 0.5
-    const vec = `${vectorColumn} <=> ${params.p(JSON.stringify(vector))}::vector`
-    const filter = conditions.length ? `AND ${conditions.join(' AND ')}` : ''
-    sql = `WITH kw AS (
+/** The WHERE clause and the keyword parts of one statement. */
+function conditionsOf(plan: Plan, params: Params) {
+  const { query, terms, fields, known, index } = plan
+  const conditions = query.filter ? [filterSql(query.filter, known, params)] : []
+  const keyword =
+    terms.length > 0
+      ? plan.keywordBuilder({ index, fields, terms, typo: query.typo ?? true, params })
+      : null
+  return { conditions, keyword }
+}
+
+const where = (conditions: string[]) =>
+  conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+
+/** The conditions of a count statement. A hybrid query ranks the whole filtered set. */
+function countConditions(plan: Plan, params: Params): string[] {
+  const { conditions, keyword } = conditionsOf(plan, params)
+  return [...conditions, ...(keyword && !plan.vector ? [keyword.match] : [])]
+}
+
+const orderBy = (query: SearchQuery, score: string) => {
+  if (query.sort?.length) {
+    const sorts = query.sort.map(
+      s => `t.${ident(s.field)} ${s.direction === 'desc' ? 'DESC' : 'ASC'}`,
+    )
+    return [...sorts, 't.id'].join(', ')
+  }
+  return score ? `${score} DESC, t.id` : 't.id'
+}
+
+/** The columns that the document leaves out: the vector is large, and the tsvector is stored. */
+function documentSql(index: PostgresIndex): string {
+  const hidden = [index.schema.vector, index.tsvector].filter((name): name is string => !!name)
+  return `to_jsonb(t)${hidden.map(name => ` - '${name.replace(/'/g, "''")}'`).join('')}`
+}
+
+function headlinesOf(keyword: Keyword | null, highlight: string[], params: Params): string[] {
+  if (!keyword) return []
+  return highlight.map(
+    f =>
+      `ts_headline(${keyword.config()}, coalesce(t.${ident(f)}::text, ''), ${keyword.tsquery()}, ${params.p(`StartSel=${START}, StopSel=${STOP}, HighlightAll=true`)}) AS ${ident(`_h_${f}`)}`,
+  )
+}
+
+/** The input of a page statement. */
+interface PageInput {
+  plan: Plan
+  conditions: string[]
+  headlines: string[]
+  params: Params
+}
+
+/** Hybrid: reciprocal rank fusion of the keyword list and the vector list (ADR 0003). */
+function hybridSql(input: PageInput, vector: number[], keyword: Keyword): string {
+  const { plan, conditions, headlines, params } = input
+  const { query, from } = plan
+  const perPage = query.perPage ?? 20
+  const page = query.page ?? 1
+  const ratio = query.semantic?.ratio ?? 0.5
+  const vectorColumn = `t.${ident(plan.index.schema.vector as string)}`
+  const vec = `${vectorColumn} <=> ${params.p(JSON.stringify(vector))}::vector`
+  const filter = conditions.length ? `AND ${conditions.join(' AND ')}` : ''
+  return `WITH kw AS (
         SELECT t.id, row_number() OVER (ORDER BY ${keyword.score()} DESC, t.id) AS r
           FROM ${from} WHERE ${keyword.match} ${filter}
           ORDER BY r LIMIT ${RRF_DEPTH}
@@ -402,82 +442,118 @@ async function run(
           UNION ALL SELECT id, r, ${params.p(ratio)}::float8 AS w FROM vec
         ) u GROUP BY id
       )
-      SELECT ${doc} AS doc, f.score AS score, count(*) OVER () AS total ${headlines.map(h => `, ${h}`).join('')}
+      SELECT ${documentSql(plan.index)} AS doc, f.score AS score, count(*) OVER () AS total ${headlines.map(h => `, ${h}`).join('')}
         FROM fused f JOIN ${from} ON t.id = f.id
-       ORDER BY ${query.sort?.length ? order('') : 'f.score DESC, t.id'}
+       ORDER BY ${query.sort?.length ? orderBy(query, '') : 'f.score DESC, t.id'}
        LIMIT ${params.p(perPage)} OFFSET ${params.p((page - 1) * perPage)}`
-  } else {
-    let score = ''
-    const all = [...conditions]
-    if (keyword) {
-      all.push(keyword.match)
-      score = keyword.score()
-    } else if (vector)
-      score = `(1 - (${vectorColumn} <=> ${params.p(JSON.stringify(vector))}::vector))`
-    sql = `SELECT ${doc} AS doc, ${score || 'NULL::float8'} AS score ${headlines.map(h => `, ${h}`).join('')}
+}
+
+/** A keyword, vector or plain statement of one page. */
+function plainSql(input: PageInput, keyword: Keyword | null): string {
+  const { plan, headlines, params } = input
+  const { query, from, vector } = plan
+  const perPage = query.perPage ?? 20
+  const page = query.page ?? 1
+  const all = [...input.conditions]
+  let score = ''
+  if (keyword) {
+    all.push(keyword.match)
+    score = keyword.score()
+  } else if (vector) {
+    const column = `t.${ident(plan.index.schema.vector as string)}`
+    score = `(1 - (${column} <=> ${params.p(JSON.stringify(vector))}::vector))`
+  }
+  return `SELECT ${documentSql(plan.index)} AS doc, ${score || 'NULL::float8'} AS score ${headlines.map(h => `, ${h}`).join('')}
              FROM ${from} ${where(all)}
-            ORDER BY ${order(score)}
+            ORDER BY ${orderBy(query, score)}
             LIMIT ${params.p(perPage)} OFFSET ${params.p((page - 1) * perPage)}`
-  }
-  const hits = await pool.query(sql, params.values)
+}
 
-  // 2. The total of the filtered set.
-  const countParams = new Params()
-  const counted = parts_(countParams)
-  const countConditions = [
-    ...counted.conditions,
-    ...(counted.keyword && !vector ? [counted.keyword.match] : []),
-  ]
-  let total: number
-  if (vector && keyword) total = Number(hits.rows[0]?.['total'] ?? (page === 1 ? 0 : NaN))
-  else {
-    const { rows } = await pool.query(
-      `SELECT count(*) AS n FROM ${from} ${where(countConditions)}`,
-      countParams.values,
-    )
-    total = Number(rows[0]?.['n'] ?? 0)
-  }
-  if (Number.isNaN(total)) {
+type Rows = Record<string, unknown>[]
+
+/** The total of the filtered set. */
+async function totalOf(plan: Plan, hits: Rows, hybrid: boolean): Promise<number> {
+  const page = plan.query.page ?? 1
+  if (hybrid) {
+    const total = Number(hits[0]?.['total'] ?? (page === 1 ? 0 : NaN))
+    if (!Number.isNaN(total)) return total
     // A page after the last one of a hybrid query: count the fused list on page 1.
-    const first = await run(pool, index, { ...query, page: 1, perPage: 1, facets: [] })
-    total = first.total
+    const first = await run(plan.pool, plan.index, {
+      ...plan.query,
+      page: 1,
+      perPage: 1,
+      facets: [],
+    })
+    return first.total
   }
+  const params = new Params()
+  const conditions = countConditions(plan, params)
+  const { rows } = await plan.pool.query(
+    `SELECT count(*) AS n FROM ${plan.from} ${where(conditions)}`,
+    params.values,
+  )
+  return Number(rows[0]?.['n'] ?? 0)
+}
 
-  // 3. The facet counts over the filtered set: one GROUP BY for each facet.
+/** The facet counts over the filtered set: one GROUP BY for each facet. */
+async function facetsOf(plan: Plan): Promise<SearchResult['facets']> {
   const facetCounts: SearchResult['facets'] = {}
-  for (const facet of query.facets ?? []) {
-    const facetParams = new Params()
-    const f = parts_(facetParams)
-    // A hybrid query ranks the whole filtered set, so its facets count the whole filtered set.
-    const conds = [...f.conditions, ...(f.keyword && !vector ? [f.keyword.match] : [])]
-    const { rows } = await pool.query(
-      `SELECT t.${ident(facet)}::text AS value, count(*) AS count FROM ${from} ${where(conds)}
+  for (const facet of plan.query.facets ?? []) {
+    const params = new Params()
+    const conditions = countConditions(plan, params)
+    const { rows } = await plan.pool.query(
+      `SELECT t.${ident(facet)}::text AS value, count(*) AS count FROM ${plan.from} ${where(conditions)}
         GROUP BY 1 ORDER BY 2 DESC, 1`,
-      facetParams.values,
+      params.values,
     )
     facetCounts[facet] = rows
       .filter(row => row['value'] !== null)
       .map(row => ({ value: String(row['value']), count: Number(row['count']) }))
   }
+  return facetCounts
+}
+
+function toHit(row: Record<string, unknown>, highlight: string[] | null) {
+  const document = row['doc'] as Doc
+  const highlights: Record<string, HighlightPart[]> = {}
+  for (const f of highlight ?? []) highlights[f] = parts(String(row[`_h_${f}`] ?? ''))
+  return {
+    id: String(document.id),
+    document: { ...document, id: String(document.id) },
+    score: row['score'] === null ? null : Number(row['score']),
+    highlights,
+    raw: row,
+  }
+}
+
+async function run(
+  pool: Queryable,
+  index: PostgresIndex,
+  query: SearchQuery,
+): Promise<SearchResult> {
+  const started = Date.now()
+  const plan = makePlan(pool, index, query)
+  const { vector } = plan
+
+  // 1. The hits of the page.
+  const params = new Params()
+  const { conditions, keyword } = conditionsOf(plan, params)
+  const highlight = query.highlight === false ? [] : (query.highlight ?? plan.fields)
+  const input = { plan, conditions, headlines: headlinesOf(keyword, highlight, params), params }
+  const sql = vector && keyword ? hybridSql(input, vector, keyword) : plainSql(input, keyword)
+  const hits = await pool.query(sql, params.values)
+
+  // 2. The total of the filtered set, then 3. the facet counts.
+  const total = await totalOf(plan, hits.rows, !!(vector && keyword))
+  const facets = await facetsOf(plan)
 
   return {
-    hits: hits.rows.map(row => {
-      const document = row['doc'] as Doc
-      const highlights: Record<string, HighlightPart[]> = {}
-      if (keyword) for (const f of highlight) highlights[f] = parts(String(row[`_h_${f}`] ?? ''))
-      return {
-        id: String(document.id),
-        document: { ...document, id: String(document.id) },
-        score: row['score'] === null ? null : Number(row['score']),
-        highlights,
-        raw: row,
-      }
-    }),
+    hits: hits.rows.map(row => toHit(row, keyword ? highlight : null)),
     total,
     totalExact: true,
-    page,
-    perPage,
-    facets: facetCounts,
+    page: query.page ?? 1,
+    perPage: query.perPage ?? 20,
+    facets,
     tookMs: Date.now() - started,
     raw: { rows: hits.rows },
   }

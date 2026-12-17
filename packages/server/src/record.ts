@@ -24,6 +24,47 @@ export function currentCommand(): OpenCommand | undefined {
   return storage.getStore()
 }
 
+/** The fields that differ between two versions of a row, as before and after. */
+function changedFields(before: Row, after: Row) {
+  const was: Record<string, unknown> = {}
+  const now: Record<string, unknown> = {}
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (key === 'id' || key === 'version') continue
+    if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue
+    was[key] = before[key] ?? null
+    now[key] = after[key] ?? null
+  }
+  return { was, now }
+}
+
+/** The change of an update: only the fields that differ. */
+function updateChange(model: string, before: Row, after: Row): Change {
+  const { was, now } = changedFields(before, after)
+  return {
+    model,
+    objectId: after.id,
+    op: 'update',
+    before: was,
+    after: now,
+    versionBefore: before.version,
+    versionAfter: after.version,
+  }
+}
+
+/** The change of a create or a delete: the whole row. */
+function wholeChange(model: string, before: Row | null, after: Row | null): Change {
+  const row = (after ?? before) as Row
+  return {
+    model,
+    objectId: row.id,
+    op: before ? 'delete' : 'create',
+    before: before ? { ...before } : null,
+    after: after ? { ...after } : null,
+    versionBefore: before?.version ?? null,
+    versionAfter: after?.version ?? null,
+  }
+}
+
 /**
  * Records one write of the host in the open command (ADR 0010). Call it next to each write:
  * `before` is null for a create, `after` is null for a delete. An update keeps only the
@@ -34,33 +75,7 @@ export function record(model: string, before: Row | null, after: Row | null): vo
   if (!changes) return
   const row = after ?? before
   if (!row) throw new TypeError('record(): before and after are both null.')
-  if (before && after) {
-    const was: Record<string, unknown> = {}
-    const now: Record<string, unknown> = {}
-    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-      if (key === 'id' || key === 'version') continue
-      if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue
-      was[key] = before[key] ?? null
-      now[key] = after[key] ?? null
-    }
-    changes.push({
-      model,
-      objectId: row.id,
-      op: 'update',
-      before: was,
-      after: now,
-      versionBefore: before.version,
-      versionAfter: after.version,
-    })
-    return
-  }
-  changes.push({
-    model,
-    objectId: row.id,
-    op: before ? 'delete' : 'create',
-    before: before ? { ...before } : null,
-    after: after ? { ...after } : null,
-    versionBefore: before?.version ?? null,
-    versionAfter: after?.version ?? null,
-  })
+  changes.push(
+    before && after ? updateChange(model, before, after) : wholeChange(model, before, after),
+  )
 }

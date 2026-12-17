@@ -213,26 +213,30 @@ export function elasticsearch(options: ElasticsearchOptions): SearchProvider {
   const vectorField = options.vectorField ?? 'embedding'
   const keyword = (field: string) => options.keywordFields?.[field] ?? field
 
-  async function body(index: string, query: SearchQuery) {
-    let vector = query.semantic?.vector
-    if (query.semantic && !vector) {
-      if (!options.embed) throw SearchError.unsupported(name, 'vector')
-      vector = await options.embed(query.q)
-    }
-    const page = query.page ?? 1
-    const perPage = query.perPage ?? 20
+  async function resolveVector(query: SearchQuery) {
+    const given = query.semantic?.vector
+    if (given || !query.semantic) return given
+    if (!options.embed) throw SearchError.unsupported(name, 'vector')
+    return options.embed(query.q)
+  }
+
+  function settings(index: string, query: SearchQuery) {
     const fields = query.fields ?? options.fields?.[index] ?? ['*']
-    const highlight = query.highlight === false ? [] : (query.highlight ?? query.fields ?? fields)
+    return {
+      page: query.page ?? 1,
+      perPage: query.perPage ?? 20,
+      fields,
+      highlight: query.highlight === false ? [] : (query.highlight ?? query.fields ?? fields),
+      ratio: query.semantic?.ratio ?? options.semanticRatio ?? 0.5,
+    }
+  }
+
+  async function body(index: string, query: SearchQuery) {
+    const vector = await resolveVector(query)
+    const { page, perPage, fields, highlight, ratio } = settings(index, query)
     const filter = query.filter ? [filterQuery(query.filter, keyword)] : []
     const text = textQuery(query, fields)
-    const plan = {
-      vectorField,
-      k: page * perPage,
-      ratio: query.semantic?.ratio ?? options.semanticRatio ?? 0.5,
-      text,
-      filter,
-      q: query.q,
-    }
+    const plan = { vectorField, k: page * perPage, ratio, text, filter, q: query.q }
     let search: Query = { query: { bool: { must: [text], filter } } }
     if (vector && name === 'opensearch') search = openSearchVector({ ...plan, vector })
     else if (vector) search = elasticVector({ ...plan, vector })

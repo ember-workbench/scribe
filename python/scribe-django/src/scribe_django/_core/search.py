@@ -154,12 +154,13 @@ def _check_sort(index: SearchIndex, query: dict[str, Any], pointer: str) -> None
     if sort is not None and not isinstance(sort, list):
         raise _bad("a list of sort fields", f"{pointer}/sort")
     for i, item in enumerate(sort or []):
-        item = item if isinstance(item, dict) else {}
-        if item.get("field") not in ["id", *index.sortable] or item.get("direction") not in (
-            "asc",
-            "desc",
-        ):
-            raise _bad(f"the index cannot sort by {item.get('field')}", f"{pointer}/sort/{i}")
+        if not _sortable(index, item if isinstance(item, dict) else {}):
+            field_name = item.get("field") if isinstance(item, dict) else None
+            raise _bad(f"the index cannot sort by {field_name}", f"{pointer}/sort/{i}")
+
+
+def _sortable(index: SearchIndex, item: dict[str, Any]) -> bool:
+    return item.get("field") in ["id", *index.sortable] and item.get("direction") in ("asc", "desc")
 
 
 def _check_paging(query: dict[str, Any], pointer: str) -> None:
@@ -409,19 +410,7 @@ class _Statements:
 
     def total(self, rows: list[dict[str, Any]], keyword: Keyword | None) -> int:
         if self.vector and keyword:
-            if rows:
-                return int(rows[0]["total"])
-            if self.page == 1:
-                return 0
-            # A page after the last one of a hybrid query: count the fused list on page 1.
-            first = {
-                **self.query,
-                "page": 1,
-                "perPage": 1,
-                "facets": [],
-                "highlight": False,
-            }
-            return search(self.index, first, self.execute)["total"]
+            return self._hybrid_total(rows)
         count_params = Params()
         counted, counted_keyword = self.parts(count_params)
         if counted_keyword and not self.vector:
@@ -429,6 +418,15 @@ class _Statements:
         count = f"SELECT count(*) AS n FROM {self.source} {_where(counted)}"
         answer = self.execute(count, count_params.values)
         return int(answer[0]["n"]) if answer else 0
+
+    def _hybrid_total(self, rows: list[dict[str, Any]]) -> int:
+        if rows:
+            return int(rows[0]["total"])
+        if self.page == 1:
+            return 0
+        # A page after the last one of a hybrid query: count the fused list on page 1.
+        first = {**self.query, "page": 1, "perPage": 1, "facets": [], "highlight": False}
+        return search(self.index, first, self.execute)["total"]
 
     def facet(self, facet: str) -> list[dict[str, Any]]:
         facet_params = Params()

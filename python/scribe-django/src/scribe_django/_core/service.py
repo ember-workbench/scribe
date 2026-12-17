@@ -96,6 +96,13 @@ def _has_needs(command: Any, have: list[str] | None) -> bool:
     return have is None or all(key in have for key in command.needs)
 
 
+def _join_policy(index: SearchIndex, user: Any, query: dict[str, Any]) -> None:
+    policy = index.filter(user) if index.filter else None
+    if policy:
+        given = query.get("filter")
+        query["filter"] = {"and": [policy, given]} if given else policy
+
+
 class Service:
     def __init__(self, config: Config, store: Store, session: Any = None):
         self.config = config
@@ -384,10 +391,7 @@ class Service:
         if index.allowed and not index.allowed(user):
             raise forbidden()
         query = check_query(index, attributes.get("query"), f"/data/{n}/attributes/query")
-        policy = index.filter(user) if index.filter else None
-        if policy:
-            given = query.get("filter")
-            query["filter"] = {"and": [policy, given]} if given else policy
+        _join_policy(index, user, query)
         return index, query
 
     def search(self, user: Any, body: Any, execute: Execute) -> Reply:

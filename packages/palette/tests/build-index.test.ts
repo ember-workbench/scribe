@@ -68,6 +68,25 @@ describe('indexPage on sections', () => {
   })
 })
 
+describe('indexPage on attributes and character references', () => {
+  it('reads the id attribute, and no attribute whose name ends with "id"', () => {
+    const html = `<h1>Guide</h1><h2 data-id="7" id='node'>On Node</h2>
+      <section data-section-id="9"><h2 class="deep">Deep</h2></section>`
+    expect(indexPage('guide/', html).map(({ url }) => url)).toEqual([
+      'guide/',
+      'guide/#node',
+      'guide/',
+    ])
+  })
+
+  it('keeps a character reference that is not a code point as it is', () => {
+    const html = '<h1>A &#99999999; B &#x110000; C &#x10FFFF; D &constructor; E</h1>'
+    expect(indexPage('a.html', html)[0]?.title).toBe(
+      'A &#99999999; B &#x110000; C \u{10FFFF} D &constructor; E',
+    )
+  })
+})
+
 describe('index entries', () => {
   it('can give two entries the same URL: the palette gives each entry its own id', () => {
     const html = '<h1>Guide</h1><section id="a"><h2>One</h2><h3>Two</h3></section>'

@@ -3,8 +3,8 @@
 The Scribe command palette for Ember: commands, key bindings, steps, the preview pane, the
 cheatsheet, undo and history.
 
-Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet. The decisions are in ADR
-0007, 0008, 0010 and 0030.
+Part of [Scribe](https://ember-workbench.dev/scribe/). The decisions are in ADR 0007, 0008, 0010
+and 0030.
 
 ## Commands
 
@@ -58,7 +58,8 @@ const palette = new PaletteMachine({
 ```
 
 `Mod+K` opens the palette. The arrows move the active item, Enter chooses it, and Escape goes
-one step back. While a command runs, only Escape works.
+one step back. While a command runs, only Escape works. The palette is a modal dialog: Tab stays
+in it. When it closes, the focus goes back to the element that had it.
 
 Give context from the DOM with the modifier:
 
@@ -134,7 +135,8 @@ The index is a JSON array. Each page gives one entry, and each `h2` and `h3` giv
 - `buildIndex` reads only `<main>` when the page has one. It does not read `<head>`,
   `<script>`, `<style>` or `<template>`.
 
-A hit opens its URL. The palette follows the color scheme of the system
+A hit opens its URL. The URL must have the protocol of the index file, or `http:` or `https:`:
+a `javascript:` URL in the index runs no script. The palette follows the color scheme of the system
 (`prefers-color-scheme`). The button and the dialog render in shadow roots, so the CSS of the
 page does not change the palette. The `<link>` in the page is necessary for the `@property`
 rules of Joinery, because a shadow root ignores them. Outside the palette, the style sheet

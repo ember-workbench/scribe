@@ -21,8 +21,18 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .protocol import ScribeError, error, invalid
+from .sql import (
+    START,
+    STOP,
+    Filter,
+    Params,
+    filter_sql,
+    highlight_parts,
+    ident,
+    table_sql,
+    vector_literal,
+)
 
-Filter = dict[str, Any]
 Execute = Callable[[str, dict[str, Any]], list[dict[str, Any]]]
 
 # The features of each strategy. `bm25-paradedb` and `bm25-lakebase` are not in this port.
@@ -46,9 +56,6 @@ TYPO_SIMILARITY = 0.6
 # The RRF constant k of Cormack et al., and the depth of each ranked list that RRF mixes.
 RRF_K = 60
 RRF_DEPTH = 200
-# Markers for ts_headline. They cannot be in a document: they are control characters.
-START = "\u0002"
-STOP = "\u0003"
 WEIGHTS = "ABCD"
 PLAIN = re.compile(r"^[a-z_][a-z0-9_]*$")
 
@@ -80,15 +87,6 @@ class SearchIndex:
     @property
     def fields(self) -> set[str]:
         return {"id", *self.searchable, *self.facets, *self.sortable}
-
-
-def ident(name: str) -> str:
-    """Quotes an identifier. The names come from the index config, not from the client."""
-    return '"' + name.replace('"', '""') + '"'
-
-
-def table_sql(name: str) -> str:
-    return ".".join(ident(part) for part in name.split("."))
 
 
 def tsvector_column_sql(
@@ -125,18 +123,6 @@ def words(q: str) -> list[str]:
 def prefixed(terms: list[str]) -> str:
     """The words as one tsquery: all words, the last one as a prefix."""
     return " & ".join(f"{t}:*" if i == len(terms) - 1 else t for i, t in enumerate(terms))
-
-
-class Params:
-    """Collects the parameters of one statement. `p(value)` gives its named placeholder."""
-
-    def __init__(self) -> None:
-        self.values: dict[str, Any] = {}
-
-    def p(self, value: Any) -> str:
-        name = f"p{len(self.values) + 1}"
-        self.values[name] = value
-        return f"%({name})s"
 
 
 def _bad(title: str, pointer: str) -> ScribeError:
@@ -233,28 +219,6 @@ def _check_filter(filter: Any, known: set[str], pointer: str) -> None:
         raise _bad("in and nin take a list, other operators a value", f"{pointer}/value")
 
 
-def filter_sql(filter: Filter, fields: set[str], params: Params) -> str:
-    """The SQL of a filter. Each value is a parameter. Each field must be a field of the index."""
-    for key, joiner, empty in (("and", " AND ", "true"), ("or", " OR ", "false")):
-        if key in filter:
-            return f"({joiner.join(filter_sql(f, fields, params) for f in filter[key]) or empty})"
-    if "not" in filter:
-        return f"(NOT {filter_sql(filter['not'], fields, params)})"
-    if filter.get("field") not in fields:
-        raise invalid("Invalid query", detail=f"The index has no field {filter.get('field')}")
-    column = f"t.{ident(filter['field'])}"
-    value = filter["value"]
-    op = filter["op"]
-    if op == "in":
-        return f"{column} = ANY({params.p(value)})"
-    if op == "nin":
-        return f"NOT ({column} = ANY({params.p(value)}))"
-    if op == "neq":
-        return f"{column} IS DISTINCT FROM {params.p(value)}"
-    sign = {"eq": "=", "lt": "<", "lte": "<=", "gt": ">", "gte": ">="}[op]
-    return f"{column} {sign} {params.p(value)}"
-
-
 @dataclass
 class Keyword:
     """The SQL parts of a keyword query on one statement. The callables add their parameters
@@ -306,26 +270,6 @@ def fts(
     return Keyword(" AND ".join(parts), score, tsquery, lambda: config)
 
 
-def highlight_parts(text: str) -> list[dict[str, Any]]:
-    """Splits the text of ts_headline into parts at the markers."""
-    result = []
-    for n, piece in enumerate(text.split(START)):
-        if n == 0:
-            if piece:
-                result.append({"text": piece, "match": False})
-            continue
-        matched, _, rest = piece.partition(STOP)
-        if matched:
-            result.append({"text": matched, "match": True})
-        if rest:
-            result.append({"text": rest, "match": False})
-    return result
-
-
-def _vector_literal(vector: list[float]) -> str:
-    return "[" + ",".join(str(v) for v in vector) + "]"
-
-
 def _where(conditions: list[str]) -> str:
     return f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
@@ -360,10 +304,12 @@ class _Statements:
         self.sort = query.get("sort") or []
         self.source = f"{table_sql(index.table)} t"
         self.vector_column = f"t.{ident(index.vector)}" if index.vector else ""
-        if query.get("highlight") is False:
-            self.highlight: list[str] = []
-        else:
-            self.highlight = query.get("highlight") or self.fields
+        self.highlight = self._highlight_fields()
+
+    def _highlight_fields(self) -> list[str]:
+        if self.query.get("highlight") is False:
+            return []
+        return self.query.get("highlight") or self.fields
 
     def parts(self, params: Params) -> tuple[list[str], Keyword | None]:
         query = self.query
@@ -408,7 +354,7 @@ class _Statements:
     ) -> str:
         # Hybrid: reciprocal rank fusion of the keyword list and the vector list (ADR 0003).
         ratio = self.semantic.get("ratio", 0.5)
-        distance = f"{self.vector_column} <=> {params.p(_vector_literal(self.vector))}::vector"
+        distance = f"{self.vector_column} <=> {params.p(vector_literal(self.vector))}::vector"
         also = f"AND {' AND '.join(conditions)}" if conditions else ""
         source = self.source
         return f"""WITH kw AS (
@@ -439,7 +385,7 @@ class _Statements:
             every.append(keyword.match)
             score = keyword.score()
         elif self.vector:
-            vector = f"{params.p(_vector_literal(self.vector))}::vector"
+            vector = f"{params.p(vector_literal(self.vector))}::vector"
             score = f"(1 - ({self.vector_column} <=> {vector}))"
         return f"""SELECT {self.doc()} AS doc, {score or "NULL::float8"} AS score {extra}
              FROM {self.source} {_where(every)}

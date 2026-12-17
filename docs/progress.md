@@ -23,7 +23,7 @@ decisions.
    book. `fixtures/books.json` has the data set for the other languages.
 3. **One file for each track.** Done. `packages/conformance/servers.d/<name>.json` and
    `packages/conformance/suite/providers.d/<name>.ts`.
-4. **Protect the contracts.** Done. `CLAUDE.md` lists them.
+4. **Protect the contracts.** Done. `AGENTS.md` lists them.
 
 Also done:
 

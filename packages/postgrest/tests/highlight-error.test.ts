@@ -33,7 +33,8 @@ describe('postgrest() with a highlight that is not a string', () => {
     const result = await provider(answer({ title: 'a\u0002b\u0003c' })).search('books', {
       q: 'a',
     })
-    expect(result.hits[0]?.highlights.title).toEqual([
+    const highlights: Record<string, unknown> = result.hits[0]?.highlights ?? {}
+    expect(highlights.title).toEqual([
       { text: 'a', match: false },
       { text: 'b', match: true },
       { text: 'c', match: false },

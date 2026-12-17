@@ -111,6 +111,18 @@ interface AlgoliaResult {
   processingTimeMS?: number
 }
 
+/** The request parameters that a query sets only when it has them. */
+function optionalParams(query: SearchQuery) {
+  const highlight = query.highlight === false ? [] : (query.highlight ?? query.fields)
+  return {
+    ...(query.fields ? { restrictSearchableAttributes: query.fields } : {}),
+    ...(query.filter ? { filters: algoliaFilters(query.filter) } : {}),
+    ...(query.facets?.length ? { facets: query.facets } : {}),
+    ...(query.typo === undefined ? {} : { typoTolerance: query.typo }),
+    ...(highlight ? { attributesToHighlight: highlight } : {}),
+  }
+}
+
 export function algolia(options: AlgoliaOptions): SearchProvider {
   const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args))
   const base = (options.baseUrl ?? `https://${options.appId}-dsn.algolia.net`).replace(/\/$/, '')
@@ -127,14 +139,9 @@ export function algolia(options: AlgoliaOptions): SearchProvider {
 
   function params(query: SearchQuery) {
     if (query.semantic) throw SearchError.unsupported(NAME, 'vector')
-    const highlight = query.highlight === false ? [] : (query.highlight ?? query.fields)
     return {
       query: query.q,
-      ...(query.fields ? { restrictSearchableAttributes: query.fields } : {}),
-      ...(query.filter ? { filters: algoliaFilters(query.filter) } : {}),
-      ...(query.facets?.length ? { facets: query.facets } : {}),
-      ...(query.typo === undefined ? {} : { typoTolerance: query.typo }),
-      ...(highlight ? { attributesToHighlight: highlight } : {}),
+      ...optionalParams(query),
       highlightPreTag: PRE,
       highlightPostTag: POST,
       page: (query.page ?? 1) - 1,

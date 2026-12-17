@@ -143,12 +143,7 @@ class Service:
 
     # --- runs ---------------------------------------------------------------------------------
 
-    def run(self, user: Any, body: Any, header: Callable[[str], str | None]) -> Reply:
-        attributes = _attributes(body)
-        command = self.config.registry.get(str(attributes.get("command") or ""))
-        context = attributes.get("context") or {}
-        args = attributes.get("arguments")
-        args = {} if args is None else args
+    def _check_run(self, user: Any, command: Any, context: Any, args: dict[str, Any]) -> None:
         if not isinstance(context, dict):
             raise invalid("context is an object", source={"pointer": "/data/attributes/context"})
         if not command.allows(user, context):
@@ -163,6 +158,14 @@ class Service:
         problems = check_arguments(command.arguments, args)
         if problems:
             raise ScribeError(422, problems)
+
+    def run(self, user: Any, body: Any, header: Callable[[str], str | None]) -> Reply:
+        attributes = _attributes(body)
+        command = self.config.registry.get(str(attributes.get("command") or ""))
+        context = attributes.get("context") or {}
+        args = attributes.get("arguments")
+        args = {} if args is None else args
+        self._check_run(user, command, context, args)
         headers = read_headers(header)
         if headers.errors:
             raise ScribeError(400, headers.errors)
@@ -187,13 +190,15 @@ class Service:
             with self.store.atomic():
                 self.store.save_run(run)
             return Reply(202, {"data": run.resource()}, job=run.id)
+        return self._run_now(command, run, ctx, headers)
 
+    def _run_now(self, command: Any, run: Run, ctx: RunContext, headers: Any) -> Reply:
         scope = (headers.command and headers.command.scope) or command.scope_for(ctx) or ""
         open_command = OpenCommand(
             self.store,
             command=command.id,
             scope=scope,
-            actor=actor,
+            actor=run.actor,
             group=headers.group,
             client_id=headers.client_id,
             if_match=headers.if_match,
@@ -278,8 +283,7 @@ class Service:
                 return change
         return None
 
-    def undo_or_redo(self, user: Any, body: Any, undo: bool) -> Reply:
-        key = str(_attributes(body).get("entry") or "")
+    def _members_to_change(self, user: Any, key: str, undo: bool) -> list[LoggedCommand]:
         members = self.store.group(key)
         if not members:
             raise not_found(f"History entry {key}")
@@ -290,6 +294,11 @@ class Service:
         if members[0].undone == undo:
             title = "The entry is already undone" if undo else "The entry is not undone"
             raise ScribeError(409, [error(409, "not-writable", title)])
+        return members
+
+    def undo_or_redo(self, user: Any, body: Any, undo: bool) -> Reply:
+        key = str(_attributes(body).get("entry") or "")
+        members = self._members_to_change(user, key, undo)
         changes = [change for member in members for change in member.changes]
         with self.store.atomic():
             if undo:
@@ -358,6 +367,22 @@ class Service:
 
     # --- search results -----------------------------------------------------------------------
 
+    def _checked_search(self, user: Any, n: int, item: Any) -> tuple[SearchIndex, dict[str, Any]]:
+        attributes = _attributes({"data": item})
+        name = str(attributes.get("index") or "")
+        index = self.config.search.get(name)
+        if index is None:
+            pointer = f"/data/{n}/attributes/index"
+            raise not_found(f"Index {name}", source={"pointer": pointer})
+        if index.allowed and not index.allowed(user):
+            raise forbidden()
+        query = check_query(index, attributes.get("query"), f"/data/{n}/attributes/query")
+        policy = index.filter(user) if index.filter else None
+        if policy:
+            given = query.get("filter")
+            query["filter"] = {"and": [policy, given]} if given else policy
+        return index, query
+
     def search(self, user: Any, body: Any, execute: Execute) -> Reply:
         """`POST /search-results`. `execute` runs one SQL statement on the database of the
         indexes. The checks of all searches come first, so a bad search runs no SQL.
@@ -365,22 +390,7 @@ class Service:
         items = body.get("data") if isinstance(body, dict) else None
         if not isinstance(items, list) or not items:
             raise invalid("data is a list of searches", source={"pointer": "/data"})
-        searches = []
-        for n, item in enumerate(items):
-            attributes = _attributes({"data": item})
-            name = str(attributes.get("index") or "")
-            index = self.config.search.get(name)
-            if index is None:
-                pointer = f"/data/{n}/attributes/index"
-                raise not_found(f"Index {name}", source={"pointer": pointer})
-            if index.allowed and not index.allowed(user):
-                raise forbidden()
-            query = check_query(index, attributes.get("query"), f"/data/{n}/attributes/query")
-            policy = index.filter(user) if index.filter else None
-            if policy:
-                given = query.get("filter")
-                query["filter"] = {"and": [policy, given]} if given else policy
-            searches.append((index, query))
+        searches = [self._checked_search(user, n, item) for n, item in enumerate(items)]
         data = [
             {"type": "search-results", "id": str(n), "attributes": search(index, query, execute)}
             for n, (index, query) in enumerate(searches)

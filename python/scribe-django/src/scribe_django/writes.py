@@ -108,13 +108,7 @@ def _logged(
         if_match=headers.if_match,
     )
     try:
-        if actor is not None:
-            command.actor = actor()
-            check_retry(command)
-        with store.atomic(), opened(command):
-            response = call()
-            if response.status_code >= 400:
-                raise _Rollback(response)
+        response = _run_open(store, command, call, actor)
     except _Rollback as rollback:
         return rollback.response
     except _Retry as retry:
@@ -126,6 +120,22 @@ def _logged(
         return error_response(caught)
     if command.seq is not None:
         response[HEADER_SEQ] = str(command.seq)
+    return response
+
+
+def _run_open(
+    store: DjangoStore,
+    command: OpenCommand,
+    call: Callable[[], HttpResponse],
+    actor: Callable[[], str] | None,
+) -> HttpResponse:
+    if actor is not None:
+        command.actor = actor()
+        check_retry(command)
+    with store.atomic(), opened(command):
+        response = call()
+        if response.status_code >= 400:
+            raise _Rollback(response)
     return response
 
 

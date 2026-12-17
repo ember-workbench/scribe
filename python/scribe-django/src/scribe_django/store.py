@@ -50,7 +50,6 @@ class ModelReverter:
     def _delete(self, object_id: str) -> None:
         for instance in self.model._default_manager.filter(pk=object_id):
             instance.delete()
-        return None
 
     def _write(self, object_id: str, values: dict[str, Any], version: int | None) -> int:
         instance = self.model._default_manager.filter(pk=object_id).first()

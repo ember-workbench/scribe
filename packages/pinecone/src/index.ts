@@ -88,20 +88,26 @@ function assertSupported(query: SearchQuery): void {
   if (query.sort?.length) throw SearchError.unsupported(NAME, 'sort')
 }
 
-async function vectorOf(query: SearchQuery, embed: Embed | undefined): Promise<number[]> {
-  const given = query.semantic?.vector
-  if (given) return given
+/**
+ * The vector of the typed words. It is not an `async` function: the refusal is thrown in the
+ * tick of the call, and `embed` is called in that tick, as before the health refactor.
+ */
+function embedded(query: SearchQuery, embed: Embed | undefined): Promise<number[]> {
   if (!embed || query.q === '') throw SearchError.unsupported(NAME, 'text')
   return embed(query.q)
 }
 
+/**
+ * Sends a request. `build` makes the URL and the body: it runs in the `try`, so a body or an
+ * index name that cannot be written gives a `network` error, as before the health refactor.
+ */
 async function post(
   send: Send,
-  url: string,
-  init: RequestInit,
+  build: () => { url: string; init: RequestInit },
   signal: AbortSignal | undefined,
 ): Promise<Response> {
   try {
+    const { url, init } = build()
     return await send(url, { ...init, ...(signal ? { signal } : {}) })
   } catch (cause) {
     if (signal?.aborted) throw cause
@@ -162,7 +168,8 @@ export function pinecone(options: PineconeOptions): SearchProvider {
     query: SearchQuery,
   ): Promise<SearchResult<T>> {
     assertSupported(query)
-    const vector = await vectorOf(query, options.embed)
+    // With a given vector there is no `await`: the request goes out in this tick.
+    const vector = query.semantic?.vector || (await embedded(query, options.embed))
     const page = query.page ?? 1
     const perPage = query.perPage ?? 20
     // shortcut: Pinecone has no offset, so page n asks for n pages of matches. topK is at most 10000.
@@ -172,16 +179,18 @@ export function pinecone(options: PineconeOptions): SearchProvider {
       includeMetadata: true,
       ...(query.filter ? { filter: pineconeFilter(query.filter) } : {}),
     }
-    const url = `${base}/${encodeURIComponent(index)}/query`
-    const init = {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Pinecone-Api-Version': options.apiVersion ?? '2026-07',
+    const build = () => ({
+      url: `${base}/${encodeURIComponent(index)}/query`,
+      init: {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Pinecone-Api-Version': options.apiVersion ?? '2026-07',
+        },
+        body: JSON.stringify(payload),
       },
-      body: JSON.stringify(payload),
-    }
-    const response = await post(send, url, init, query.signal ?? undefined)
+    })
+    const response = await post(send, build, query.signal ?? undefined)
     return toResult<T>(await readBody(response), page, perPage)
   }
 

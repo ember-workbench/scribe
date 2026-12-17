@@ -52,7 +52,9 @@ function afterStart(piece: string): HighlightPart[] {
 
 /** Splits a ts_headline text of `scribe_search` into parts at the markers. */
 function parts(text: string): HighlightPart[] {
-  const [first = '', ...pieces] = text.split(START)
+  // Split first: a destructuring of the call would change the message of a TypeError.
+  const split = text.split(START)
+  const [first = '', ...pieces] = split
   return [...(first ? [{ text: first, match: false }] : []), ...pieces.flatMap(afterStart)]
 }
 

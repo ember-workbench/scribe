@@ -155,8 +155,10 @@ async function sendRequest(
   signal?: AbortSignal,
 ): Promise<Response> {
   const headers = await authHeaders(settings.options)
+  // A plain call, with no receiver: the `fetch` of a browser refuses another `this`.
+  const { send } = settings
   try {
-    return await settings.send(`${settings.base}${path}`, {
+    return await send(`${settings.base}${path}`, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),

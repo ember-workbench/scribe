@@ -88,9 +88,7 @@ class LocalProvider implements SearchProvider {
   ): Promise<SearchResult<T>> {
     query.signal?.throwIfAborted()
     const index = this.index(indexName)
-    const features = needs(query)
-    for (const feature of features)
-      if (!this.supports.includes(feature)) throw SearchError.unsupported(this.name, feature)
+    const features = this.checkFeatures(query)
 
     const fields = query.fields ?? [...index.source.schema.searchable]
     const found = await index.engine.match({
@@ -102,10 +100,7 @@ class LocalProvider implements SearchProvider {
     })
     query.signal?.throwIfAborted()
 
-    const matched = found.hits.flatMap(hit => {
-      const doc = index.docs.get(hit.id)
-      return doc && (!query.filter || matches(doc, query.filter)) ? [{ hit, doc }] : []
-    })
+    const matched = filterHits(found.hits, index.docs, query.filter)
     const facets = countFacets(matched, query.facets ?? [])
     sortMatched(matched, query.sort ?? [], index.position)
 
@@ -125,6 +120,13 @@ class LocalProvider implements SearchProvider {
       tookMs: null,
       raw: found.raw,
     }
+  }
+
+  private checkFeatures(query: SearchQuery): Feature[] {
+    const features = needs(query)
+    for (const feature of features)
+      if (!this.supports.includes(feature)) throw SearchError.unsupported(this.name, feature)
+    return features
   }
 
   private index(name: string): Built {
@@ -154,15 +156,30 @@ class LocalProvider implements SearchProvider {
 
 type Matched = { hit: EngineHit; doc: Doc }
 
+function filterHits(
+  hits: EngineHit[],
+  docs: Map<string, Doc>,
+  filter: Filter | undefined,
+): Matched[] {
+  return hits.flatMap(hit => {
+    const doc = docs.get(hit.id)
+    return doc && (!filter || matches(doc, filter)) ? [{ hit, doc }] : []
+  })
+}
+
+function facetValues(doc: Doc, field: string): string[] {
+  const value = read(doc, field)
+  return (Array.isArray(value) ? value : [value])
+    .filter(item => item !== undefined && item !== null)
+    .map(String)
+}
+
 function countFacets(matched: Matched[], fields: readonly string[]): SearchResult['facets'] {
   const facets: SearchResult['facets'] = {}
   for (const field of fields) {
     const counts = new Map<string, number>()
     for (const { doc } of matched) {
-      const value = read(doc, field)
-      for (const item of Array.isArray(value) ? value : [value])
-        if (item !== undefined && item !== null)
-          counts.set(String(item), (counts.get(String(item)) ?? 0) + 1)
+      for (const item of facetValues(doc, field)) counts.set(item, (counts.get(item) ?? 0) + 1)
     }
     facets[field] = [...counts]
       .map(([value, count]) => ({ value, count }))

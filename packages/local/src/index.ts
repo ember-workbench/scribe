@@ -19,6 +19,7 @@ import {
   oramaEngine,
   words,
   type Engine,
+  type EngineHit,
   type IndexSource,
 } from './engines'
 
@@ -105,47 +106,15 @@ class LocalProvider implements SearchProvider {
       const doc = index.docs.get(hit.id)
       return doc && (!query.filter || matches(doc, query.filter)) ? [{ hit, doc }] : []
     })
-
-    const facets: SearchResult['facets'] = {}
-    for (const field of query.facets ?? []) {
-      const counts = new Map<string, number>()
-      for (const { doc } of matched) {
-        const value = read(doc, field)
-        for (const item of Array.isArray(value) ? value : [value])
-          if (item !== undefined && item !== null)
-            counts.set(String(item), (counts.get(String(item)) ?? 0) + 1)
-      }
-      facets[field] = [...counts]
-        .map(([value, count]) => ({ value, count }))
-        .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
-    }
-
-    const sort = query.sort ?? []
-    if (sort.length > 0)
-      matched.sort((a, b) => {
-        for (const { field, direction } of sort) {
-          const order = compare(read(a.doc, field), read(b.doc, field))
-          if (order !== 0) return direction === 'asc' ? order : -order
-        }
-        return (index.position.get(a.doc.id) ?? 0) - (index.position.get(b.doc.id) ?? 0)
-      })
+    const facets = countFacets(matched, query.facets ?? [])
+    sortMatched(matched, query.sort ?? [], index.position)
 
     const page = Math.max(1, query.page ?? 1)
     const perPage = Math.max(1, query.perPage ?? 20)
     const highlightFields = query.highlight === false ? [] : (query.highlight ?? fields)
-    const hits: Hit<T>[] = matched
+    const hits = matched
       .slice((page - 1) * perPage, page * perPage)
-      .map(({ hit, doc }) => ({
-        id: doc.id,
-        document: doc as T,
-        score: hit.score,
-        highlights: Object.fromEntries(
-          highlightFields
-            .filter(field => typeof read(doc, field) === 'string')
-            .map(field => [field, highlight(String(read(doc, field)), hit.marks)]),
-        ) as Hit<T>['highlights'],
-        raw: hit.raw,
-      }))
+      .map(entry => toHit<T>(entry, highlightFields))
     return {
       hits,
       total: matched.length,
@@ -183,6 +152,54 @@ class LocalProvider implements SearchProvider {
   }
 }
 
+type Matched = { hit: EngineHit; doc: Doc }
+
+function countFacets(matched: Matched[], fields: readonly string[]): SearchResult['facets'] {
+  const facets: SearchResult['facets'] = {}
+  for (const field of fields) {
+    const counts = new Map<string, number>()
+    for (const { doc } of matched) {
+      const value = read(doc, field)
+      for (const item of Array.isArray(value) ? value : [value])
+        if (item !== undefined && item !== null)
+          counts.set(String(item), (counts.get(String(item)) ?? 0) + 1)
+    }
+    facets[field] = [...counts]
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
+  }
+  return facets
+}
+
+function sortMatched(
+  matched: Matched[],
+  sort: NonNullable<SearchQuery['sort']>,
+  position: Map<string, number>,
+): void {
+  if (sort.length === 0) return
+  matched.sort((a, b) => {
+    for (const { field, direction } of sort) {
+      const order = compare(read(a.doc, field), read(b.doc, field))
+      if (order !== 0) return direction === 'asc' ? order : -order
+    }
+    return (position.get(a.doc.id) ?? 0) - (position.get(b.doc.id) ?? 0)
+  })
+}
+
+function toHit<T extends Doc>({ hit, doc }: Matched, highlightFields: readonly string[]): Hit<T> {
+  return {
+    id: doc.id,
+    document: doc as T,
+    score: hit.score,
+    highlights: Object.fromEntries(
+      highlightFields
+        .filter(field => typeof read(doc, field) === 'string')
+        .map(field => [field, highlight(String(read(doc, field)), hit.marks)]),
+    ) as Hit<T>['highlights'],
+    raw: hit.raw,
+  }
+}
+
 function needs(query: SearchQuery): Feature[] {
   const needs: Feature[] = []
   if (query.filter) needs.push('filters')
@@ -206,7 +223,12 @@ export function matches(doc: Doc, filter: Filter): boolean {
   if ('and' in filter) return filter.and.every(f => matches(doc, f))
   if ('or' in filter) return filter.or.some(f => matches(doc, f))
   if ('not' in filter) return !matches(doc, filter.not)
-  const value = read(doc, filter.field)
+  return testField(read(doc, filter.field), filter)
+}
+
+type FieldFilter = Extract<Filter, { op: string }>
+
+function testField(value: unknown, filter: FieldFilter): boolean {
   switch (filter.op) {
     case 'eq':
       return value === filter.value

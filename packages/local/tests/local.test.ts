@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { SearchError } from '@scribe-ts/core'
-import { local, type LocalEngine } from '../src/index.ts'
+import { SearchError, type Doc, type Filter } from '@scribe-ts/core'
+import { local, matches, type LocalEngine } from '../src/index.ts'
 
 // The conformance suite runs the full books data set. These tests need only a few books.
 interface Book {
@@ -170,5 +170,30 @@ describe('local', () => {
       .catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(SearchError)
     expect((error as SearchError).kind).toBe('unsupported')
+  })
+})
+
+describe('matches', () => {
+  const doc = { id: 'a', year: 1984, genre: 'classic' } as Doc
+  const check = (filter: Filter) => matches(doc, filter)
+
+  it('tests each operator', () => {
+    expect(check({ field: 'genre', op: 'eq', value: 'classic' })).toBe(true)
+    expect(check({ field: 'genre', op: 'neq', value: 'classic' })).toBe(false)
+    expect(check({ field: 'genre', op: 'in', value: ['classic', 'x'] })).toBe(true)
+    expect(check({ field: 'genre', op: 'nin', value: ['classic'] })).toBe(false)
+    expect(check({ field: 'year', op: 'lt', value: 1984 })).toBe(false)
+    expect(check({ field: 'year', op: 'lte', value: 1984 })).toBe(true)
+    expect(check({ field: 'year', op: 'gt', value: 1984 })).toBe(false)
+    expect(check({ field: 'year', op: 'gte', value: 1984 })).toBe(true)
+    expect(check({ field: 'year', op: 'gt', value: 1983 })).toBe(true)
+  })
+
+  it('joins filters with and, or and not', () => {
+    const yes: Filter = { field: 'genre', op: 'eq', value: 'classic' }
+    const no: Filter = { field: 'genre', op: 'eq', value: 'x' }
+    expect(check({ and: [yes, no] })).toBe(false)
+    expect(check({ or: [yes, no] })).toBe(true)
+    expect(check({ not: yes })).toBe(false)
   })
 })

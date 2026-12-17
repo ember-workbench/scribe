@@ -1,5 +1,11 @@
 # @scribe-ts/commands-client
 
+## 1.2.0
+
+### Patch Changes
+
+- @scribe-ts/protocol@1.2.0
+
 ## 1.1.0
 
 ### Patch Changes

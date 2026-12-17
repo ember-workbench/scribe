@@ -1,5 +1,13 @@
 # @scribe-ts/palette
 
+## 1.2.0
+
+### Patch Changes
+
+- @scribe-ts/commands-client@1.2.0
+  - @scribe-ts/core@1.2.0
+  - @scribe-ts/protocol@1.2.0
+
 ## 1.1.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@scribe-ts/ember",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Scribe for Ember: the <Search> component and its parts, the search resource, the URL helper and the WarpDrive helper.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

@@ -1,6 +1,6 @@
 {
   "name": "@scribe-ts/skills",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Installs the Scribe agent skill into the .claude/ directory of a repo.",
   "keywords": [
     "claude",

@@ -1,6 +1,6 @@
 {
   "name": "@scribe-ts/protocol",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "The command protocol: JSON:API resource types, the X-Command headers and the errors. No runtime dependency.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

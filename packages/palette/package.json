@@ -1,6 +1,6 @@
 {
   "name": "@scribe-ts/palette",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "The Scribe command palette for Ember: commands, key bindings, steps, the preview pane, the cheatsheet, undo and history.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

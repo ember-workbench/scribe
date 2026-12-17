@@ -62,6 +62,95 @@ describe('postgrest (recorded answers)', () => {
   })
 })
 
+describe('postgrest (edge cases)', () => {
+  const answer = (highlights: unknown) =>
+    JSON.stringify({
+      hits: [{ id: '1', score: null, document: {}, highlights }],
+      total: 1,
+      page: 1,
+      perPage: 20,
+    })
+
+  it('splits a highlight into text before, matches and text after', async () => {
+    const text = 'a\u0002b\u0003c\u0002d\u0003'
+    const { fetch } = recorded(200, answer({ title: text, empty: '', plain: 'x' }))
+    const result = await postgrest({ url: 'https://db.test', fetch }).search('books', { q: 'b' })
+    expect(result.hits[0]?.highlights).toEqual({
+      title: [
+        { text: 'a', match: false },
+        { text: 'b', match: true },
+        { text: 'c', match: false },
+        { text: 'd', match: true },
+      ],
+      empty: [],
+      plain: [{ text: 'x', match: false }],
+    })
+  })
+
+  it('reads a hit with no highlights as empty', async () => {
+    const { fetch } = recorded(200, answer(undefined))
+    const result = await postgrest({ url: 'https://db.test', fetch }).search('books', { q: 'b' })
+    expect(result.hits[0]?.highlights).toEqual({})
+  })
+
+  it('maps an error page that is not JSON to the status', async () => {
+    const { fetch } = recorded(502, '<html>bad gateway</html>')
+    const caught = await postgrest({ url: 'https://db.test', fetch })
+      .search('books', { q: '' })
+      .catch((error: unknown) => error)
+    expect(caught).toBeInstanceOf(SearchError)
+    expect(caught).toMatchObject({
+      kind: 'engine',
+      message: 'HTTP 502',
+      options: { provider: 'postgrest', status: 502, raw: null },
+    })
+  })
+
+  it('maps a failed fetch to a network SearchError', async () => {
+    const cause = new Error('down')
+    const fetch = async () => {
+      throw cause
+    }
+    const caught = await postgrest({ url: 'https://db.test', fetch })
+      .search('books', { q: '' })
+      .catch((error: unknown) => error)
+    expect(caught).toMatchObject({
+      kind: 'network',
+      message: 'PostgREST did not answer',
+      options: { provider: 'postgrest', cause },
+    })
+  })
+
+  it('throws the original error when the signal is aborted', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const reason = new Error('stopped')
+    const fetch = async () => {
+      throw reason
+    }
+    const caught = await postgrest({ url: 'https://db.test', fetch })
+      .search('books', { q: '', signal: controller.signal })
+      .catch((error: unknown) => error)
+    expect(caught).toBe(reason)
+  })
+
+  it('sends the signal and the default function name, and runs a multi search', async () => {
+    const { fetch, requests } = recorded(200, answer({}))
+    const provider = postgrest({ url: 'https://db.test', fetch, function: 'find' })
+    const controller = new AbortController()
+    const results = await provider.multiSearch?.([
+      { index: 'a', query: { q: 'x', signal: controller.signal } },
+      { index: 'b', query: { q: 'y' } },
+    ])
+    expect(results).toHaveLength(2)
+    expect(requests.map(r => r.url)).toEqual([
+      'https://db.test/rpc/find',
+      'https://db.test/rpc/find',
+    ])
+    expect(requests[0]?.signal.aborted).toBe(false)
+  })
+})
+
 describe('postgrest on the shipped SQL function (PGlite)', () => {
   const db = new PGlite({ extensions: { pg_trgm } })
   const provider = postgrest({ url: 'http://postgrest.test', fetch: postgrestStandIn(db) })

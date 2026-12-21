@@ -25,7 +25,7 @@ has an ADR in `docs/adr/`.
 
 | #   | Topic             | Decision                                                                                                                          |
 | --- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Repo              | One polyglot monorepo `joegaudet/scribe` for search, palette and servers. One site, one guide.                                    |
+| 1   | Repo              | One polyglot monorepo `ember-workbench/scribe` for search, palette and servers. One site, one guide.                              |
 | 2   | Name              | Scribe. npm `@scribe-ts/*`, gem `scribe-rails`, PyPI `scribe-django` and `scribe-fastapi`, Packagist `joegaudet/scribe-laravel`.  |
 | 3   | Coupling          | Search feeds the palette: the Search section and the options of command steps. Each part also works alone.                        |
 | 4   | Ember             | 6.12 and later. Stories live in `app/`.                                                                                           |
@@ -257,7 +257,7 @@ server, all checked by the conformance suites. The later milestones fan out.
   tag it, and tell Packagist to update. Test it with a dry run.
 - The `workbench` CLI: find wheels under `python/*/pyproject.toml` and the Laravel package,
   next to the npm packages and gems. Show their versions in `workbench status`.
-- Add `joegaudet/scribe:~/dev/scribe` to `repos.txt` when the GitHub repo exists.
+- Add `ember-workbench/scribe:~/dev/scribe` to `repos.txt` when the GitHub repo exists.
 
 ## Toolchain checks
 

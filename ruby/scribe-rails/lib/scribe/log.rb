@@ -80,7 +80,9 @@ module Scribe
     def history(scope, start, size)
       keys = LogEntry.where(scope: scope).group(:entry_key).order(Arel.sql("MAX(seq) DESC"))
                      .offset(start).limit(size + 1).pluck(:entry_key)
-      [keys.first(size).map { |key| entry(key) }, keys.size > size]
+      page = keys.first(size)
+      members = LogEntry.where(entry_key: page).includes(:change_rows).order(:id).group_by(&:entry_key)
+      [page.map { |key| entry(key, members.fetch(key)) }, keys.size > size]
     end
 
     def members(key) = LogEntry.where(entry_key: key).includes(:change_rows).order(:id).to_a

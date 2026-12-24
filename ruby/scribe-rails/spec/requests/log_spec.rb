@@ -82,6 +82,20 @@ RSpec.describe "The log, undo and redo", type: :request do
     expect(json.dig("links", "next")).to be_nil
   end
 
+  it "reads the log rows of a page with the same number of queries for each size" do
+    %w[N1 N2 N3].each { |title| run_command("note.create", { title: title }) }
+    queries = lambda do |size|
+      count = 0
+      seen = ->(*, payload) { count += 1 if payload[:sql].match?(/FROM "scribe_(log_entries|changes)"/) }
+      ActiveSupport::Notifications.subscribed(seen, "sql.active_record") do
+        api(:get, "/history-entries?filter[scope]=notes:1&page[size]=#{size}")
+      end
+      expect(json["data"].size).to eq(size)
+      count
+    end
+    expect(queries.call(3)).to eq(queries.call(1))
+  end
+
   it "undoes and redoes a create" do
     run_command("note.create", { title: "Delta" })
     entry = history.first["id"]

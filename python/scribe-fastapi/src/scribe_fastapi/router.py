@@ -16,11 +16,12 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
+from sqlalchemy.exc import DataError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from ._core.commands import Registry, registry
 from ._core.log import OpenCommand, opened
-from ._core.protocol import HEADER_SEQ, MEDIA_TYPE, ScribeError, Stale, read_headers
+from ._core.protocol import HEADER_SEQ, MEDIA_TYPE, ScribeError, Stale, invalid, read_headers
 from ._core.search import SearchIndex
 from ._core.service import Config, Jobs, Reply, Service
 from ._core.tokens import TokenConfig
@@ -70,7 +71,11 @@ def _execute(session: Session) -> Callable[[str, dict[str, Any]], list[dict[str,
     """Runs one search statement with the driver (psycopg): the SQL has `%(name)s` parameters."""
 
     def execute(sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-        result = session.connection().exec_driver_sql(sql, params)
+        try:
+            result = session.connection().exec_driver_sql(sql, params)
+        except (DataError, ProgrammingError) as caught:
+            # A value that the column cannot have, for example a text for an integer.
+            raise invalid("The search failed", detail=str(caught.orig)) from caught
         return [dict(row) for row in result.mappings()]
 
     return execute

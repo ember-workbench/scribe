@@ -154,6 +154,10 @@ function highlightParams(query: SearchQuery, fields: string[] | undefined) {
   }
 }
 
+function pageParams(query: SearchQuery) {
+  return { page: query.page ?? 1, per_page: query.perPage ?? 20 }
+}
+
 function toHighlights(hit: TypesenseHit): Record<string, HighlightPart[]> {
   return Object.fromEntries(
     Object.entries(hit.highlight ?? {}).flatMap(([field, h]) => {
@@ -215,30 +219,30 @@ export function typesense(options: TypesenseOptions): SearchProvider {
     const fields = query.fields ?? options.queryBy?.[index]
     // Wait only for the embed call: the other parameters are read in this tick, as before.
     const vector = query.semantic?.vector || (query.semantic ? await embedded(query) : undefined)
-    const hybrid = Boolean(vector) && query.q !== ''
     return {
       collection: index,
       q: query.q === '' ? '*' : query.q,
-      ...queryByParam(fields, Boolean(vector) && !hybrid),
+      ...queryByParam(fields, Boolean(vector) && query.q === ''),
       ...filterParams(query),
-      ...(vector ? { vector_query: vectorQuery(vector, hybrid, query) } : {}),
+      ...vectorParam(vector, query),
       ...highlightParams(query, fields),
       exclude_fields: vectorField,
-      page: query.page ?? 1,
-      per_page: query.perPage ?? 20,
+      ...pageParams(query),
     }
   }
 
-  function vectorQuery(vector: number[], hybrid: boolean, query: SearchQuery): string {
+  /** Typed words and a vector are a hybrid search, and only that search has an `alpha`. */
+  function vectorParam(vector: number[] | undefined, query: SearchQuery) {
+    if (!vector) return {}
     const alpha = query.semantic?.ratio ?? options.alpha ?? 0.3
-    return `${vectorField}:(${JSON.stringify(vector)}${hybrid ? `, alpha:${alpha}` : ''})`
+    const weight = query.q === '' ? '' : `, alpha:${alpha}`
+    return { vector_query: `${vectorField}:(${JSON.stringify(vector)}${weight})` }
   }
 
-  async function post(searches: unknown[], signal: AbortSignal | undefined) {
+  async function request(searches: unknown[], signal: AbortSignal | undefined): Promise<Response> {
     const key = typeof options.apiKey === 'function' ? await options.apiKey() : options.apiKey
-    let response: Response
     try {
-      response = await send(`${base}/multi_search`, {
+      return await send(`${base}/multi_search`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -251,6 +255,10 @@ export function typesense(options: TypesenseOptions): SearchProvider {
       if (signal?.aborted) throw cause
       throw new SearchError('network', 'typesense: the request failed.', { provider: NAME, cause })
     }
+  }
+
+  async function post(searches: unknown[], signal: AbortSignal | undefined) {
+    const response = await request(searches, signal)
     const body = (await response.json().catch((cause: unknown) => {
       if (signal?.aborted) throw cause
     })) as { message?: string; results?: TypesenseResult[] } | undefined

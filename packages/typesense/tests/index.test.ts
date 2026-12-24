@@ -154,4 +154,86 @@ describe('typesense()', () => {
     const provider = typesense({ baseUrl: '', fetch: () => Promise.resolve(response) })
     await expect(provider.search('books', { q: '', signal: stop.signal })).rejects.toBe(reason)
   })
+
+  it('sends each parameter only when the query has it', async () => {
+    const { calls, fetch } = canned(200, EMPTY)
+    const provider = typesense({ baseUrl: '', fetch, queryBy: { books: ['title', 'author'] } })
+    await provider.search('books', {
+      q: 'x',
+      filter: { field: 'year', op: 'gt', value: 1 },
+      facets: ['genre', 'year'],
+      sort: [
+        { field: 'year', direction: 'asc' },
+        { field: 'pages', direction: 'desc' },
+      ],
+      highlight: false,
+    })
+    await provider.search('films', { q: '', facets: [], sort: [] })
+    const [full, bare] = calls.map(c => JSON.parse(String(c.init.body)).searches[0])
+    expect(full).toEqual({
+      collection: 'books',
+      q: 'x',
+      query_by: 'title,author',
+      filter_by: 'year:>1',
+      facet_by: 'genre,year',
+      sort_by: 'year:asc,pages:desc',
+      highlight_fields: 'none',
+      highlight_full_fields: '',
+      highlight_start_tag: '\uE000',
+      highlight_end_tag: '\uE001',
+      exclude_fields: 'embedding',
+      page: 1,
+      per_page: 20,
+    })
+    expect(bare).toEqual({
+      collection: 'films',
+      q: '*',
+      highlight_fields: 'none',
+      highlight_full_fields: '',
+      highlight_start_tag: '\uE000',
+      highlight_end_tag: '\uE001',
+      exclude_fields: 'embedding',
+      page: 1,
+      per_page: 20,
+    })
+  })
+
+  it('sends no query_by for a vector with no words, and takes alpha from the options', async () => {
+    const { calls, fetch } = canned(200, EMPTY)
+    const provider = typesense({
+      baseUrl: '',
+      fetch,
+      alpha: 0.8,
+      vectorField: 'v',
+      queryBy: { books: ['title'] },
+    })
+    await provider.search('books', { q: '', semantic: { vector: [1] } })
+    await provider.search('books', { q: 'x', semantic: { vector: [1] } })
+    const [vector, hybrid] = calls.map(c => JSON.parse(String(c.init.body)).searches[0])
+    expect(vector).not.toHaveProperty('query_by')
+    expect(vector).toMatchObject({ vector_query: 'v:([1])', exclude_fields: 'v' })
+    expect(hybrid).toMatchObject({ query_by: 'title', vector_query: 'v:([1], alpha:0.8)' })
+  })
+
+  it('passes the signal, and gives the reason of an abort of the request', async () => {
+    const stop = new AbortController()
+    const reason = new Error('stopped')
+    const signals: unknown[] = []
+    const fetch = (_url: string | URL | Request, init?: RequestInit) => {
+      signals.push(init?.signal)
+      stop.abort(reason)
+      return Promise.reject(reason)
+    }
+    const search = typesense({ baseUrl: '', fetch }).search('b', { q: '', signal: stop.signal })
+    await expect(search).rejects.toBe(reason)
+    expect(signals).toEqual([stop.signal])
+  })
+
+  it('gives an engine error for an answer with no results, with the HTTP status', async () => {
+    const { fetch } = canned(200, {})
+    await expect(typesense({ baseUrl: '', fetch }).search('b', { q: '' })).rejects.toMatchObject({
+      kind: 'engine',
+      message: 'typesense: HTTP 200',
+    })
+  })
 })

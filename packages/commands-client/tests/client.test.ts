@@ -180,6 +180,104 @@ describe('run', () => {
   })
 })
 
+/** A client whose server gives `response` for each request. */
+const answering = (response: () => Response, extra: { baseUrl?: string } = {}) =>
+  client({
+    fetch: request => {
+      requests.push(request)
+      return Promise.resolve(response())
+    },
+    ...extra,
+  })
+
+describe('an answer that is not of the protocol', () => {
+  it('throws a CommandError for a 200 answer with no JSON', async () => {
+    const c = answering(() => new Response('<html>', { status: 200 }))
+    const error = await c.catalog().catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(CommandError)
+    expect(error).toMatchObject({ status: 200, code: null, stale: null })
+    expect((error as CommandError).message).toBe('The server answered 200')
+  })
+})
+
+describe('the base URL', () => {
+  const data = () => Response.json({ data: [], links: {} })
+
+  it.each([
+    ['http://test/scribe/', 'http://test/scribe/commands'],
+    ['/scribe', 'http://localhost/scribe/commands'],
+    ['scribe', 'http://localhost/scribe/commands'],
+    ['', 'http://localhost/commands'],
+  ])('resolves %j', async (baseUrl, href) => {
+    await answering(data, { baseUrl }).catalog()
+    expect(requests[0]?.url).toBe(href)
+  })
+
+  it('resolves a relative link of the next page against the base', async () => {
+    const page = await answering(data).moreHistory('history-entries?page=2')
+    expect(requests[0]?.url).toBe('http://test/scribe/history-entries?page=2')
+    expect(page).toEqual({ entries: [], next: null })
+  })
+})
+
+describe('wait() and the signal', () => {
+  const run = (status: 'running' | 'done') =>
+    ({
+      type: 'command-runs',
+      id: '1',
+      attributes: { command: 'a', arguments: {}, status },
+    }) as const
+
+  it('leaves no listener on the signal after the default sleep, and stops the sleep', async () => {
+    const stop = new AbortController()
+    let listeners = 0
+    const { signal } = stop
+    const add = signal.addEventListener.bind(signal)
+    const remove = signal.removeEventListener.bind(signal)
+    signal.addEventListener = (...args: Parameters<typeof add>) => (listeners++, add(...args))
+    signal.removeEventListener = (...args: Parameters<typeof remove>) => (
+      listeners--,
+      remove(...args)
+    )
+    let polls = 0
+    const c = createCommandsClient({
+      baseUrl: BASE,
+      backoff: { first: 1, max: 1 },
+      fetch: () => Promise.resolve(Response.json({ data: run(++polls < 3 ? 'running' : 'done') })),
+    })
+    await c.wait(run('running'), { signal })
+    expect(polls).toBe(3)
+    expect(listeners).toBe(0)
+
+    const slow = createCommandsClient({ baseUrl: BASE, backoff: { first: 60_000 } })
+    const wait = slow.wait(run('running'), { signal })
+    stop.abort(new Error('closed'))
+    await expect(wait).rejects.toThrow('closed')
+  })
+})
+
+describe('findEntry()', () => {
+  const entry = (seq: number) => ({ type: 'history-entries', id: `e${seq}`, attributes: { seq } })
+
+  it('reads the next pages, and gives null at the end', async () => {
+    const pages = [
+      { data: [entry(2)], links: { next: '/scribe/history-entries?page=2' } },
+      { data: [entry(1)] },
+    ]
+    let i = 0
+    const c = answering(() => Response.json(pages[i++ % 2]))
+    expect((await c.findEntry('notes:1', { seq: 1 }))?.id).toBe('e1')
+    expect(await c.findEntry('notes:1', { seq: 9 })).toBeNull()
+    expect(requests).toHaveLength(4)
+  })
+
+  it('gives null with no request when there is no group and no sequence', async () => {
+    const c = answering(() => Response.json({ data: [entry(1)] }))
+    expect(await c.findEntry('notes:1', { group: null, seq: null })).toBeNull()
+    expect(requests).toEqual([])
+  })
+})
+
 describe('history, undo and redo', () => {
   it('lists the history of a scope, newest first, and undoes and redoes an entry', async () => {
     const c = client()

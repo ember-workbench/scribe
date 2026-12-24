@@ -173,3 +173,10 @@ def test_a_page_of_history_reads_the_log_with_one_query_for_each_table(api):
 def test_a_cursor_above_the_largest_integer_gives_an_empty_page(api):
     response = api.get(f"/history-entries?filter[scope]=notes:1&page[cursor]={10**30}")
     assert (response.status_code, response.json()["data"]) == (200, [])
+
+
+def test_a_run_with_no_arguments_has_an_empty_object(api):
+    body = {"data": {"type": "command-runs", "attributes": {"command": "nav.home"}}}
+    response = api.post("/command-runs", body)
+    assert response.status_code == 201
+    assert response.json()["data"]["attributes"]["arguments"] == {}

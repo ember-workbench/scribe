@@ -257,6 +257,17 @@ class Keyword:
     config: Callable[[], str]
 
 
+def _weighted_sql(index: SearchIndex, fields: list[str], config: str) -> str:
+    """The weighted tsvector of the fields: the stored column when it has just these fields."""
+    if index.tsvector and fields == index.searchable:
+        return f"t.{ident(index.tsvector)}"
+    return " || ".join(
+        f"setweight(to_tsvector({config}, coalesce(t.{ident(f)}::text, '')), "
+        f"'{WEIGHTS[min(i, 3)]}')"
+        for i, f in enumerate(fields)
+    )
+
+
 def fts(
     index: SearchIndex, fields: list[str], terms: list[str], typo: bool, params: Params
 ) -> Keyword:
@@ -264,16 +275,7 @@ def fts(
     prefix). With typos on, a word of four or more letters also matches by `word_similarity`.
     """
     config = f"{params.p(index.language)}::regconfig"
-    stored = index.tsvector and fields == index.searchable
-    vector = (
-        f"t.{ident(index.tsvector)}"
-        if stored and index.tsvector
-        else " || ".join(
-            f"setweight(to_tsvector({config}, coalesce(t.{ident(f)}::text, '')), "
-            f"'{WEIGHTS[min(i, 3)]}')"
-            for i, f in enumerate(fields)
-        )
-    )
+    vector = _weighted_sql(index, fields, config)
     text = "concat_ws(' ', " + ", ".join(f"t.{ident(f)}::text" for f in fields) + ")"
 
     def term_sql(i: int, term: str) -> str:
@@ -311,6 +313,10 @@ def _check_features(index: SearchIndex, terms: list[str], vector: Any) -> None:
         raise _unsupported("vector (the index has no vector column)")
 
 
+def _search_fields(index: SearchIndex, query: dict[str, Any]) -> list[str]:
+    return [f for f in (query.get("fields") or index.searchable) if f in index.searchable]
+
+
 class _Statements:
     """The SQL statements of one checked query: the hits, the total and the facets."""
 
@@ -322,12 +328,9 @@ class _Statements:
         self.vector = self.semantic.get("vector")
         self.terms = words(query["q"])
         _check_features(index, self.terms, self.vector)
-        self.fields = [
-            f for f in (query.get("fields") or index.searchable) if f in index.searchable
-        ]
+        self.fields = _search_fields(index, query)
         self.typo = query.get("typo", True) is not False
-        self.page = query.get("page") or 1
-        self.per_page = query.get("perPage") or 20
+        self.page, self.per_page = query.get("page") or 1, query.get("perPage") or 20
         self.sort = query.get("sort") or []
         self.source = f"{table_sql(index.table)} t"
         self.vector_column = f"t.{ident(index.vector)}" if index.vector else ""

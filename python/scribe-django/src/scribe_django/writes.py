@@ -115,18 +115,23 @@ def _logged(
     )
     try:
         response = _run_open(store, command, call, actor)
-    except _Rollback as rollback:
-        return rollback.response
-    except _Retry as retry:
-        return _retry_response(retry.seq)
-    except Stale as stale:
-        found = Service(config(), store).stale(stale.model, stale.object_id, stale.version)
-        return error_response(found)
-    except ScribeError as caught:
-        return error_response(caught)
+    except (_Rollback, _Retry, Stale, ScribeError) as caught:
+        return _refusal(store, caught)
     if command.seq is not None:
         response[HEADER_SEQ] = str(command.seq)
     return response
+
+
+def _refusal(store: DjangoStore, caught: Exception) -> HttpResponse:
+    """The answer of a write that was rolled back, or that did not run."""
+    if isinstance(caught, _Rollback):
+        return caught.response
+    if isinstance(caught, _Retry):
+        return _retry_response(caught.seq)
+    if isinstance(caught, Stale):
+        caught = Service(config(), store).stale(caught.model, caught.object_id, caught.version)
+    assert isinstance(caught, ScribeError)
+    return error_response(caught)
 
 
 def _run_open(

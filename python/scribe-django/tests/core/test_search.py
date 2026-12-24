@@ -164,6 +164,18 @@ def test_a_query_with_absent_or_null_parts_runs():
     assert result["hits"][0]["highlights"] == {}
 
 
+def test_the_stored_tsvector_is_only_for_a_query_on_all_its_fields():
+    index = SearchIndex(table="books", strategy="fts", searchable=["title", "author"],
+                        tsvector="search")
+    execute = Recorder([], [{"n": 0}], [], [{"n": 0}])
+    search(index, {"q": "dune"}, execute)
+    search(index, {"q": "dune", "fields": ["title", "nope"]}, execute)
+    assert '(t."search") @@' in execute.calls[0][0]
+    assert '(t."search") @@' not in execute.calls[2][0]
+    assert "setweight(to_tsvector(" in execute.calls[2][0]
+    assert '"nope"' not in execute.calls[2][0]
+
+
 def service(**index):
     books = SearchIndex(**{**BOOKS.__dict__, **index})
     return Service(Config(registry=Registry(), actor=str, search={"books": books}), store=None)

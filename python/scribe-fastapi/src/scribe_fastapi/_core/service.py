@@ -173,22 +173,26 @@ class Service:
         if problems:
             raise ScribeError(422, problems)
 
-    def run(self, user: Any, body: Any, header: Callable[[str], str | None]) -> Reply:
+    def _checked_run(self, user: Any, body: Any) -> tuple[Any, Any, Any]:
+        """The command, the context and the arguments of the body, after their checks."""
         attributes = _attributes(body)
         command = self.config.registry.get(str(attributes.get("command") or ""))
         context = attributes.get("context") or {}
         args = attributes.get("arguments")
         args = {} if args is None else args
         self._check_run(user, command, context, args)
+        return command, context, args
+
+    def run(self, user: Any, body: Any, header: Callable[[str], str | None]) -> Reply:
+        command, context, args = self._checked_run(user, body)
         headers = read_headers(header)
         if headers.errors:
             raise ScribeError(400, headers.errors)
 
         actor = self.config.actor(user)
-        if headers.client_id:
-            previous = self.store.find_retry(actor, headers.client_id)
-            if previous:
-                return Reply(200, {"data": previous.resource()}, previous.seq)
+        previous = self.store.find_retry(actor, headers.client_id) if headers.client_id else None
+        if previous:
+            return Reply(200, {"data": previous.resource()}, previous.seq)
 
         run = Run(
             id=str(uuid.uuid4()),

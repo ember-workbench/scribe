@@ -33,23 +33,28 @@ module Scribe
 
       before = before&.as_json
       after = after&.as_json
-      if before && after
-        keys = (before.keys | after.keys).reject { |key| SKIP.include?(key) || before[key] == after[key] }
-        before_kept = before.slice(*keys)
-        after_kept = after.slice(*keys)
-      end
+      before_kept, after_kept = kept(before, after)
       open.changes << {
         model: instance.class.model_name.singular,
         record_type: instance.class.name,
         record_id: instance.id.to_s,
         op: if before.nil? then "create" elsif after.nil? then "delete" else "update" end,
-        before: before_kept || before,
-        after: after_kept || after,
+        before: before_kept,
+        after: after_kept,
         version_before: before&.fetch("version", nil),
         version_after: after&.fetch("version", nil)
       }
       nil
     end
+
+    # An update keeps only the changed fields. A create and a delete keep the full record.
+    def kept(before, after)
+      return [before, after] unless before && after
+
+      keys = (before.keys | after.keys).reject { |key| SKIP.include?(key) || before[key] == after[key] }
+      [before.slice(*keys), after.slice(*keys)]
+    end
+    private_class_method :kept
 
     # skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
     def append(command_id, scope, actor, group, client_id, changes)
@@ -88,24 +93,25 @@ module Scribe
     def members(key) = LogEntry.where(entry_key: key).includes(:change_rows).order(:id).to_a
 
     def entry(key, members = members(key))
-      last = members.last
-      changes = members.flat_map(&:change_rows)
+      { type: "history-entries", id: key,
+        attributes: entry_attributes(members.last, members.flat_map(&:change_rows)) }
+    end
+
+    # The attributes of an entry, from its last log row and all its changes.
+    def entry_attributes(last, changes)
       {
-        type: "history-entries",
-        id: key,
-        attributes: {
-          seq: last.seq,
-          command: last.command_id,
-          scope: last.scope,
-          group: last.group_key,
-          actor: last.actor_id && { id: last.actor_id },
-          createdAt: last.created_at.utc.iso8601(3),
-          undone: last.undone,
-          undoable: last.undone ? false : moved(changes).nil?,
-          changes: changes.map(&:to_protocol)
-        }
+        seq: last.seq,
+        command: last.command_id,
+        scope: last.scope,
+        group: last.group_key,
+        actor: last.actor_id && { id: last.actor_id },
+        createdAt: last.created_at.utc.iso8601(3),
+        undone: last.undone,
+        undoable: last.undone ? false : moved(changes).nil?,
+        changes: changes.map(&:to_protocol)
       }
     end
+    private_class_method :entry_attributes
 
     # The last change of each record in a list of changes.
     def latest(changes) = changes.reverse.uniq { |change| [change.model, change.record_id] }

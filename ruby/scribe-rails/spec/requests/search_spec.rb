@@ -121,4 +121,11 @@ RSpec.describe "POST /search-results", type: :request do
     search({ q: "" }, index: "private")
     expect(fake_index.queries.last["filter"]).to eq({ "field" => "owner", "op" => "eq", "value" => "ada" })
   end
+
+  it "answers 404 for a search that is not an object, or whose attributes are not" do
+    ["x", { attributes: "index" }, { attributes: ["books"] }, nil].each do |item|
+      api(:post, "/search-results", body: { data: [item] })
+      expect(last_response.status).to eq(404)
+    end
+  end
 end

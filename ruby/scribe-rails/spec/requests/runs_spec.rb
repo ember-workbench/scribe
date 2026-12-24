@@ -96,4 +96,10 @@ RSpec.describe "Runs", type: :request do
     expect(last_response.status).to eq(404)
     expect(history).to eq([])
   end
+
+  it "reads a body with no arguments as an empty object" do
+    api(:post, "/command-runs", body: { data: { type: "command-runs", attributes: { command: "nav.home" } } })
+    expect(last_response.status).to eq(201)
+    expect(json.dig("data", "attributes", "arguments")).to eq({})
+  end
 end

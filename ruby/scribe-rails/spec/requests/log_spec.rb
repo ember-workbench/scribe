@@ -172,4 +172,11 @@ RSpec.describe "The log, undo and redo", type: :request do
     undo(history.first["id"])
     expect(titles).to eq(%w[Alpha Beta Gamma])
   end
+
+  it "gives undoable false for an undone entry whose records are at the logged version" do
+    entry = Scribe::LogEntry.create!(seq: 1, scope: "notes:1", command_id: "note.rename", entry_key: "k", undone: true)
+    entry.change_rows.create!(position: 0, model: "note", record_type: "Note", record_id: "1", op: "update",
+                              before: {}, after: {}, version_before: 0, version_after: 1)
+    expect(history.first["attributes"]).to include("undoable" => false, "undone" => true, "actor" => nil)
+  end
 end

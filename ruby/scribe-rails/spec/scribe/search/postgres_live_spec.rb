@@ -50,6 +50,16 @@ RSpec.describe Scribe::Search::PostgresIndex, :postgres do
     expect(result[:facets]).to eq({ "genre" => [{ value: "classic", count: 2 }] })
   end
 
+  it "leaves a null value out of the facet counts" do
+    connection = PostgresSpecRecord.connection
+    connection.transaction do
+      connection.execute("INSERT INTO scribe_spec_books VALUES ('5', 'Untitled', 'Nobody', NULL, 2000)")
+      facets = index.search({ "q" => "", "facets" => ["genre"] })[:facets]["genre"]
+      expect(facets.map { |f| f[:value] }).to eq(%w[classic sf])
+      raise ActiveRecord::Rollback
+    end
+  end
+
   it "uses the stored tsvector column and leaves it out of the document" do
     result = index(tsvector: "search").search({ "q" => "austen" })
     expect(result[:hits].map { |h| h[:id] }).to eq(["3"])

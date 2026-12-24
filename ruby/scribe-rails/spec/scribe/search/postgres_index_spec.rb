@@ -113,6 +113,12 @@ RSpec.describe Scribe::Search::PostgresIndex do
       expect(index.count_sql(query)).to eq(['SELECT count(*) AS n FROM "books" t WHERE t."genre" = $1', ["sf"]])
     end
 
+    it "uses the stored tsvector only for a query on all its fields" do
+      stored = described_class.new(table: "books", strategy: "fts", schema: { searchable: %w[title author] }, tsvector: "search")
+      expect(stored.count_sql({ "q" => "dune" }).first).to include('(t."search") @@')
+      expect(stored.count_sql({ "q" => "dune", "fields" => ["title"] }).first).to include("setweight(to_tsvector(")
+    end
+
     it "gives the full statement of a keyword query with highlights" do
       sql, values = index.hits_sql({ "q" => "dune", "fields" => ["author"], "typo" => false })
       expect(sql).to eq(<<~SQL.chomp)

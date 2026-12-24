@@ -4,14 +4,7 @@ module Scribe
   # Runs a command, and gives the state of a run.
   class RunsController < ApplicationController
     def create
-      command = Scribe.config.find_command(attributes["command"].to_s)
-      raise HttpError.one(404, "not-found", "Command #{attributes['command']} does not exist") unless command
-
-      context = attributes["context"].is_a?(Hash) ? attributes["context"] : {}
-      args = attributes["arguments"] || {}
-      forbidden! unless command.allowed?(scribe_user, context)
-      check_needs(command, context)
-      check_arguments(command, args)
+      command, args, context = checked_run
       headers = Headers.from_request(request)
 
       reply = Reply.for(scribe_user_id, headers[:client_id])
@@ -36,6 +29,20 @@ module Scribe
     end
 
     private
+
+    # The command, the arguments and the context of the body, after the checks of
+    # docs/protocol.md ("Run"), in their order.
+    def checked_run
+      command = Scribe.config.find_command(attributes["command"].to_s)
+      raise HttpError.one(404, "not-found", "Command #{attributes['command']} does not exist") unless command
+
+      context = attributes["context"].is_a?(Hash) ? attributes["context"] : {}
+      args = attributes["arguments"] || {}
+      forbidden! unless command.allowed?(scribe_user, context)
+      check_needs(command, context)
+      check_arguments(command, args)
+      [command, args, context]
+    end
 
     # Keeps the answer for a retry. Gives its body.
     def keep_reply(status, run, headers)

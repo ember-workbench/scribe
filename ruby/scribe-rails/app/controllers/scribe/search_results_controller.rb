@@ -25,7 +25,7 @@ module Scribe
     private
 
     def prepare(item, n)
-      attributes = item.is_a?(Hash) && item["attributes"].is_a?(Hash) ? item["attributes"] : {}
+      attributes = attributes_of(item)
       name = attributes["index"].to_s
       config = Scribe.config.search&.[](name)
       unless config
@@ -38,6 +38,10 @@ module Scribe
       policy = config[:filter]&.call(scribe_user)&.deep_stringify_keys
       query["filter"] = query["filter"] ? { "and" => [policy, query["filter"]] } : policy if policy
       [config, query]
+    end
+
+    def attributes_of(item)
+      item.is_a?(Hash) && item["attributes"].is_a?(Hash) ? item["attributes"] : {}
     end
 
     def invalid!(pointer, detail)
@@ -107,6 +111,11 @@ module Scribe
       end
       return check_filter(filter["not"], known, "#{pointer}/not") if filter.key?("not")
 
+      check_field(filter, known, pointer)
+    end
+
+    # A filter on one field: the field, the operator and the value.
+    def check_field(filter, known, pointer)
       invalid!("#{pointer}/field", "the index has no field #{filter['field']}") unless known.include?(filter["field"])
       invalid!("#{pointer}/op", "no operator #{filter['op']}") unless OPS.include?(filter["op"])
       if %w[in nin].include?(filter["op"]) != filter["value"].is_a?(Array)

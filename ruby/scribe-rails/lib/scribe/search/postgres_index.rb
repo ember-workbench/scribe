@@ -56,6 +56,8 @@ module Scribe
       STOP = "\u0003"
       WEIGHTS = %w[A B C D].freeze
       PLAIN = /\A[a-z_][a-z0-9_]*\z/
+      # The SQL operator of each filter operator that takes one value.
+      COMPARISONS = { "eq" => "=", "neq" => "IS DISTINCT FROM", "lt" => "<", "lte" => "<=", "gt" => ">", "gte" => ">=" }.freeze
 
       attr_reader :table, :strategy, :schema, :language, :tsvector
 
@@ -95,20 +97,22 @@ module Scribe
         return "(#{filter['or'].map { |f| filter_sql(f, params) }.join(' OR ').presence || 'false'})" if filter.key?("or")
         return "(NOT #{filter_sql(filter['not'], params)})" if filter.key?("not")
 
+        field_sql(filter, params)
+      end
+
+      # The SQL of a filter on one field.
+      def self.field_sql(filter, params)
         column = "t.#{ident(filter['field'])}"
         value = filter["value"]
         case filter["op"]
-        when "eq" then "#{column} = #{params.p(value)}"
-        when "neq" then "#{column} IS DISTINCT FROM #{params.p(value)}"
         when "in" then value.empty? ? "false" : "#{column} IN (#{value.map { |v| params.p(v) }.join(', ')})"
         when "nin" then value.empty? ? "true" : "#{column} NOT IN (#{value.map { |v| params.p(v) }.join(', ')})"
-        when "lt" then "#{column} < #{params.p(value)}"
-        when "lte" then "#{column} <= #{params.p(value)}"
-        when "gt" then "#{column} > #{params.p(value)}"
-        when "gte" then "#{column} >= #{params.p(value)}"
-        else raise Error.new(:bad_query, "No operator #{filter['op']}")
+        else
+          operator = COMPARISONS[filter["op"]] || raise(Error.new(:bad_query, "No operator #{filter['op']}"))
+          "#{column} #{operator} #{params.p(value)}"
         end
       end
+      private_class_method :field_sql
 
       # The Postgres indexer (ADR 0020): SQL that adds a stored tsvector column of the searchable
       # fields, and a GIN index on it. Postgres updates a generated column on each write.
@@ -135,15 +139,8 @@ module Scribe
         sql, binds = hits_sql(query)
         rows = select(connection, sql, binds)
         page, per_page = page_of(query)
-        total = if hybrid?(query)
-                  rows.first ? rows.first["total"].to_i : (page == 1 ? 0 : search(query.merge("page" => 1, "perPage" => 1, "facets" => []))[:total])
-                else
-                  select(connection, *count_sql(query)).first["n"].to_i
-                end
-        facets = Array(query["facets"]).to_h do |facet|
-          counts = select(connection, *facet_sql(query, facet)).reject { |row| row["value"].nil? }
-          [facet, counts.map { |row| { value: row["value"].to_s, count: row["count"].to_i } }]
-        end
+        total = hybrid?(query) ? hybrid_total(query, rows, page) : select(connection, *count_sql(query)).first["n"].to_i
+        facets = Array(query["facets"]).to_h { |facet| [facet, facet_counts(connection, query, facet)] }
         highlight = keyword?(query) ? highlight_fields(query) : []
         {
           hits: rows.map { |row| hit(row, highlight) },
@@ -159,20 +156,10 @@ module Scribe
         conditions, keyword = parts(query, params)
         headlines = keyword ? headline_sql(query, keyword, params) : []
         page, per_page = page_of(query)
-        vector = query.dig("semantic", "vector")
-        sql = if vector && keyword
+        sql = if keyword && query.dig("semantic", "vector")
                 hybrid_sql(query, conditions, keyword, headlines, params)
               else
-                all = conditions.dup
-                score = ""
-                if keyword
-                  all << keyword[:match]
-                  score = keyword[:score].call
-                elsif vector
-                  score = "(1 - (#{vector_column} <=> #{params.p(vector_literal(vector))}::vector))"
-                end
-                "SELECT #{doc_sql} AS doc, #{score.presence || 'NULL::float8'} AS score#{headlines.map { |h| ", #{h}" }.join}\n" \
-                  "  FROM #{from} #{where(all)}\n ORDER BY #{order(query, score)}"
+                flat_sql(query, conditions, keyword, headlines, params)
               end
         ["#{sql}\n LIMIT #{params.p(per_page)} OFFSET #{params.p((page - 1) * per_page)}", params.values]
       end
@@ -215,6 +202,20 @@ module Scribe
       end
       def vector_literal(vector)
         "[#{vector.map { |n| Float(n) }.join(',')}]"
+      end
+
+      # A hybrid statement counts its rows. A page after the last one has no row, so the first
+      # page gives the total.
+      def hybrid_total(query, rows, page)
+        return rows.first["total"].to_i if rows.first
+        return 0 if page == 1
+
+        search(query.merge("page" => 1, "perPage" => 1, "facets" => []))[:total]
+      end
+
+      def facet_counts(connection, query, facet)
+        counts = select(connection, *facet_sql(query, facet)).reject { |row| row["value"].nil? }
+        counts.map { |row| { value: row["value"].to_s, count: row["count"].to_i } }
       end
 
       def page_of(query)
@@ -267,26 +268,28 @@ module Scribe
       # letters also matches by pg_trgm `word_similarity`.
       def fts(fields, terms, typo, params)
         config = "#{params.p(language)}::regconfig"
-        vector = if tsvector && fields == schema[:searchable]
-                   "t.#{ident(tsvector)}"
-                 else
-                   fields.each_with_index.map do |f, i|
-                     "setweight(to_tsvector(#{config}, coalesce(t.#{ident(f)}::text, '')), '#{WEIGHTS[[i, 3].min]}')"
-                   end.join(" || ")
-                 end
+        vector = weighted_sql(fields, config)
         text = "concat_ws(' ', #{fields.map { |f| "t.#{ident(f)}::text" }.join(', ')})"
-        match = terms.each_with_index.map do |term, i|
-          last = i == terms.size - 1
-          exact = "(#{vector}) @@ to_tsquery(#{config}, #{params.p(last ? "#{term}:*" : term)})"
-          next "(#{exact})" if !typo || term.length <= 3
+        prefixed = [*terms[0...-1], "#{terms.last}:*"]
+        match = terms.zip(prefixed).map do |term, exact|
+          found = "(#{vector}) @@ to_tsquery(#{config}, #{params.p(exact)})"
+          next "(#{found})" if !typo || term.length <= 3
 
-          "(#{exact} OR word_similarity(#{params.p(term)}, #{text}) >= #{TYPO_SIMILARITY})"
+          "(#{found} OR word_similarity(#{params.p(term)}, #{text}) >= #{TYPO_SIMILARITY})"
         end.join(" AND ")
-        prefixed = terms.each_with_index.map { |t, i| i == terms.size - 1 ? "#{t}:*" : t }.join(" & ")
-        tsquery = -> { "to_tsquery(#{config}, #{params.p(prefixed)})" }
+        tsquery = -> { "to_tsquery(#{config}, #{params.p(prefixed.join(' & '))})" }
         # ts_rank_cd ranks the exact words. word_similarity orders the typo matches after them.
         score = -> { "(ts_rank_cd(#{vector}, #{tsquery.call}) + 0.01 * word_similarity(#{params.p(terms.join(' '))}, #{text}))" }
         { match: match, score: score, tsquery: tsquery, config: config }
+      end
+
+      # The weighted tsvector of the fields: the stored column when it has just these fields.
+      def weighted_sql(fields, config)
+        return "t.#{ident(tsvector)}" if tsvector && fields == schema[:searchable]
+
+        fields.each_with_index.map do |f, i|
+          "setweight(to_tsvector(#{config}, coalesce(t.#{ident(f)}::text, '')), '#{WEIGHTS[[i, 3].min]}')"
+        end.join(" || ")
       end
 
       def headline_sql(query, keyword, params)
@@ -312,6 +315,21 @@ module Scribe
         else
           "t.id"
         end
+      end
+
+      # One list, ordered by the keyword score or the vector distance. With no word and no
+      # vector, it has no score.
+      def flat_sql(query, conditions, keyword, headlines, params)
+        vector = query.dig("semantic", "vector")
+        score = ""
+        if keyword
+          conditions += [keyword[:match]]
+          score = keyword[:score].call
+        elsif vector
+          score = "(1 - (#{vector_column} <=> #{params.p(vector_literal(vector))}::vector))"
+        end
+        "SELECT #{doc_sql} AS doc, #{score.presence || 'NULL::float8'} AS score#{headlines.map { |h| ", #{h}" }.join}\n" \
+          "  FROM #{from} #{where(conditions)}\n ORDER BY #{order(query, score)}"
       end
 
       # Hybrid: reciprocal rank fusion of the keyword list and the vector list (ADR 0003).

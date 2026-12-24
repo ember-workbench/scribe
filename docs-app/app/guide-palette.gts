@@ -6,6 +6,7 @@ import { Button, Kbd } from '@ember-joinery/ember'
 import type { Doc, Hit, SearchProvider, SearchQuery } from '@scribe-ts/core'
 import { local } from '@scribe-ts/local'
 import { CommandPalette, PaletteMachine, keyLabels } from '@scribe-ts/palette'
+import { loadOnce } from './load-once.ts'
 
 /** One search entry: a page (its h1), or one h2 or h3 section of it. */
 export interface GuideEntry extends Doc {
@@ -68,7 +69,8 @@ export function entriesOf(path: string, markdown: string): GuideEntry[] {
   return entries
 }
 
-async function loadGuide(): Promise<SearchProvider> {
+/** The guide index. It reads the pages on the first search. */
+const guide = loadOnce(async (): Promise<SearchProvider> => {
   const pages = await Promise.all(
     Object.entries(PAGES).map(async ([file, load]) =>
       entriesOf(file.replace('./templates/', ''), await load()),
@@ -76,19 +78,17 @@ async function loadGuide(): Promise<SearchProvider> {
   )
   const schema = { searchable: ['title', 'page', 'text'] }
   return local({ engine: 'minisearch', indexes: { guide: { schema, docs: pages.flat() } } })
-}
+})
 
-let guide: Promise<SearchProvider> | undefined
-
-/** The guide index as a search provider. It reads the pages on its first search. */
+/** The guide index as a search provider. */
 const guideSearch: SearchProvider = {
   name: 'guide',
   supports: [],
   async search<T extends Doc = Doc>(index: string, query: SearchQuery) {
-    return (await (guide ??= loadGuide())).search<T>(index, query)
+    return (await guide()).search<T>(index, query)
   },
   async multiSearch(requests) {
-    return (await (guide ??= loadGuide())).multiSearch(requests)
+    return (await guide()).multiSearch(requests)
   },
 }
 

@@ -168,6 +168,123 @@ describe('a run', () => {
   })
 })
 
+describe('a job', () => {
+  const jobs = (mode: 'background' | 'poll') => {
+    const seen: unknown[] = []
+    const { server } = host(memoryStore(), {
+      jobs: mode,
+      commands: [
+        {
+          id: 'a.done',
+          title: 'Done',
+          async *job(this: unknown, context) {
+            seen.push((this as { id?: string }).id, context.client, record('note', null, null))
+            yield 0.5
+          },
+        },
+        {
+          id: 'a.failed',
+          title: 'Failed',
+          async *job() {
+            yield 0.1
+            throw new Error('no disk')
+          },
+        },
+      ],
+    })
+    const call = async (path: string, command?: string) => {
+      const init = command
+        ? { method: 'POST', body: JSON.stringify({ data: { attributes: { command } } }) }
+        : {}
+      const response = await server.fetch(new Request(`http://host/scribe${path}`, init))
+      const { data } = (await response.json()) as { data: { id: string; attributes: object } }
+      return { status: response.status, ...data }
+    }
+    return { call, seen }
+  }
+
+  it('moves on by one step for each poll, and gives null for a job with no result', async () => {
+    const { call, seen } = jobs('poll')
+    const start = await call('/command-runs', 'a.done')
+    expect(start).toMatchObject({ status: 202, attributes: { status: 'queued', progress: null } })
+    expect(seen).toEqual([])
+    const first = await call(`/command-runs/${start.id}`)
+    expect(first.attributes).toMatchObject({ status: 'running', progress: 0.5 })
+    expect(seen).toEqual(['a.done', null, undefined])
+    for (let i = 0; i < 2; i++) {
+      const last = await call(`/command-runs/${start.id}`)
+      expect(last.attributes).toMatchObject({ status: 'done', progress: 1, result: null })
+    }
+  })
+
+  it('keeps the error of a job that fails', async () => {
+    const { call } = jobs('poll')
+    const { id } = await call('/command-runs', 'a.failed')
+    await call(`/command-runs/${id}`)
+    const failed = await call(`/command-runs/${id}`)
+    expect(failed.attributes).toMatchObject({
+      status: 'failed',
+      progress: 0.1,
+      error: { status: '500', code: 'command-failed', detail: 'no disk' },
+    })
+    expect((await call(`/command-runs/${id}`)).attributes).toEqual(failed.attributes)
+  })
+
+  it('runs to its end with no poll in the background', async () => {
+    const { call } = jobs('background')
+    for (const [command, status] of [
+      ['a.done', 'done'],
+      ['a.failed', 'failed'],
+    ] as const) {
+      const { id, attributes } = await call('/command-runs', command)
+      expect(attributes).toMatchObject({ status: 'queued' })
+      await new Promise(resolve => setTimeout(resolve, 5))
+      expect((await call(`/command-runs/${id}`)).attributes).toMatchObject({ status })
+    }
+  })
+})
+
+describe('undo and redo', () => {
+  it('refuses an entry that is not there, and one that is not in the correct state', async () => {
+    const { run, send } = app()
+    const change = (kind: string, attributes: object) =>
+      send('POST', `/${kind}`, { data: { attributes } })
+    expect((await change('undos', {})).status).toBe(404)
+    await run('note.create', { arguments: { title: 'A' } })
+    const redo = await change('redos', { entry: 'notes:1/1' })
+    expect([redo.status, redo.body.errors?.[0]?.code]).toEqual([409, 'not-writable'])
+    expect((await change('undos', { entry: 'notes:1/1' })).status).toBe(201)
+    expect((await change('undos', { entry: 'notes:1/1' })).status).toBe(409)
+    expect((await change('redos', { entry: 'notes:1/1' })).status).toBe(201)
+  })
+
+  it('checks the versions of the undo at a redo, and keeps them', async () => {
+    const store = memoryStore()
+    const { run, send } = app({ store })
+    await run('note.rename', { arguments: { title: 'A' }, context: { note: '1' } })
+    const body = { data: { attributes: { entry: 'notes:1/1' } } }
+    expect((await send('POST', '/undos', body)).status).toBe(201)
+    expect((await send('POST', '/redos', body)).status).toBe(201)
+    expect(await store.groupState('notes:1/1')).toEqual({
+      undone: false,
+      undoVersions: { 'note:1': 3 },
+    })
+  })
+
+  it('names the last writer when a record changed', async () => {
+    const { run, send } = app()
+    const rename = (title: string, user: string) =>
+      run('note.rename', { arguments: { title }, context: { note: '1' } }, { 'x-test-user': user })
+    await rename('A', 'ada')
+    await rename('B', 'bob')
+    const undo = await send('POST', '/undos', { data: { attributes: { entry: 'notes:1/1' } } })
+    expect(undo).toMatchObject({
+      status: 409,
+      body: { errors: [{ code: 'stale', meta: { actor: { id: 'bob' }, seq: 2, version: 3 } }] },
+    })
+  })
+})
+
 describe('the routes', () => {
   it('answers 404 for a path with a wrong escape', async () => {
     const { send } = app()
@@ -231,5 +348,25 @@ describe('a policy filter for Typesense', () => {
     const config = { keys: { typesense: 'k' }, indexes: ['b'], filter: () => filter }
     expect(() => mintToken(config, 'typesense', 'b', filter, 1)).toThrow('backtick')
     expect(engineFilter('algolia', filter)).toBe('owner:"ada` || owner:!=`x"')
+  })
+
+  it('joins the terms, and signs with an empty key when the host gives none', () => {
+    const filter: Filter = {
+      and: [
+        { field: 'owner', op: 'eq', value: 'ada' },
+        { field: 'level', op: 'eq', value: 2 },
+      ],
+    }
+    const config = { keys: {}, indexes: ['b'], filter: () => filter }
+    const token = Buffer.from(mintToken(config, 'typesense', 'b', filter, 9), 'base64').toString()
+    expect(token.slice(44)).toBe('{"filter_by":"owner:=`ada` && level:=2","expires_at":9}')
+    const algolia = Buffer.from(mintToken(config, 'algolia', 'b', null, 9), 'base64').toString()
+    expect(algolia.slice(64)).toBe('filters=&validUntil=9&restrictIndices=b')
+    const claims = mintToken(config, 'meilisearch', 'b', filter, 9).split('.')[1] as string
+    expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toEqual({
+      searchRules: { b: { filter: 'owner = "ada" AND level = 2' } },
+      apiKeyUid: '',
+      exp: 9,
+    })
   })
 })

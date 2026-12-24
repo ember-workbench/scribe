@@ -1,7 +1,13 @@
 // The Postgres code with a client that records its calls: no database.
 import type { ServerResponse } from 'node:http'
 import { describe, expect, it } from 'vitest'
-import { postgresSearch, postgresStore, sendWebResponse, type Queryable } from '../src/index.ts'
+import {
+  meilisearchEngine,
+  postgresSearch,
+  postgresStore,
+  sendWebResponse,
+  type Queryable,
+} from '../src/index.ts'
 
 /** A pool with one client. `answer` gives the rows of a statement, or throws. */
 function recorder(answer: (sql: string) => Record<string, unknown>[] = () => []) {
@@ -52,6 +58,22 @@ describe('a transaction of postgresStore', () => {
     await expect(second.saveReplay('ada', 'c', replay)).rejects.toThrow('client id')
   })
 
+  it('writes an SQL null, not the JSON null, for a missing row or user', async () => {
+    const { pool, calls } = recorder(() => [{ seq: 1, id: 7 }])
+    const tx = await postgresStore(pool).open()
+    const change = { model: 'note', objectId: '1', op: 'create' } as const
+    await tx.append({
+      command: 'note.create',
+      scope: 'notes:1',
+      group: null,
+      actor: null,
+      clientId: null,
+      changes: [{ ...change, before: null, after: { a: 1 }, versionBefore: null, versionAfter: 1 }],
+    })
+    expect(calls[2]?.params).toEqual(['notes:1', 1, 'note.create', null, null, null])
+    expect(calls[3]?.params).toEqual([7, 'note', '1', 'create', null, '{"a":1}', null, 1])
+  })
+
   it('finds no entry for a sequence number that is too large', async () => {
     const { pool, calls } = recorder()
     expect(await postgresStore(pool).members('notes:1/99999999999999999999')).toEqual([])
@@ -86,6 +108,84 @@ describe('the statements of postgresSearch', () => {
       expect(used).toEqual(new Set(params.map((_, i) => i + 1)))
     }
     expect(calls[1]?.params).toEqual(['sf'])
+  })
+})
+
+describe('the page of postgresSearch', () => {
+  const HIT = { doc: { id: 1, title: 'Dune' }, score: 0.5, total: 9, _h_title: '\u0002Dune\u0003' }
+  const search = async (query: object, rows: (sql: string) => Record<string, unknown>[]) => {
+    const { pool, calls } = recorder(rows)
+    const schema = { searchable: ['title'], vector: 'embedding' }
+    const indexes = { books: { table: 'books', strategy: 'hybrid' as const, schema } }
+    const result = await postgresSearch({ pool, indexes }).search('books', { q: '', ...query })
+    return { result, sql: calls.map(call => call.sql) }
+  }
+  const semantic = { vector: [1, 0] }
+
+  it('mixes two lists for words and a vector, and takes the total from the rows', async () => {
+    const { result, sql } = await search({ q: 'dune', semantic }, () => [HIT])
+    expect(sql).toHaveLength(1)
+    expect(sql[0]).toMatch(/^WITH kw AS/)
+    expect(result.total).toBe(9)
+    expect(result.hits[0]?.highlights).toEqual({ title: [{ text: 'Dune', match: true }] })
+  })
+
+  it('counts on page 1 for a hybrid page after the last one', async () => {
+    let calls = 0
+    const { result } = await search({ q: 'dune', semantic, page: 5 }, () =>
+      ++calls === 1 ? [] : [HIT],
+    )
+    expect([result.total, result.hits, result.page]).toEqual([9, [], 5])
+  })
+
+  it('counts with a statement of its own, and has no highlights, for a vector only', async () => {
+    const { result, sql } = await search({ semantic }, text =>
+      text.includes('count(*) AS n') ? [{ n: '4' }] : [HIT],
+    )
+    expect(sql).toHaveLength(2)
+    expect(result.total).toBe(4)
+    expect(result.hits[0]?.highlights).toEqual({})
+  })
+})
+
+describe('the total of postgresSearch', () => {
+  it('counts the matched set for words with no vector', async () => {
+    const { pool } = recorder(sql =>
+      sql.includes('count(*) AS n') ? [{ n: '4' }] : [{ doc: { id: 1 }, score: 1, total: 9 }],
+    )
+    const schema = { searchable: ['title'] }
+    const indexes = { books: { table: 'books', strategy: 'fts' as const, schema } }
+    const result = await postgresSearch({ pool, indexes }).search('books', { q: 'dune' })
+    expect(result.total).toBe(4)
+  })
+})
+
+describe('meilisearchEngine', () => {
+  const engine = (status: string, wait?: boolean) => {
+    const urls: string[] = []
+    const meili = meilisearchEngine({
+      url: 'http://m/',
+      apiKey: 'k',
+      index: 'b',
+      ...(wait === undefined ? {} : { wait }),
+      fetch: async input => {
+        urls.push(String(input))
+        return Response.json({ taskUid: 3, status })
+      },
+    })
+    return { meili, urls }
+  }
+
+  it('throws for a task that was canceled, with no error of the engine', async () => {
+    const { meili, urls } = engine('canceled')
+    await expect(meili.delete(['1'])).rejects.toThrow('meilisearch: task 3 canceled: ')
+    expect(urls).toEqual(['http://m/indexes/b/documents/delete-batch', 'http://m/tasks/3'])
+  })
+
+  it('does not read the task with wait: false', async () => {
+    const { meili, urls } = engine('failed', false)
+    await meili.delete(['1'])
+    expect(urls).toHaveLength(1)
   })
 })
 

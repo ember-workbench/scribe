@@ -29,6 +29,27 @@ function entryWhere(key: string): { where: string; params: unknown[] } {
 const iso = (value: unknown) =>
   value instanceof Date ? value.toISOString() : new Date(String(value)).toISOString()
 
+/** The JSON text of a value for a `jsonb` column. Null is an SQL null. */
+const jsonOf = (value: unknown) => (value === null ? null : JSON.stringify(value))
+
+/** Writes one change row of the log row `id`. */
+const insertChange = (client: Queryable, id: unknown, change: Change) =>
+  client.query(
+    `INSERT INTO scribe_changes
+       (command_pk, model, object_id, op, before, after, version_before, version_after)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      id,
+      change.model,
+      change.objectId,
+      change.op,
+      jsonOf(change.before),
+      jsonOf(change.after),
+      change.versionBefore,
+      change.versionAfter,
+    ],
+  )
+
 /**
  * The command log in Postgres. `pool` is a `pg.Pool` (a peer dependency) or any client with
  * `query` and `connect`. The host writes its own rows with `StoreTransaction.client`, so the
@@ -102,28 +123,13 @@ export function postgresStore(pool: Pool): CommandStore {
               command.scope,
               seq,
               command.command,
-              command.actor === null ? null : JSON.stringify(command.actor),
+              jsonOf(command.actor),
               command.clientId,
               command.group,
             ],
           )
           const id = inserted.rows[0]?.['id']
-          for (const change of command.changes)
-            await client.query(
-              `INSERT INTO scribe_changes
-                 (command_pk, model, object_id, op, before, after, version_before, version_after)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-              [
-                id,
-                change.model,
-                change.objectId,
-                change.op,
-                change.before === null ? null : JSON.stringify(change.before),
-                change.after === null ? null : JSON.stringify(change.after),
-                change.versionBefore,
-                change.versionAfter,
-              ],
-            )
+          for (const change of command.changes) await insertChange(client, id, change)
           return seq
         },
         async saveReplay(actor, clientId, replay) {

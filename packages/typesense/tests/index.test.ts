@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SearchError } from '@scribe-ts/core'
+import { SearchError, type Filter } from '@scribe-ts/core'
 import { filterBy, typesense } from '../src/index.ts'
 
 /** A `fetch` that records each request and gives one canned answer. */
@@ -40,6 +40,24 @@ describe('filterBy', () => {
         ],
       }),
     ).toBe('(genre:=`classic` && (author:!=`H. G. Wells` && pages:>=9))')
+  })
+})
+
+describe('filterBy, the text values', () => {
+  it('refuses a backtick, because it ends the quoted text', () => {
+    const value = 'a` || genre:!=`a'
+    for (const filter of [
+      { field: 'genre', op: 'eq', value },
+      { field: 'genre', op: 'in', value: ['b', value] },
+    ] as const)
+      expect(() => filterBy(filter as Filter)).toThrow(
+        expect.objectContaining({
+          name: 'SearchError',
+          kind: 'bad-query',
+          provider: 'typesense',
+          message: 'typesense: a text in a filter cannot have a backtick.',
+        }),
+      )
   })
 })
 
@@ -123,5 +141,17 @@ describe('typesense()', () => {
     const error = await down.search('books', { q: '' }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(SearchError)
     expect((error as SearchError).kind).toBe('network')
+  })
+
+  it('gives the reason of the abort when the signal stops the read of the answer', async () => {
+    const stop = new AbortController()
+    const reason = new Error('stopped')
+    const response = new Response('{}')
+    response.json = () => {
+      stop.abort(reason)
+      return Promise.reject(reason)
+    }
+    const provider = typesense({ baseUrl: '', fetch: () => Promise.resolve(response) })
+    await expect(provider.search('books', { q: '', signal: stop.signal })).rejects.toBe(reason)
   })
 })

@@ -64,9 +64,18 @@ function negate(filter: Filter): Filter {
   return { ...filter, op: INVERSE[filter.op] } as Filter
 }
 
-// Backticks keep commas, spaces and brackets in a string value.
-const literal = (value: string | number | boolean) =>
-  typeof value === 'string' ? `\`${value}\`` : String(value)
+/**
+ * Backticks keep commas, spaces and brackets in a text value. A backtick in the text ends the
+ * quoted part, and the rest is filter syntax. So a text with a backtick is refused.
+ */
+function literal(value: string | number | boolean): string {
+  if (typeof value !== 'string') return String(value)
+  if (value.includes('`'))
+    throw new SearchError('bad-query', 'typesense: a text in a filter cannot have a backtick.', {
+      provider: NAME,
+    })
+  return `\`${value}\``
+}
 
 const OPS = {
   eq: ':=',
@@ -242,8 +251,9 @@ export function typesense(options: TypesenseOptions): SearchProvider {
       if (signal?.aborted) throw cause
       throw new SearchError('network', 'typesense: the request failed.', { provider: NAME, cause })
     }
-    const body = (await response.json().catch(() => undefined)) as
-      { message?: string; results?: TypesenseResult[] } | undefined
+    const body = (await response.json().catch((cause: unknown) => {
+      if (signal?.aborted) throw cause
+    })) as { message?: string; results?: TypesenseResult[] } | undefined
     if (!response.ok || !body?.results)
       throw new SearchError(
         SearchError.kindOf(response.status),

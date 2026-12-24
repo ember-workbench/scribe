@@ -100,17 +100,30 @@ module Scribe
     def check_filter(filter, known, pointer)
       invalid!(pointer, "a filter") unless filter.is_a?(Hash)
       %w[and or].each do |group|
-        next unless filter[group].is_a?(Array)
+        next unless filter.key?(group)
 
+        invalid!("#{pointer}/#{group}", "#{group} is a list of filters") unless filter[group].is_a?(Array)
         return filter[group].each_with_index { |f, i| check_filter(f, known, "#{pointer}/#{group}/#{i}") }
       end
       return check_filter(filter["not"], known, "#{pointer}/not") if filter.key?("not")
 
       invalid!("#{pointer}/field", "the index has no field #{filter['field']}") unless known.include?(filter["field"])
       invalid!("#{pointer}/op", "no operator #{filter['op']}") unless OPS.include?(filter["op"])
-      return unless %w[in nin].include?(filter["op"]) != filter["value"].is_a?(Array)
+      if %w[in nin].include?(filter["op"]) != filter["value"].is_a?(Array)
+        invalid!("#{pointer}/value", "in and nin take a list, the other operators one value")
+      end
+      return if Array.wrap(filter["value"]).all? { |value| parameter?(value) }
 
-      invalid!("#{pointer}/value", "in and nin take a list, the other operators one value")
+      invalid!("#{pointer}/value", "a value is a text, a number or a boolean")
+    end
+
+    # Postgres takes no object, no nested list and no null character as a parameter.
+    def parameter?(value)
+      case value
+      when String then !value.include?("\0")
+      when Hash, Array then false
+      else true
+      end
     end
   end
 end

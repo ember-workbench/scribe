@@ -325,7 +325,10 @@ export function createServer(config: ScribeServerConfig): ScribeServer {
     const value = Number(q.get('page[size]') ?? 20)
     return Number.isInteger(value) && value > 0 ? Math.min(value, 100) : 20
   }
-  const offset = (q: URLSearchParams) => Math.max(0, Number(q.get('page[cursor]') ?? 0) || 0)
+  const offset = (q: URLSearchParams) => {
+    const value = Number(q.get('page[cursor]') ?? 0)
+    return Number.isSafeInteger(value) && value > 0 ? value : 0
+  }
 
   async function options(user: Actor | null, id: string, q: URLSearchParams) {
     const command = commandById(config, id)
@@ -619,7 +622,8 @@ export function createServer(config: ScribeServerConfig): ScribeServer {
     const attributes = attributesOf({ data: item })
     const name = String(attributes['index'] ?? '')
     const index = config.search?.[name]
-    if (!index)
+    // Each object has a `constructor`, and it is not an index.
+    if (!index?.schema)
       throw notFound(`Index ${name}`, { source: { pointer: `/data/${n}/attributes/index` } })
     if (!((await index.allowed?.(user)) ?? true)) throw forbidden()
     const query = checkQuery(index, attributes['query'], `/data/${n}/attributes/query`)
@@ -771,7 +775,13 @@ async function dispatch(
 }
 
 /** The first capture of a route match, decoded. */
-const decoded = (match: RegExpExecArray) => decodeURIComponent(match[1] ?? '')
+function decoded(match: RegExpExecArray): string {
+  try {
+    return decodeURIComponent(match[1] ?? '')
+  } catch {
+    throw notFound(match[0])
+  }
+}
 
 /** The checked provider and index of a token request. */
 function tokenTarget(tokens: TokenConfig | undefined, attributes: Record<string, unknown>) {

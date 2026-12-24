@@ -22,7 +22,7 @@ function entryWhere(key: string): { where: string; params: unknown[] } {
   if (UUID.test(key)) return { where: 'group_id = $1', params: [key] }
   const at = key.lastIndexOf('/')
   const seq = Number(key.slice(at + 1))
-  if (at < 0 || !Number.isInteger(seq)) return { where: 'false', params: [] }
+  if (at < 0 || !Number.isSafeInteger(seq)) return { where: 'false', params: [] }
   return { where: 'group_id IS NULL AND scope = $1 AND seq = $2', params: [key.slice(0, at), seq] }
 }
 

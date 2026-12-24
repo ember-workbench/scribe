@@ -67,8 +67,18 @@ export function postgresStore(pool: Pool): CommandStore {
     transactional: true,
     async open() {
       const client = await pool.connect()
-      await client.query('BEGIN')
+      try {
+        await client.query('BEGIN')
+      } catch (caught) {
+        client.release()
+        throw caught
+      }
+      // After a commit that failed, the server also calls rollback(). The client is then in the
+      // pool again, and another request can have it.
+      let ended = false
       const end = async (sql: string) => {
+        if (ended) return
+        ended = true
         try {
           await client.query(sql)
         } finally {

@@ -58,7 +58,7 @@ Still open:
 
 - The `workbench` CLI cannot see gems, wheels or Composer packages. The Dovetail session has
   gem support on `feat/joe/workbench-cli-gems` (`~/dev/wt-site-dovetail-cli`). Wheels and
-  Composer packages come after that branch merges. Add `joegaudet/scribe:~/dev/scribe` to
+  Composer packages come after that branch merges. Add `ember-workbench/scribe:~/dev/scribe` to
   `repos.txt` then. Another session has changes in that folder that it did not commit.
 - The protocol gaps in the list above (history entry ids, policy on undo, a missing
   `filter[step]`, `semantic` checks, a history entry id in the run `meta`).

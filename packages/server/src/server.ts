@@ -272,7 +272,8 @@ export function createServer(config: ScribeServerConfig): ScribeServer {
       const seq = await pending.finish(response.status, body, response.headers.get('content-type'))
       const headers = new Headers(response.headers)
       if (seq !== null) headers.set(HEADERS.seq, String(seq))
-      return new Response(body, { status: response.status, headers })
+      // An answer such as 204 has no body, and `Response` refuses even an empty text there.
+      return new Response(response.body && body, { status: response.status, headers })
     } catch (caught) {
       return toResponse(caught)
     }

@@ -122,6 +122,10 @@ class Store(Protocol):
         """The log rows of one history entry, oldest first, with their changes in order."""
         ...
 
+    def groups(self, keys: list[str]) -> dict[str, list[LoggedCommand]]:
+        """The log rows of more than one history entry, by key, as `group` gives them."""
+        ...
+
     def save_group(self, key: str, undone: bool, changes: list[Change]) -> None: ...
 
     def current_version(self, label: str, object_id: str) -> int | None:

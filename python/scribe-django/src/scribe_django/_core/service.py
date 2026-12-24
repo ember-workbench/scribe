@@ -77,9 +77,13 @@ def _size(value: str | None) -> int:
     return min(size, 100) if size > 0 else 20
 
 
+# The largest integer of JSON. A larger offset is an error of the database.
+MAX_START = 2**53 - 1
+
+
 def _start(value: str | None) -> int:
     try:
-        return max(int(value or 0), 0)
+        return min(max(int(value or 0), 0), MAX_START)
     except ValueError:
         return 0
 
@@ -258,7 +262,8 @@ class Service:
         if len(keys) > size:
             query = {"filter[scope]": scope, "page[size]": size, "page[cursor]": start + size}
             next_link = f"{path}?{urlencode(query)}"
-        data = [self.entry(key, self.store.group(key)) for key in keys[:size]]
+        groups = self.store.groups(keys[:size])
+        data = [self.entry(key, groups[key]) for key in keys[:size]]
         return Reply(200, {"data": data, "links": {"next": next_link}})
 
     def entry(self, key: str, members: list[LoggedCommand]) -> dict[str, Any]:

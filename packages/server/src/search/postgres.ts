@@ -379,24 +379,29 @@ function makePlan(pool: Queryable, index: PostgresIndex, query: SearchQuery): Pl
   }
 }
 
-/** The WHERE clause and the keyword parts of one statement. */
-function conditionsOf(plan: Plan, params: Params) {
-  const { query, terms, fields, known, index } = plan
-  const conditions = query.filter ? [filterSql(query.filter, known, params)] : []
-  const keyword =
-    terms.length > 0
-      ? plan.keywordBuilder({ index, fields, terms, typo: query.typo ?? true, params })
-      : null
-  return { conditions, keyword }
+/** The condition of the filter of the query. */
+const filterConditions = ({ query, known }: Plan, params: Params) =>
+  query.filter ? [filterSql(query.filter, known, params)] : []
+
+/** The keyword parts of one statement, or null for a query with no word. */
+function keywordOf(plan: Plan, params: Params): Keyword | null {
+  const { query, terms, fields, index } = plan
+  if (terms.length === 0) return null
+  return plan.keywordBuilder({ index, fields, terms, typo: query.typo ?? true, params })
 }
 
 const where = (conditions: string[]) =>
   conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
 
-/** The conditions of a count statement. A hybrid query ranks the whole filtered set. */
+/**
+ * The conditions of a count statement. A hybrid query ranks the whole filtered set. Its
+ * statement has no keyword part, so it gets no parameter of one: Postgres refuses a parameter
+ * that the text does not use.
+ */
 function countConditions(plan: Plan, params: Params): string[] {
-  const { conditions, keyword } = conditionsOf(plan, params)
-  return [...conditions, ...(keyword && !plan.vector ? [keyword.match] : [])]
+  const conditions = filterConditions(plan, params)
+  const keyword = plan.vector ? null : keywordOf(plan, params)
+  return keyword ? [...conditions, keyword.match] : conditions
 }
 
 const orderBy = (query: SearchQuery, score: string) => {
@@ -550,7 +555,8 @@ async function run(
 
   // 1. The hits of the page.
   const params = new Params()
-  const { conditions, keyword } = conditionsOf(plan, params)
+  const conditions = filterConditions(plan, params)
+  const keyword = keywordOf(plan, params)
   const highlight = query.highlight === false ? [] : (query.highlight ?? plan.fields)
   const input = { plan, conditions, headlines: headlinesOf(keyword, highlight, params), params }
   const sql = vector && keyword ? hybridSql(input, vector, keyword) : plainSql(input, keyword)

@@ -35,13 +35,19 @@ function terms(filter: Filter): Term[] {
   throw new TypeError('A policy filter has only eq terms, joined with and.')
 }
 
+/** Typesense quotes a text with backticks. A backtick in the text ends the quoted part. */
+function typesenseValue(value: Term['value']): string {
+  if (typeof value !== 'string') return String(value)
+  if (value.includes('`'))
+    throw new TypeError('A policy filter for Typesense cannot have a backtick.')
+  return `\`${value}\``
+}
+
 /** The policy filter in the filter syntax of each engine. */
 export function engineFilter(provider: TokenProvider, filter: Filter | null): string {
   const list = filter ? terms(filter) : []
   if (provider === 'typesense')
-    return list
-      .map(t => `${t.field}:=${typeof t.value === 'string' ? `\`${t.value}\`` : t.value}`)
-      .join(' && ')
+    return list.map(t => `${t.field}:=${typesenseValue(t.value)}`).join(' && ')
   if (provider === 'meilisearch')
     return list.map(t => `${t.field} = ${JSON.stringify(t.value)}`).join(' AND ')
   return list.map(t => `${t.field}:${JSON.stringify(t.value)}`).join(' AND ')

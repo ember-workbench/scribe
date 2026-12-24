@@ -37,4 +37,9 @@ RSpec.describe Scribe::Tokens do
     expect { described_class.engine_filter("typesense", { field: "x", op: "gt", value: 1 }) }
       .to raise_error(ArgumentError)
   end
+
+  it "refuses a provider with no token format" do
+    expect { described_class.mint(config, "solr", "books", "ada", 1) }
+      .to raise_error(ArgumentError, "No token format for solr")
+  end
 end

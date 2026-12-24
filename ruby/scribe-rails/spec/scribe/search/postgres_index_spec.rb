@@ -22,6 +22,17 @@ RSpec.describe Scribe::Search::PostgresIndex do
       expect(where({ "field" => "year", "op" => "lt", "value" => 1950 })).to eq(['t."year" < $1', [1950]])
     end
 
+    it "gives lte and gt, and refuses another operator with no parameter" do
+      expect(where({ "field" => "year", "op" => "lte", "value" => 5 })).to eq(['t."year" <= $1', [5]])
+      expect(where({ "field" => "year", "op" => "gt", "value" => 5 })).to eq(['t."year" > $1', [5]])
+      [nil, "like", "constructor", :eq].each do |op|
+        params = Scribe::Search::Params.new
+        expect { described_class.filter_sql({ "field" => "year", "op" => op, "value" => 5 }, params) }
+          .to raise_error(Scribe::Search::Error, "No operator #{op}") { |e| expect(e.kind).to eq(:bad_query) }
+        expect(params.values).to eq([])
+      end
+    end
+
     it "expands in and nin to one parameter for each value" do
       expect(where({ "field" => "genre", "op" => "in", "value" => %w[a b] })).to eq(['t."genre" IN ($1, $2)', %w[a b]])
       expect(where({ "field" => "genre", "op" => "nin", "value" => %w[a] })).to eq(['t."genre" NOT IN ($1)', %w[a]])
@@ -85,6 +96,32 @@ RSpec.describe Scribe::Search::PostgresIndex do
     it "mixes the keyword and the vector lists with RRF for a text query with a vector" do
       sql, = index.hits_sql({ "q" => "dune", "semantic" => { "vector" => [0.1, 0.2] } })
       expect(sql).to include("WITH kw AS", "vec AS", "fused AS", "60 + r")
+    end
+
+    # The placeholders are in the order of the text, so each value is at its place.
+    it "gives the full statement of a hybrid query with a filter, highlights and a sort" do
+      query = { "q" => "the dune", "highlight" => ["title"], "perPage" => 5, "page" => 2,
+                "filter" => { "field" => "genre", "op" => "eq", "value" => "sf" },
+                "sort" => [{ "field" => "year", "direction" => "desc" }],
+                "semantic" => { "vector" => [1, 0], "ratio" => 0.25 } }
+      sql, values = index.hits_sql(query)
+      expect(sql).to include('ORDER BY t."year" DESC, t.id', 'AND t."genre" = $1', 'AS "_h_title"')
+      expect(values).to eq(["sf", "simple", "the", "dune:*", "dune", "the & dune:*",
+                            "StartSel=\u0002, StopSel=\u0003, HighlightAll=true", "[1.0,0.0]",
+                            "the & dune:*", "the dune", 0.75, 0.25, 5, 5])
+      expect(sql.scan(/\$(\d+)/).flatten.map(&:to_i).uniq.sort).to eq((1..14).to_a)
+      expect(index.count_sql(query)).to eq(['SELECT count(*) AS n FROM "books" t WHERE t."genre" = $1', ["sf"]])
+    end
+
+    it "gives the full statement of a keyword query with highlights" do
+      sql, values = index.hits_sql({ "q" => "dune", "fields" => ["author"], "typo" => false })
+      expect(sql).to eq(<<~SQL.chomp)
+        SELECT to_jsonb(t) - 'embedding' AS doc, (ts_rank_cd(setweight(to_tsvector($1::regconfig, coalesce(t."author"::text, '')), 'A'), to_tsquery($1::regconfig, $5)) + 0.01 * word_similarity($6, concat_ws(' ', t."author"::text))) AS score, ts_headline($1::regconfig, coalesce(t."author"::text, ''), to_tsquery($1::regconfig, $3), $4) AS "_h_author"
+          FROM "books" t WHERE ((setweight(to_tsvector($1::regconfig, coalesce(t."author"::text, '')), 'A')) @@ to_tsquery($1::regconfig, $2))
+         ORDER BY (ts_rank_cd(setweight(to_tsvector($1::regconfig, coalesce(t."author"::text, '')), 'A'), to_tsquery($1::regconfig, $5)) + 0.01 * word_similarity($6, concat_ws(' ', t."author"::text))) DESC, t.id
+         LIMIT $7 OFFSET $8
+      SQL
+      expect(values.values_at(0, 1, 2, 4, 5, 6, 7)).to eq(["simple", "dune:*", "dune:*", "dune:*", "dune", 20, 0])
     end
 
     it "scores by cosine distance for a vector query with no text" do

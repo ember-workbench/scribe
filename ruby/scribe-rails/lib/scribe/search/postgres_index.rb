@@ -240,16 +240,26 @@ module Scribe
 
       # The conditions of the filter, and the keyword parts of the query.
       def parts(query, params)
-        conditions = query["filter"] ? [self.class.filter_sql(query["filter"], params)] : []
+        [filter_conditions(query, params), keyword_parts(query, params)]
+      end
+
+      def filter_conditions(query, params)
+        query["filter"] ? [self.class.filter_sql(query["filter"], params)] : []
+      end
+
+      # Nil for a query with no word.
+      def keyword_parts(query, params)
         terms = words(query)
-        [conditions, terms.any? ? fts(fields(query), terms, query.fetch("typo", true) != false, params) : nil]
+        terms.any? ? fts(fields(query), terms, query.fetch("typo", true) != false, params) : nil
       end
 
       # The conditions of the matched set. A hybrid query ranks the whole filtered set, so its
-      # total and its facets count the whole filtered set.
+      # total and its facets count the whole filtered set. Its statement has no keyword part, so
+      # it gets no parameter of one: Postgres refuses a parameter that the text does not use.
       def matched(query, params)
-        conditions, keyword = parts(query, params)
-        keyword && !query.dig("semantic", "vector") ? conditions + [keyword[:match]] : conditions
+        conditions = filter_conditions(query, params)
+        keyword = query.dig("semantic", "vector") ? nil : keyword_parts(query, params)
+        keyword ? conditions + [keyword[:match]] : conditions
       end
 
       # `fts`: each word must match the weighted tsvector of the searchable fields (the last word

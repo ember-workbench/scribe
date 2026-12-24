@@ -114,7 +114,7 @@ export function createCommandsClient(options: CommandsClientOptions) {
   // A relative base (`/scribe`) resolves against the page, as `fetch` does in a browser.
   const origin = globalThis.location?.href ?? 'http://localhost/'
   const url = (path: string) => new URL(path, new URL(`${base}/`, origin)).href
-  const route = (path: string) => url(`${base}${path}`)
+  const route = (path: string) => new URL(`${base}${path}`, origin).href
 
   async function request<T>(
     href: string,

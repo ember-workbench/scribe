@@ -1,7 +1,7 @@
 // The command log in Postgres (ADR 0010). The tables are in `LOG_MIGRATION`.
 // node-postgres: https://node-postgres.com/features/transactions
 import type { Change } from '@scribe-ts/protocol'
-import type { CommandStore } from './store'
+import { replayExists, type CommandStore } from './store'
 import type { Actor, GroupState, LoggedCommand } from './types'
 
 /** A client that runs one SQL statement: a `pg` Pool, a `pg` Client, or PGlite. */
@@ -117,11 +117,13 @@ export function postgresStore(pool: Pool): CommandStore {
           return seq
         },
         async saveReplay(actor, clientId, replay) {
-          await client.query(
+          const { rows } = await client.query(
             `INSERT INTO scribe_replays (actor, client_id, status, body, content_type, seq)
-             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (actor, client_id) DO NOTHING`,
+             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (actor, client_id) DO NOTHING
+             RETURNING client_id`,
             [actor, clientId, replay.status, replay.body, replay.contentType, replay.seq],
           )
+          if (rows.length === 0) throw replayExists()
         },
         async setGroupState(key, state) {
           await client.query(

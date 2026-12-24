@@ -466,6 +466,9 @@ export function createServer(config: ScribeServerConfig): ScribeServer {
       return runResponse(status, body, run.seq)
     } catch (caught) {
       await fail()
+      // Another request with the client id was first: its answer is also the answer of this one.
+      const first = await earlierReply(store, actorId, headers.clientId)
+      if (first) return first
       if (caught instanceof StaleError)
         throw await staleError(store, caught.model, caught.objectId, caught.version)
       throw caught

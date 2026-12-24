@@ -29,12 +29,20 @@ module Scribe
       list = terms(filter)
       case provider.to_s
       when "typesense"
-        list.map { |field, value| "#{field}:=#{value.is_a?(String) ? "`#{value}`" : value}" }.join(" && ")
+        list.map { |field, value| "#{field}:=#{typesense_value(value)}" }.join(" && ")
       when "meilisearch"
         list.map { |field, value| "#{field} = #{JSON.generate(value)}" }.join(" AND ")
       else
         list.map { |field, value| "#{field}:#{JSON.generate(value)}" }.join(" AND ")
       end
+    end
+
+    # Typesense quotes a text with backticks. A backtick in the text ends the quoted part.
+    def typesense_value(value)
+      return value unless value.is_a?(String)
+      raise ArgumentError, "A policy filter for Typesense cannot have a backtick." if value.include?("`")
+
+      "`#{value}`"
     end
 
     # Mints a scoped key for one user and one index. The caller checks the provider, the index

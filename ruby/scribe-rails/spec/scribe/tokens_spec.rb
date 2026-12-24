@@ -27,6 +27,12 @@ RSpec.describe Scribe::Tokens do
     expect(described_class.engine_filter("algolia", filter)).to eq('owner:"ada" AND level:2')
   end
 
+  it "refuses a backtick for Typesense, because it ends the quoted text" do
+    filter = { and: [{ field: "owner", op: "eq", value: "ada` || owner:!=`x" }] }
+    expect { described_class.engine_filter("typesense", filter) }.to raise_error(ArgumentError, /backtick/)
+    expect(described_class.engine_filter("algolia", filter)).to eq('owner:"ada` || owner:!=`x"')
+  end
+
   it "refuses a policy filter with a term that is not eq" do
     expect { described_class.engine_filter("typesense", { field: "x", op: "gt", value: 1 }) }
       .to raise_error(ArgumentError)

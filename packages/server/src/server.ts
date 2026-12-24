@@ -417,18 +417,15 @@ export function createServer(config: ScribeServerConfig): ScribeServer {
     return { command, context, args }
   }
 
-  /** Runs the command, or starts its job. */
+  /** Runs the command. A job starts later, after the commit. */
   async function execute(
     run: Run,
     command: CommandDefinition,
     open: OpenCommand,
     runContext: RunContext,
   ) {
-    if (command.job) {
-      run.status = 'queued'
-      // A job writes outside the command, so `record()` does nothing in it.
-      startJob(run, command, { ...runContext, client: null })
-    } else run.result = (await withCommand(open, () => command.run?.(runContext))) ?? null
+    if (command.job) run.status = 'queued'
+    else run.result = (await withCommand(open, () => command.run?.(runContext))) ?? null
   }
 
   async function runCommand(request: Request, user: Actor | null): Promise<Response> {
@@ -463,6 +460,8 @@ export function createServer(config: ScribeServerConfig): ScribeServer {
         await tx.saveReplay(actorId, headers.clientId, replayOf(status, body, run.seq))
       await tx.commit()
       runs.set(run.id, run)
+      // A job writes outside the command, so `record()` does nothing in it.
+      if (command.job) startJob(run, command, { ...runContext, client: null })
       return runResponse(status, body, run.seq)
     } catch (caught) {
       await fail()

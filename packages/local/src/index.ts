@@ -104,12 +104,7 @@ class LocalProvider implements SearchProvider {
     const facets = countFacets(matched, query.facets ?? [])
     sortMatched(matched, query.sort ?? [], index.position)
 
-    const page = Math.max(1, query.page ?? 1)
-    const perPage = Math.max(1, query.perPage ?? 20)
-    const highlightFields = query.highlight === false ? [] : (query.highlight ?? fields)
-    const hits = matched
-      .slice((page - 1) * perPage, page * perPage)
-      .map(entry => toHit<T>(entry, highlightFields))
+    const { hits, page, perPage } = cutPage<T>(matched, query, fields)
     return {
       hits,
       total: matched.length,
@@ -201,6 +196,17 @@ function sortMatched(
     }
     return (position.get(a.doc.id) ?? 0) - (position.get(b.doc.id) ?? 0)
   })
+}
+
+/** The hits of the page of the query. A page and a page size are at least 1. */
+function cutPage<T extends Doc>(matched: Matched[], query: SearchQuery, fields: string[]) {
+  const page = Math.max(1, query.page ?? 1)
+  const perPage = Math.max(1, query.perPage ?? 20)
+  const highlightFields = query.highlight === false ? [] : (query.highlight ?? fields)
+  const hits = matched
+    .slice((page - 1) * perPage, page * perPage)
+    .map(entry => toHit<T>(entry, highlightFields))
+  return { hits, page, perPage }
 }
 
 function toHit<T extends Doc>({ hit, doc }: Matched, highlightFields: readonly string[]): Hit<T> {

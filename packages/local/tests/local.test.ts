@@ -132,6 +132,38 @@ describe('local', () => {
         ).rejects.toThrow()
       })
 
+      it('cuts the page, and takes a page and a page size of at least 1', async () => {
+        const search = (page?: number, perPage?: number) =>
+          make(engine).search('books', {
+            q: '',
+            sort: [{ field: 'year', direction: 'asc' }],
+            ...(page === undefined ? {} : { page }),
+            ...(perPage === undefined ? {} : { perPage }),
+          })
+        const second = await search(2, 4)
+        expect(ids(second.hits)).toEqual(['1', '2'])
+        expect([second.page, second.perPage, second.total]).toEqual([2, 4, 6])
+        const least = await search(0, 0)
+        expect(ids(least.hits)).toEqual(['4'])
+        expect([least.page, least.perPage]).toEqual([1, 1])
+        const plain = await search()
+        expect([plain.page, plain.perPage, plain.hits.length]).toEqual([1, 20, 6])
+      })
+
+      it('highlights the fields of the query, else the searched fields', async () => {
+        const [all, own, searched] = await make(engine).multiSearch([
+          { index: 'books', query: { q: 'Emma' } },
+          { index: 'books', query: { q: 'Emma', highlight: ['author', 'year'] } },
+          { index: 'books', query: { q: 'Emma', fields: ['title'] } },
+        ])
+        expect(all?.hits[0]?.highlights).toEqual({
+          title: [{ text: 'Emma', match: true }],
+          author: [{ text: 'Jane Austen', match: false }],
+        })
+        expect(Object.keys(own?.hits[0]?.highlights ?? {})).toEqual(['author'])
+        expect(Object.keys(searched?.hits[0]?.highlights ?? {})).toEqual(['title'])
+      })
+
       it('turns highlights off with highlight: false', async () => {
         const result = await make(engine).search('books', { q: 'Dune', highlight: false })
         expect(result.hits[0]?.highlights).toEqual({})

@@ -50,7 +50,8 @@ def _leaf_sql(filter: Filter, fields: set[str], params: Params) -> str:
     if filter.get("field") not in fields:
         raise invalid("Invalid query", detail=f"The index has no field {filter.get('field')}")
     column = f"t.{ident(filter['field'])}"
-    value = filter["value"]
+    # A filter with no value compares with null, as in the other servers.
+    value = filter.get("value")
     op = filter["op"]
     if op == "in":
         return f"{column} = ANY({params.p(value)})"

@@ -124,6 +124,17 @@ def test_a_hybrid_query_fuses_two_lists_and_writes_the_vector_literal():
         ({"q": "", "filter": {"and": [{"field": "year", "op": "like", "value": 1}]}},
          "/filter/and/0/op"),
         ({"q": "", "filter": {"field": "year", "op": "in", "value": 1}}, "/filter/value"),
+        ({"q": "", "filter": {"and": "x", "field": "year", "op": "eq", "value": 1}},
+         "/filter/and"),
+        ({"q": "", "filter": {"or": {"field": "year"}}}, "/filter/or"),
+        ({"q": "", "filter": {"field": ["year"], "op": "eq", "value": 1}}, "/filter/field"),
+        ({"q": "", "filter": {"field": "genre", "op": "eq", "value": {"a": 1}}}, "/filter/value"),
+        ({"q": "", "filter": {"field": "genre", "op": "in", "value": [["a"]]}}, "/filter/value"),
+        ({"q": "", "filter": {"field": "genre", "op": "eq", "value": "a\0"}}, "/filter/value"),
+        ({"q": "", "semantic": "x"}, "/semantic"),
+        ({"q": "", "semantic": {"vector": "abc"}}, "/semantic/vector"),
+        ({"q": "", "semantic": {"vector": [1], "ratio": "x"}}, "/semantic/ratio"),
+        ({"q": "", "semantic": {"vector": [1], "ratio": 2}}, "/semantic/ratio"),
     ],
 )
 def test_check_query_refuses_a_bad_query(query, pointer):
@@ -132,6 +143,25 @@ def test_check_query_refuses_a_bad_query(query, pointer):
     error = caught.value.errors[0]
     assert (caught.value.status, error["code"]) == (422, "invalid-arguments")
     assert error["source"] == {"pointer": f"/data/0/attributes/query{pointer}"}
+
+
+def test_a_query_with_absent_or_null_parts_runs():
+    query = check_query(
+        BOOKS,
+        {"q": "dune", "semantic": {"vector": [1, 0], "ratio": None}, "highlight": [],
+         "filter": {"not": {"or": [{"field": "genre", "op": "eq"}, {"and": []}]}}},
+        "",
+    )
+    execute = Recorder([{"doc": json.dumps({"id": "1"}), "score": 0.1, "total": 4}])
+    result = search(BOOKS, query, execute)
+    sql, params = execute.calls[0]
+    assert '(NOT (t."genre" = %(p1)s OR (true)))' in sql
+    assert params["p1"] is None
+    # The default ratio, for the two lists.
+    assert [value for value in params.values() if value == 0.5] == [0.5, 0.5]
+    # An empty list of highlight fields is no highlight, not each field.
+    assert "ts_headline" not in sql
+    assert result["hits"][0]["highlights"] == {}
 
 
 def service(**index):

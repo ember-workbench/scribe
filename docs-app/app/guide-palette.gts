@@ -35,38 +35,54 @@ const slug = (heading: string) =>
     .replace(/[^\p{L}\p{N} _-]/gu, '')
     .replace(/ /g, '-')
 
+interface Section {
+  /** 1 for the h1 of the page, 2 or 3 for a section. */
+  level: number
+  title: string
+  lines: string[]
+}
+
+/** The headings h1 to h3 of a page, each with its lines. Code has no heading and no text. */
+function sectionsOf(markdown: string): Section[] {
+  const sections: Section[] = []
+  let fenced = false
+  for (const line of markdown.split('\n')) {
+    const fence = line.startsWith('```')
+    if (fence) fenced = !fenced
+    if (fence || fenced) continue
+    const heading = /^(#{1,3}) (.+)$/.exec(line)
+    if (heading) sections.push({ level: heading[1]!.length, title: plain(heading[2]!), lines: [] })
+    else sections.at(-1)?.lines.push(line)
+  }
+  return sections
+}
+
+/** Makes the anchors of one page. MiniSearch needs unique ids, and GitHub adds -1, -2. */
+function anchors(): (heading: string) => string {
+  const seen = new Map<string, number>()
+  return heading => {
+    const base = slug(heading)
+    const count = seen.get(base) ?? 0
+    seen.set(base, count + 1)
+    return count ? `${base}-${count}` : base
+  }
+}
+
 /** The entries of one page: `path` is relative to app/templates (`search/postgres.md`). */
 export function entriesOf(path: string, markdown: string): GuideEntry[] {
   const url = `/${path}`
-  const entries: GuideEntry[] = []
-  let fenced = false
-  let body: string[] = []
-  const seen = new Map<string, number>()
-  const flush = () => {
-    const last = entries.at(-1)
-    if (last) last.text = plain(body.join(' ')).slice(0, 300)
-    body = []
-  }
-  for (const line of markdown.split('\n')) {
-    if (line.startsWith('```')) fenced = !fenced
-    const heading = fenced ? null : /^(#{1,3}) (.+)$/.exec(line)
-    if (!heading) {
-      if (!fenced && !line.startsWith('```')) body.push(line)
-      continue
+  const anchorOf = anchors()
+  const sections = sectionsOf(markdown)
+  return sections.map(({ level, title, lines }) => {
+    // The h1 also takes an anchor, so a section with its title gets -1.
+    const anchor = anchorOf(title)
+    return {
+      id: level === 1 ? url : `${url}#${anchor}`,
+      title,
+      page: sections[0]!.title,
+      text: plain(lines.join(' ')).slice(0, 300),
     }
-    flush()
-    const title = plain(heading[2]!)
-    const page = entries[0]?.page ?? title
-    const h1 = heading[1] === '#'
-    // A page can repeat a heading: MiniSearch needs unique ids, and GitHub adds -1, -2.
-    const base = slug(title)
-    const count = seen.get(base) ?? 0
-    seen.set(base, count + 1)
-    const anchor = count ? `${base}-${count}` : base
-    entries.push({ id: h1 ? url : `${url}#${anchor}`, title, page, text: '' })
-  }
-  flush()
-  return entries
+  })
 }
 
 /** The guide index. It reads the pages on the first search. */

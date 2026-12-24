@@ -133,7 +133,8 @@ class LocalProvider implements SearchProvider {
     const done = this.built.get(name)
     if (done) return done
     const source = this.options.indexes[name]
-    if (!source)
+    // Each object has a `constructor`, and it is not an index.
+    if (!source?.docs)
       throw new SearchError('not-found', `No index ${name}`, { provider: this.name, status: 404 })
     const built: Built = {
       source,

@@ -193,16 +193,19 @@ export function typesense(options: TypesenseOptions): SearchProvider {
   const vectorField = options.vectorField ?? 'embedding'
   const base = options.baseUrl.replace(/\/$/, '')
 
-  async function vectorOf(query: SearchQuery): Promise<number[] | undefined> {
-    if (!query.semantic) return undefined
-    if (query.semantic.vector) return query.semantic.vector
+  /**
+   * The embed call for a query with `semantic` and no vector. It is not an `async` function, so
+   * the refusal is thrown in the tick of the call.
+   */
+  function embedded(query: SearchQuery): Promise<number[]> {
     if (!options.embed) throw SearchError.unsupported(NAME, 'vector')
     return options.embed(query.q)
   }
 
   async function params(index: string, query: SearchQuery) {
     const fields = query.fields ?? options.queryBy?.[index]
-    const vector = await vectorOf(query)
+    // Wait only for the embed call: the other parameters are read in this tick, as before.
+    const vector = query.semantic?.vector || (query.semantic ? await embedded(query) : undefined)
     const hybrid = Boolean(vector) && query.q !== ''
     return {
       collection: index,

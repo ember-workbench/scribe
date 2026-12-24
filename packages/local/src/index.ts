@@ -168,12 +168,11 @@ function filterHits(
   })
 }
 
-function facetValues(doc: Doc, field: string): string[] {
-  const value = read(doc, field)
-  return (Array.isArray(value) ? value : [value])
-    .filter(item => item !== undefined && item !== null)
-    .map(String)
-}
+/** The items of a list field, or the one value. A field with no value has none. */
+const itemsOf = (value: unknown): unknown[] =>
+  (Array.isArray(value) ? value : [value]).filter(item => item !== undefined && item !== null)
+
+const facetValues = (doc: Doc, field: string): string[] => itemsOf(read(doc, field)).map(String)
 
 function countFacets(matched: Matched[], fields: readonly string[]): SearchResult['facets'] {
   const facets: SearchResult['facets'] = {}
@@ -236,7 +235,11 @@ function compare(a: unknown, b: unknown): number {
   return String(a ?? '').localeCompare(String(b ?? ''), 'en', { numeric: true })
 }
 
-/** True when the document passes the filter. Equality is exact, as in a keyword field. */
+/**
+ * True when the document passes the filter. Equality is exact, as in a keyword field. A list
+ * field passes when one item does, so a filter on a facet value finds the documents of its
+ * count. A field with no value is in no range.
+ */
 export function matches(doc: Doc, filter: Filter): boolean {
   if ('and' in filter) return filter.and.every(f => matches(doc, f))
   if ('or' in filter) return filter.or.some(f => matches(doc, f))
@@ -246,24 +249,37 @@ export function matches(doc: Doc, filter: Filter): boolean {
 
 type FieldFilter = Extract<Filter, { op: string }>
 
+type RangeOp = Exclude<FieldFilter['op'], 'eq' | 'neq' | 'in' | 'nin'>
+
+/** True when the value, or one item of a list, is equal to one of `wanted`. */
+const isOneOf = (value: unknown, wanted: unknown[]) =>
+  (Array.isArray(value) ? value : [value]).some(item => wanted.includes(item))
+
 function testField(value: unknown, filter: FieldFilter): boolean {
   switch (filter.op) {
     case 'eq':
-      return value === filter.value
+      return isOneOf(value, [filter.value])
     case 'neq':
-      return value !== filter.value
+      return !isOneOf(value, [filter.value])
     case 'in':
-      return filter.value.includes(value as string | number | boolean)
+      return isOneOf(value, filter.value)
     case 'nin':
-      return !filter.value.includes(value as string | number | boolean)
+      return !isOneOf(value, filter.value)
+    default:
+      return itemsOf(value).some(item => inRange(compare(item, filter.value), filter.op))
+  }
+}
+
+function inRange(order: number, op: RangeOp): boolean {
+  switch (op) {
     case 'lt':
-      return compare(value, filter.value) < 0
+      return order < 0
     case 'lte':
-      return compare(value, filter.value) <= 0
+      return order <= 0
     case 'gt':
-      return compare(value, filter.value) > 0
+      return order > 0
     case 'gte':
-      return compare(value, filter.value) >= 0
+      return order >= 0
   }
 }
 

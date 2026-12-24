@@ -1,5 +1,15 @@
 import { modifier } from 'ember-modifier'
 
+/** The id that `hash` names. A hash with a wrong escape, as `#100%`, is the id as it is. */
+function idOf(hash: string): string {
+  const id = hash.slice(1)
+  try {
+    return decodeURIComponent(id)
+  } catch {
+    return id
+  }
+}
+
 /**
  * Gives each section heading (h2, h3 with an id) a link to itself, so a section can be shared,
  * then scrolls to the heading `hash` names. Pages render after the browser has already tried
@@ -17,7 +27,7 @@ export function linkHeadings(element: HTMLElement, hash: string): boolean {
     link.textContent = '#'
     heading.append(link)
   }
-  const id = decodeURIComponent(hash.slice(1))
+  const id = idOf(hash)
   const target = id ? element.querySelector(`[id="${CSS.escape(id)}"]`) : null
   target?.scrollIntoView()
   return Boolean(target)

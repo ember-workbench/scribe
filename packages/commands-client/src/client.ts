@@ -9,6 +9,9 @@ import {
   type HistoryEntryResource,
   type StaleMeta,
 } from '@scribe-ts/protocol'
+import { ifMatchHeader, withHeaders } from './headers'
+
+export { ifMatchValue } from './headers'
 
 /** A `fetch` that takes one `Request`, as the fake command server and a WarpDrive fetch do. */
 export type RequestFetch = (request: Request) => Promise<Response>
@@ -106,8 +109,15 @@ const sleeper = (ms: number, signal?: AbortSignal) =>
 const finished = (run: CommandRunResource) =>
   run.attributes.status === 'done' || run.attributes.status === 'failed'
 
-/** Writes the `If-Match` value of a version. */
-export const ifMatchValue = (version: number) => `"${version}"`
+function runHeaders(input: RunInput): Record<string, string> {
+  const headers: Record<string, string> = {
+    [HEADERS.clientId]: input.clientId ?? crypto.randomUUID(),
+  }
+  if (input.scope)
+    headers[HEADERS.command] = formatCommandHeader({ id: input.command, scope: input.scope })
+  if (input.group) headers[HEADERS.group] = input.group
+  return { ...headers, ...ifMatchHeader(input.ifMatch) }
+}
 
 /**
  * The client of the command protocol (docs/protocol.md): the catalog, step options with pages,
@@ -126,10 +136,9 @@ export function createCommandsClient(options: CommandsClientOptions) {
     href: string,
     init: RequestInit = {},
   ): Promise<{ body: T; response: Response }> {
-    const headers = new Headers(init.headers)
-    headers.set('accept', MEDIA_TYPE)
-    if (init.body) headers.set('content-type', MEDIA_TYPE)
-    for (const [name, value] of Object.entries(options.headers?.() ?? {})) headers.set(name, value)
+    const own = withHeaders(init.headers, [['accept', MEDIA_TYPE]])
+    if (init.body) own.set('content-type', MEDIA_TYPE)
+    const headers = withHeaders(own, Object.entries(options.headers?.() ?? {}))
     const response = await send(new Request(href, { ...init, headers }))
     const body = (await response.json().catch(() => null)) as T & { errors?: ErrorObject[] }
     // Each answer of the protocol is a document, so a 200 with no JSON is also an error.
@@ -178,14 +187,7 @@ export function createCommandsClient(options: CommandsClientOptions) {
 
     /** Runs a command. A job answers 202: give its run to `wait()`. */
     async run(input: RunInput): Promise<RunOutcome> {
-      const headers: Record<string, string> = {
-        [HEADERS.clientId]: input.clientId ?? crypto.randomUUID(),
-      }
-      if (input.scope)
-        headers[HEADERS.command] = formatCommandHeader({ id: input.command, scope: input.scope })
-      if (input.group) headers[HEADERS.group] = input.group
-      if (input.ifMatch !== undefined && input.ifMatch !== null)
-        headers[HEADERS.ifMatch] = ifMatchValue(input.ifMatch)
+      const headers = runHeaders(input)
       const { body, response } = await post<{ data: CommandRunResource }>(
         '/command-runs',
         {

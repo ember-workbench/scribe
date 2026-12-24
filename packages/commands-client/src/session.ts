@@ -1,5 +1,6 @@
 import { HEADERS, formatCommandHeader } from '@scribe-ts/protocol'
-import { ifMatchValue, type RequestFetch } from './client'
+import type { RequestFetch } from './client'
+import { ifMatchHeader, withHeaders } from './headers'
 
 /** The command that runs now: its headers go on each write of the host. */
 export interface ActiveCommand {
@@ -45,14 +46,12 @@ export class CommandSession {
   headers(method = 'GET'): Record<string, string> {
     const active = this.current
     if (!active || READS.has(method.toUpperCase())) return {}
-    const headers: Record<string, string> = {
+    return {
       [HEADERS.command]: formatCommandHeader({ id: active.id, scope: active.scope ?? null }),
       [HEADERS.group]: active.group,
       [HEADERS.clientId]: crypto.randomUUID(),
+      ...ifMatchHeader(active.ifMatch),
     }
-    if (active.ifMatch !== undefined && active.ifMatch !== null)
-      headers[HEADERS.ifMatch] = ifMatchValue(active.ifMatch)
-    return headers
   }
 
   /** A fetch that adds the headers. */
@@ -60,9 +59,7 @@ export class CommandSession {
     return request => {
       const extra = Object.entries(this.headers(request.method))
       if (extra.length === 0) return fetch(request)
-      const headers = new Headers(request.headers)
-      for (const [name, value] of extra) headers.set(name, value)
-      return fetch(new Request(request, { headers }))
+      return fetch(new Request(request, { headers: withHeaders(request.headers, extra) }))
     }
   }
 
@@ -74,9 +71,7 @@ export class CommandSession {
     ): Promise<T> => {
       const extra = Object.entries(this.headers(context.request.method))
       if (extra.length === 0) return next(context.request)
-      const headers = new Headers(context.request.headers)
-      for (const [name, value] of extra) headers.set(name, value)
-      return next({ ...context.request, headers })
+      return next({ ...context.request, headers: withHeaders(context.request.headers, extra) })
     },
   }
 }

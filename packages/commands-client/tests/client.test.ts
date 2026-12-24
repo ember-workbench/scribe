@@ -98,6 +98,23 @@ describe('run', () => {
     expect(headers.get(HEADERS.ifMatch)).toBe('"1"')
   })
 
+  it('sends only the client id when the run has no scope, group or version', async () => {
+    await client()
+      .run({ command: 'note.export', scope: null, group: null, ifMatch: null })
+      .catch(() => null)
+    const { headers } = requests[0]!
+    expect(headers.has(HEADERS.clientId)).toBe(true)
+    expect(headers.get('content-type')).toBe('application/vnd.api+json')
+    for (const name of [HEADERS.command, HEADERS.group, HEADERS.ifMatch])
+      expect(headers.has(name)).toBe(false)
+  })
+
+  it('lets a header of the host replace a header of the client', async () => {
+    await client({ headers: () => ({ Accept: 'application/json' }) }).catalog()
+    expect(requests[0]?.headers.get('accept')).toBe('application/json')
+    expect(requests[0]?.headers.has('content-type')).toBe(false)
+  })
+
   it('answers 202 for a job, and wait() polls it to the end with progress', async () => {
     const c = client()
     const outcome = await c.run({ command: 'note.export' })
@@ -332,16 +349,34 @@ describe('CommandSession', () => {
     const seen: Request[] = []
     const fetch = session.wrap(async (request: Request) => (seen.push(request), new Response()))
     await session.run({ id: 'note.rename', scope: 'notes:1', group, ifMatch: 4 }, async () => {
-      await fetch(new Request('http://host/notes/1', { method: 'PATCH' }))
+      await fetch(new Request('http://host/notes/1', { method: 'PATCH', headers: { a: 'b' } }))
       await fetch(new Request('http://host/notes/1'))
     })
     const [write, read] = seen
+    expect(write?.headers.get('a')).toBe('b')
     expect(write?.headers.get(HEADERS.command)).toBe('note.rename; scope=notes:1')
     expect(write?.headers.get(HEADERS.group)).toBe(group)
     expect(write?.headers.get(HEADERS.clientId)).toMatch(/^[0-9a-f-]{36}$/)
     expect(write?.headers.get(HEADERS.ifMatch)).toBe('"4"')
     expect(read?.headers.get(HEADERS.command)).toBeNull()
     expect(session.current).toBeNull()
+  })
+
+  it('makes a group and sends no version when the command has none', async () => {
+    const session = new CommandSession()
+    await session.run({ id: 'note.create', ifMatch: null }, () => {
+      const headers = session.headers('post')
+      expect(headers[HEADERS.command]).toBe('note.create')
+      expect(headers[HEADERS.group]).toMatch(/^[0-9a-f-]{36}$/)
+      expect(headers).not.toHaveProperty(HEADERS.ifMatch)
+      return Promise.resolve()
+    })
+  })
+
+  it('gives a request to the handler as it is when no command runs', async () => {
+    const request = { method: 'POST' }
+    const next = (given: { method?: string }) => Promise.resolve(given)
+    expect(await new CommandSession().handler.request({ request }, next)).toBe(request)
   })
 
   it('is a request handler with the shape of a WarpDrive handler', async () => {

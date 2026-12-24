@@ -139,6 +139,12 @@ const attributesOf = (body: Record<string, unknown> | null): Record<string, unkn
   return attributes && typeof attributes === 'object' ? (attributes as Record<string, unknown>) : {}
 }
 
+/** The value when it is an object and not a list, else an empty object. */
+const recordOf = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+
 const commandById = (config: ScribeServerConfig, id: string): CommandDefinition => {
   const command = config.commands.find(c => c.id === id)
   if (!command) throw notFound(`Command ${id}`)
@@ -405,7 +411,7 @@ export function createServer(config: ScribeServerConfig): ScribeServer {
   async function prepareRun(request: Request, user: Actor | null) {
     const attributes = attributesOf(await readJson(request))
     const command = commandById(config, String(attributes['command'] ?? ''))
-    const context = (attributes['context'] ?? {}) as Record<string, string>
+    const context = recordOf(attributes['context']) as Record<string, string>
     const args = (attributes['arguments'] ?? {}) as Record<string, unknown>
     if (!(await allowed(command, user, context))) throw forbidden()
     const missing = (command.needs ?? []).filter(k => !context[k])
@@ -893,6 +899,21 @@ function checkPaging(query: SearchQuery, pointer: string): void {
   }
 }
 
+/** Checks the vector and the ratio of a query. */
+function checkSemantic(semantic: unknown, pointer: string): void {
+  if (semantic === undefined || semantic === null) return
+  if (typeof semantic !== 'object') throw invalid(pointer, 'semantic is an object', 'Invalid query')
+  const { vector, ratio } = semantic as { vector?: unknown; ratio?: unknown }
+  if (!isMissing(vector) && !isNumberList(vector))
+    throw invalid(`${pointer}/vector`, 'vector is a list of numbers', 'Invalid query')
+  if (!isMissing(ratio) && !(typeof ratio === 'number' && ratio >= 0 && ratio <= 1))
+    throw invalid(`${pointer}/ratio`, 'ratio is a number from 0 to 1', 'Invalid query')
+}
+
+const isMissing = (value: unknown) => value === undefined || value === null
+const isNumberList = (value: unknown) =>
+  Array.isArray(value) && value.every(item => typeof item === 'number')
+
 /** Checks a query of the search endpoint against the fields of the index. */
 function checkQuery(index: SearchIndexConfig, value: unknown, pointer: string): SearchQuery {
   if (!value || typeof value !== 'object')
@@ -906,6 +927,7 @@ function checkQuery(index: SearchIndexConfig, value: unknown, pointer: string): 
   checkFieldList(query.highlight, searchable, `${pointer}/highlight`)
   checkSort(query.sort, sortable, `${pointer}/sort`)
   checkPaging(query, pointer)
+  checkSemantic(query.semantic, `${pointer}/semantic`)
   if (query.filter) checkFilter(query.filter, known, `${pointer}/filter`)
   return query
 }
@@ -928,14 +950,32 @@ function checkLeaf(filter: Filter, known: Set<string>, pointer: string): void {
       'in and nin take a list, other operators a value',
       'Invalid query',
     )
+  const values: unknown[] = Array.isArray(filter.value) ? filter.value : [filter.value]
+  if (!values.every(isParameter))
+    throw invalid(`${pointer}/value`, 'a value is a text, a number or a boolean', 'Invalid query')
+}
+
+/** Postgres takes no null character in a text. An object or a nested list is no value. */
+const isParameter = (value: unknown) =>
+  typeof value === 'string' ? !value.includes('\0') : value === null || typeof value !== 'object'
+
+/** The filters of an `and` or an `or`. */
+function groupOf(filters: unknown, pointer: string): Filter[] {
+  if (!Array.isArray(filters)) throw invalid(pointer, 'a list of filters', 'Invalid query')
+  return filters
 }
 
 function checkFilter(filter: Filter, known: Set<string>, pointer: string): void {
   if (!filter || typeof filter !== 'object') throw invalid(pointer, 'a filter', 'Invalid query')
-  if ('and' in filter && Array.isArray(filter.and))
-    return filter.and.forEach((f, i) => checkFilter(f, known, `${pointer}/and/${i}`))
-  if ('or' in filter && Array.isArray(filter.or))
-    return filter.or.forEach((f, i) => checkFilter(f, known, `${pointer}/or/${i}`))
+  // One call of forEach for each level, so a deep filter uses no more of the stack than before.
+  if ('and' in filter)
+    return groupOf(filter.and, `${pointer}/and`).forEach((f, i) =>
+      checkFilter(f, known, `${pointer}/and/${i}`),
+    )
+  if ('or' in filter)
+    return groupOf(filter.or, `${pointer}/or`).forEach((f, i) =>
+      checkFilter(f, known, `${pointer}/or/${i}`),
+    )
   if ('not' in filter) return checkFilter(filter.not, known, `${pointer}/not`)
   checkLeaf(filter, known, pointer)
 }

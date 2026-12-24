@@ -248,6 +248,7 @@ export function createCommandsClient(options: CommandsClientOptions) {
       scope: string,
       { group, seq }: { group?: string | null; seq?: number | null },
     ): Promise<HistoryEntryResource | null> {
+      if (!group && typeof seq !== 'number') return null
       // A run with a group is in the entry of its group. A run with no group has its own entry.
       const matches = (entry: HistoryEntryResource) =>
         group ? entry.attributes.group === group : entry.attributes.seq === seq

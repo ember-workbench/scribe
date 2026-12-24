@@ -126,7 +126,8 @@ export function createCommandsClient(options: CommandsClientOptions) {
     for (const [name, value] of Object.entries(options.headers?.() ?? {})) headers.set(name, value)
     const response = await send(new Request(href, { ...init, headers }))
     const body = (await response.json().catch(() => null)) as T & { errors?: ErrorObject[] }
-    if (!response.ok) throw new CommandError(response.status, body?.errors ?? [])
+    // Each answer of the protocol is a document, so a 200 with no JSON is also an error.
+    if (!response.ok || !body) throw new CommandError(response.status, body?.errors ?? [])
     return { body, response }
   }
 

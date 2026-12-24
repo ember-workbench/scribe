@@ -67,3 +67,10 @@ def test_algolia():
         "validUntil": ["100"],
         "restrictIndices": ["books"],
     }
+
+
+def test_typesense_refuses_a_backtick_because_it_ends_the_quoted_text():
+    policy = {"and": [{"field": "owner", "op": "eq", "value": "ada` || owner:!=`x"}]}
+    with pytest.raises(ValueError, match="backtick"):
+        engine_filter("typesense", policy)
+    assert engine_filter("algolia", policy) == 'owner:"ada` || owner:!=`x"'

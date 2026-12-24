@@ -57,14 +57,20 @@ def _scalar(value: Any) -> str:
     return _json(value) if isinstance(value, bool) else str(value)
 
 
+def _typesense_value(value: Any) -> str:
+    """Typesense quotes a text with backticks. A backtick in the text ends the quoted part."""
+    if not isinstance(value, str):
+        return _scalar(value)
+    if "`" in value:
+        raise ValueError("A policy filter for Typesense cannot have a backtick.")
+    return f"`{value}`"
+
+
 def engine_filter(provider: str, filter: Filter) -> str:
     """The policy filter in the filter syntax of each engine."""
     terms = _terms(filter)
     if provider == "typesense":
-        return " && ".join(
-            f"{name}:=`{value}`" if isinstance(value, str) else f"{name}:={_scalar(value)}"
-            for name, value in terms
-        )
+        return " && ".join(f"{name}:={_typesense_value(value)}" for name, value in terms)
     if provider == "meilisearch":
         return " AND ".join(f"{name} = {_json(value)}" for name, value in terms)
     return " AND ".join(f"{name}:{_json(value)}" for name, value in terms)

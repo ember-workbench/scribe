@@ -58,6 +58,18 @@ RSpec.describe "Runs", type: :request do
     expect(titles.count("Once")).to eq(1)
   end
 
+  # Two requests with one client id at the same time: the second one does not see the reply of
+  # the first, and the unique index stops it.
+  it "keeps no change of a retry that runs at the same time as the first request" do
+    headers = { "X-Command-Client-Id" => uuid(1) }
+    run_command("note.create", { title: "Once" }, nil, headers: headers)
+    allow(Scribe::Reply).to receive(:for).and_return(nil)
+    expect(run_command("note.create", { title: "Once" }, nil, headers: headers).status).to eq(500)
+    expect(titles.count("Once")).to eq(1)
+    expect(history.size).to eq(1)
+    expect(Scribe::Run.count).to eq(1)
+  end
+
   it "does not share a retry between users" do
     headers = { "X-Command-Client-Id" => uuid(1) }
     run_command("note.create", { title: "Once" }, nil, headers: headers)

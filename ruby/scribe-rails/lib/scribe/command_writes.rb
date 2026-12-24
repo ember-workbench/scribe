@@ -47,16 +47,11 @@ module Scribe
       return action.call unless command
 
       actor = Scribe.config.user_id.call(Scribe.config.current_user.call(self))
-      client_id = @scribe_headers[:client_id]
-      reply = Reply.for(actor, client_id)
+      reply = Reply.for(actor, @scribe_headers[:client_id])
       return scribe_replay(reply) if reply
 
       seq = scribe_transaction(command, actor, &action)
       response.headers[Headers::SEQ] = seq.to_s if seq
-      if client_id && response.successful?
-        Reply.create!(actor_id: actor, client_id: client_id, status: response.status,
-                      content_type: response.media_type, body: response.body, seq: seq)
-      end
     rescue HttpError => e
       scribe_render_errors(e)
     rescue Stale => e
@@ -68,8 +63,20 @@ module Scribe
       LogEntry.transaction do
         seq = scribe_log_open(command, actor, &action)
         raise ActiveRecord::Rollback unless response.successful?
+
+        scribe_keep_reply(actor, seq)
       end
       response.successful? ? seq : nil
+    end
+
+    # Keeps the answer for a retry, in the transaction of the write. So a retry that runs at the
+    # same time as the first request fails on the unique index, and it applies nothing.
+    def scribe_keep_reply(actor, seq)
+      client_id = @scribe_headers[:client_id]
+      return unless client_id
+
+      Reply.create!(actor_id: actor, client_id: client_id, status: response.status,
+                    content_type: response.media_type, body: response.body, seq: seq)
     end
 
     def scribe_log_open(command, actor, &action)

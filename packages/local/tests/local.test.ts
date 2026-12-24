@@ -173,6 +173,57 @@ describe('local', () => {
   })
 })
 
+describe('local, documents that are not complete', () => {
+  /** A provider with one index. `vector` is the vector field. */
+  const over = (engine: LocalEngine, docs: object[]) =>
+    local({
+      engine,
+      indexes: { b: { schema: { searchable: ['title'], vector: 'v' }, docs: docs as Doc[] } },
+    })
+
+  for (const engine of ['orama', 'minisearch'] as const) {
+    it(`reads a searchable field that is null, a number or a list (${engine})`, async () => {
+      const docs = [
+        { id: '1', title: null },
+        { id: '2', title: 1984 },
+        { id: '3', title: ['dune', 'messiah'] },
+        { id: '4' },
+      ]
+      const provider = over(engine, docs)
+      expect(ids((await provider.search('b', { q: '1984', typo: false })).hits)).toEqual(['2'])
+      const list = await provider.search('b', { q: 'messiah' })
+      expect(ids(list.hits)).toEqual(['3'])
+      expect(list.hits[0]?.document).toBe(docs[2])
+    })
+
+    it(`gives all documents for a query with no word (${engine})`, async () => {
+      const result = await over(engine, [
+        { id: '1', title: 'a' },
+        { id: '2', title: 'b' },
+      ]).search('b', { q: '?!' })
+      expect(sorted(ids(result.hits))).toEqual(['1', '2'])
+    })
+  }
+
+  it('finds the vectors when the first document has none, or a document has null (orama)', async () => {
+    const provider = over('orama', [
+      { id: '1', title: 'a' },
+      { id: '2', title: 'b', v: null },
+      { id: '3', title: 'c', v: [1, 0] },
+    ])
+    const result = await provider.search('b', { q: '', semantic: { vector: [1, 0] } })
+    expect(ids(result.hits)).toEqual(['3'])
+  })
+
+  it('gives not-found for the name of a property of each object', async () => {
+    for (const name of ['nope', 'constructor', '__proto__'])
+      await expect(over('minisearch', []).search(name, { q: '' })).rejects.toMatchObject({
+        kind: 'not-found',
+        status: 404,
+      })
+  })
+})
+
 describe('matches', () => {
   const doc = { id: 'a', year: 1984, genre: 'classic' } as Doc
   const check = (filter: Filter) => matches(doc, filter)
@@ -195,5 +246,29 @@ describe('matches', () => {
     expect(check({ and: [yes, no] })).toBe(false)
     expect(check({ or: [yes, no] })).toBe(true)
     expect(check({ not: yes })).toBe(false)
+  })
+
+  it('tests each item of a list, as the facet counts do', () => {
+    const list = { id: 'a', tags: ['x', 'y'], years: [1900, 2000] } as Doc
+    expect(matches(list, { field: 'tags', op: 'eq', value: 'x' })).toBe(true)
+    expect(matches(list, { field: 'tags', op: 'neq', value: 'x' })).toBe(false)
+    expect(matches(list, { field: 'tags', op: 'neq', value: 'z' })).toBe(true)
+    expect(matches(list, { field: 'tags', op: 'in', value: ['y', 'z'] })).toBe(true)
+    expect(matches(list, { field: 'tags', op: 'in', value: ['z'] })).toBe(false)
+    expect(matches(list, { field: 'tags', op: 'nin', value: ['y', 'z'] })).toBe(false)
+    expect(matches(list, { field: 'tags', op: 'nin', value: ['z'] })).toBe(true)
+    expect(matches(list, { field: 'years', op: 'gt', value: 1950 })).toBe(true)
+    expect(matches(list, { field: 'years', op: 'gt', value: 2000 })).toBe(false)
+  })
+
+  it('gives false for a range on a field with no value', () => {
+    for (const op of ['lt', 'lte', 'gt', 'gte'] as const) {
+      expect(check({ field: 'pages', op, value: 100 })).toBe(false)
+      expect(matches({ id: 'a', pages: null } as Doc, { field: 'pages', op, value: 100 })).toBe(
+        false,
+      )
+    }
+    expect(check({ field: 'pages', op: 'neq', value: 100 })).toBe(true)
+    expect(check({ field: 'pages', op: 'nin', value: [100] })).toBe(true)
   })
 })

@@ -168,13 +168,20 @@ export function algolia(options: AlgoliaOptions): SearchProvider {
       if (signal?.aborted) throw cause
       throw new SearchError('network', 'algolia: the request failed.', { provider: NAME, cause })
     }
-    const json = (await response.json().catch(() => undefined)) as { message?: string } | undefined
+    const json = (await response.json().catch((cause: unknown) => {
+      if (signal?.aborted) throw cause
+    })) as { message?: string } | undefined
     if (!response.ok)
       throw new SearchError(
         SearchError.kindOf(response.status),
         `algolia: ${json?.message ?? `HTTP ${response.status}`}`,
         { provider: NAME, status: response.status, raw: json },
       )
+    if (!json)
+      throw new SearchError('engine', 'algolia: the answer has no result.', {
+        provider: NAME,
+        status: response.status,
+      })
     return json
   }
 

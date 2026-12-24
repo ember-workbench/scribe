@@ -150,4 +150,25 @@ describe('algolia()', () => {
     expect(error).toBeInstanceOf(SearchError)
     expect((error as SearchError).kind).toBe('network')
   })
+
+  it('throws an engine SearchError for an answer with no JSON', async () => {
+    const fetch = () => Promise.resolve(new Response('<html>', { status: 200 }))
+    await expect(algolia({ baseUrl: '', fetch }).search('books', { q: '' })).rejects.toMatchObject({
+      name: 'SearchError',
+      kind: 'engine',
+      status: 200,
+    })
+  })
+
+  it('gives the reason of the abort when the signal stops the read of the answer', async () => {
+    const stop = new AbortController()
+    const reason = new Error('stopped')
+    const response = new Response('{}')
+    response.json = () => {
+      stop.abort(reason)
+      return Promise.reject(reason)
+    }
+    const provider = algolia({ baseUrl: '', fetch: () => Promise.resolve(response) })
+    await expect(provider.search('books', { q: '', signal: stop.signal })).rejects.toBe(reason)
+  })
 })

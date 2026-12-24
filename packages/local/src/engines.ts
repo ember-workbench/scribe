@@ -76,7 +76,8 @@ export function oramaEngine(source: IndexSource): Engine {
       const terms = words(q)
       const tolerance = typo ? 1 : 0
       const text = {
-        term: q,
+        // A query with no word gives all documents, as an empty query does.
+        term: terms.length === 0 ? '' : q,
         properties: fields,
         boost: weights(fields),
         tolerance,

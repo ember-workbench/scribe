@@ -42,5 +42,8 @@ export async function toWebRequest(
 export async function sendWebResponse(res: ServerResponse, response: Response): Promise<void> {
   res.statusCode = response.status
   response.headers.forEach((value, name) => res.setHeader(name, value))
+  // Each cookie is a header of its own, and setHeader() keeps only the last one.
+  const cookies = response.headers.getSetCookie()
+  if (cookies.length > 0) res.setHeader('set-cookie', cookies)
   res.end(Buffer.from(await response.arrayBuffer()))
 }

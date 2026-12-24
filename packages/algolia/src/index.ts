@@ -64,6 +64,17 @@ function leaf(field: string, op: keyof typeof OPS, value: string | number | bool
   throw new SearchError('bad-query', `algolia: ${op} needs a number.`, { provider: NAME })
 }
 
+/** Translates a filter on one field. */
+function fieldFilter(filter: Extract<Filter, { op: string }>): string {
+  if (filter.op === 'in' || filter.op === 'nin') {
+    const op = filter.op === 'in' ? 'eq' : 'neq'
+    const join = filter.op === 'in' ? ' OR ' : ' AND '
+    return `(${filter.value.map(v => leaf(filter.field, op, v)).join(join)})`
+  }
+  if (Array.isArray(filter.value)) throw new TypeError(`${filter.op} takes one value.`)
+  return leaf(filter.field, filter.op, filter.value)
+}
+
 /**
  * Translates a `Filter` to the `filters` syntax of Algolia. Algolia refuses some trees, for
  * example an OR of a facet filter and a numeric filter. Then the engine gives a `bad-query`.
@@ -72,13 +83,7 @@ export function algoliaFilters(filter: Filter): string {
   if ('and' in filter) return `(${filter.and.map(algoliaFilters).join(' AND ')})`
   if ('or' in filter) return `(${filter.or.map(algoliaFilters).join(' OR ')})`
   if ('not' in filter) return algoliaFilters(negate(filter.not))
-  if (filter.op === 'in' || filter.op === 'nin') {
-    const op = filter.op === 'in' ? 'eq' : 'neq'
-    const join = filter.op === 'in' ? ' OR ' : ' AND '
-    return `(${filter.value.map(v => leaf(filter.field, op, v)).join(join)})`
-  }
-  if (Array.isArray(filter.value)) throw new TypeError(`${filter.op} takes one value.`)
-  return leaf(filter.field, filter.op, filter.value)
+  return fieldFilter(filter)
 }
 
 /** Splits a value with highlight tags into parts. */
@@ -111,9 +116,13 @@ interface AlgoliaResult {
   processingTimeMS?: number
 }
 
+/** The fields to highlight. Undefined leaves the default of the index. */
+const highlightFields = (query: SearchQuery) =>
+  query.highlight === false ? [] : (query.highlight ?? query.fields)
+
 /** The request parameters that a query sets only when it has them. */
 function optionalParams(query: SearchQuery) {
-  const highlight = query.highlight === false ? [] : (query.highlight ?? query.fields)
+  const highlight = highlightFields(query)
   return {
     ...(query.fields ? { restrictSearchableAttributes: query.fields } : {}),
     ...(query.filter ? { filters: algoliaFilters(query.filter) } : {}),
@@ -149,18 +158,15 @@ export function algolia(options: AlgoliaOptions): SearchProvider {
     }
   }
 
-  async function post(path: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
+  const keyHeaders = (key: string | undefined): Record<string, string> =>
+    key ? { 'x-algolia-application-id': options.appId ?? '', 'x-algolia-api-key': key } : {}
+
+  async function request(path: string, payload: unknown, signal?: AbortSignal): Promise<Response> {
     const key = typeof options.apiKey === 'function' ? await options.apiKey() : options.apiKey
-    let response: Response
     try {
-      response = await send(`${base}${path}`, {
+      return await send(`${base}${path}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(key
-            ? { 'x-algolia-application-id': options.appId ?? '', 'x-algolia-api-key': key }
-            : {}),
-        },
+        headers: { 'Content-Type': 'application/json', ...keyHeaders(key) },
         body: JSON.stringify(payload),
         ...(signal ? { signal } : {}),
       })
@@ -168,13 +174,24 @@ export function algolia(options: AlgoliaOptions): SearchProvider {
       if (signal?.aborted) throw cause
       throw new SearchError('network', 'algolia: the request failed.', { provider: NAME, cause })
     }
-    const json = (await response.json().catch(() => undefined)) as { message?: string } | undefined
+  }
+
+  async function post(path: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
+    const response = await request(path, payload, signal)
+    const json = (await response.json().catch((cause: unknown) => {
+      if (signal?.aborted) throw cause
+    })) as { message?: string } | undefined
     if (!response.ok)
       throw new SearchError(
         SearchError.kindOf(response.status),
         `algolia: ${json?.message ?? `HTTP ${response.status}`}`,
         { provider: NAME, status: response.status, raw: json },
       )
+    if (!json)
+      throw new SearchError('engine', 'algolia: the answer has no result.', {
+        provider: NAME,
+        status: response.status,
+      })
     return json
   }
 

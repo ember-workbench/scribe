@@ -37,12 +37,14 @@ module Scribe
       end
     end
 
-    # Typesense quotes a text with backticks. A backtick in the text ends the quoted part.
+    # Typesense quotes a text with backticks. Each value but a number and a boolean is a text.
     def typesense_value(value)
-      return value unless value.is_a?(String)
-      raise ArgumentError, "A policy filter for Typesense cannot have a backtick." if value.include?("`")
+      return value if value.is_a?(Numeric) || value == true || value == false
 
-      "`#{value}`"
+      text = value.to_s
+      raise ArgumentError, "A policy filter for Typesense cannot have a backtick." if text.include?("`")
+
+      "`#{text}`"
     end
 
     # Mints a scoped key for one user and one index. The caller checks the provider, the index

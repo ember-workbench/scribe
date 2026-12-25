@@ -52,4 +52,26 @@ module('Unit | guide palette', function () {
       '/concepts/flags.md#setup-2',
     ])
   })
+
+  test('text before the first heading and code are in no entry', function (assert) {
+    const page = ['lost', '# A', 'one', '```', 'code', '## no', '```', 'two', '#### deep'].join(
+      '\n',
+    )
+    assert.deepEqual(entriesOf('a.md', page), [
+      { id: '/a.md', title: 'A', page: 'A', text: 'one two #### deep' },
+    ])
+    assert.deepEqual(entriesOf('a.md', 'only text'), [])
+  })
+
+  test('a second h1 has the URL of the page, and the text stops at 300 letters', function (assert) {
+    const entries = entriesOf('a.md', `# A\n## A\n# B\n${'x'.repeat(400)}`)
+    assert.deepEqual(
+      entries.map(entry => [entry.id, entry.title, entry.page, entry.text.length]),
+      [
+        ['/a.md', 'A', 'A', 0],
+        ['/a.md#a-1', 'A', 'A', 0],
+        ['/a.md', 'B', 'A', 300],
+      ],
+    )
+  })
 })

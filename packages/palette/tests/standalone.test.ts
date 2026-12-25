@@ -53,6 +53,33 @@ class PageHarness extends ScribeHarness {
   async hash(): Promise<string> {
     return location.hash
   }
+
+  /** The title of the page, after the tasks that a hit started. */
+  async title(): Promise<string> {
+    // jsdom runs the script of a `javascript:` URL in a later task.
+    await new Promise(done => setTimeout(done, 20))
+    return document.title
+  }
+}
+
+/** What the server gives for each index file, by path. A test can change an answer. */
+const indexes: Record<string, () => Response> = {
+  '/docs/search-index.json': () => new Response(JSON.stringify(buildIndex(PAGES))),
+}
+
+/** Puts a new target in the page, with these attributes, and mounts the palette on it. */
+async function remount(attributes: Record<string, string>) {
+  const { mountPalette } = (await import(/* @vite-ignore */ BUNDLE)) as {
+    mountPalette: (targets: Element[]) => void
+  }
+  document.body.querySelector('[data-scribe-palette-dialog]')!.remove()
+  const target = document.createElement('div')
+  for (const [name, value] of Object.entries(attributes)) target.setAttribute(name, value)
+  document.querySelector('[data-scribe-palette]')!.replaceWith(target)
+  target.setAttribute('data-scribe-palette', '')
+  mountPalette([target])
+  await ScribeHarness.at(button(), role('button', { name: 'Search' })).self.click()
+  return new PaletteHarness(dialog())
 }
 
 /** The search input of the palette: its name is its label, and it has a placeholder. */
@@ -65,16 +92,16 @@ class InputHarness extends ScribeHarness {
 describe('the standalone palette', () => {
   beforeAll(async () => {
     // The palette has ember-test-selectors ids (`data-test-scribe-palette`), as in the Ember tests.
-    configure({ testIdAttribute: 'data-test-*', retryAssertions: true })
+    // An assertion that fails gives its message before the time limit of the test.
+    configure({ testIdAttribute: 'data-test-*', retryAssertions: true, defaultTimeout: 2000 })
     history.replaceState(null, '', '/docs/index.html')
     document.body.innerHTML = `
       <header><div data-scribe-palette data-index="search-index.json"></div></header>
       <main><h1>Home</h1><h2 id="about">About the site</h2></main>`
     // The index is next to the page, so the palette finds it at /docs/search-index.json.
-    vi.stubGlobal('fetch', async (url: URL) =>
-      url.pathname === '/docs/search-index.json'
-        ? new Response(JSON.stringify(buildIndex(PAGES)))
-        : new Response('', { status: 404 }),
+    vi.stubGlobal(
+      'fetch',
+      async (url: URL) => indexes[url.pathname]?.() ?? new Response('', { status: 404 }),
     )
     await import(/* @vite-ignore */ BUNDLE)
   })
@@ -114,18 +141,50 @@ describe('the standalone palette', () => {
   })
 
   it('takes the label and the placeholder from the target', async () => {
-    const { mountPalette } = (await import(/* @vite-ignore */ BUNDLE)) as {
-      mountPalette: (targets: Element[]) => void
-    }
-    document.body.querySelector('[data-scribe-palette-dialog]')!.remove()
-    const target = document.createElement('div')
-    target.setAttribute('data-label', 'Search the API')
-    target.setAttribute('data-placeholder', 'Find a page…')
-    document.querySelector('[data-scribe-palette]')!.replaceWith(target)
-    target.setAttribute('data-scribe-palette', '')
-    mountPalette([target])
-    await ScribeHarness.at(button(), role('button', { name: 'Search' })).self.click()
+    const palette = await remount({
+      'data-label': 'Search the API',
+      'data-placeholder': 'Find a page…',
+    })
     const input = InputHarness.at(dialog(), role('combobox', { name: 'Search the API' }))
     await input.placeholder.should.equal('Find a page…')
+    await palette.press('Escape')
+  })
+
+  it('loads the index again after a load that failed', async () => {
+    let failures = 1
+    indexes['/docs/flaky-index.json'] = () =>
+      failures-- > 0
+        ? new Response('', { status: 503 })
+        : new Response(JSON.stringify(buildIndex(PAGES)))
+    const palette = await remount({ 'data-index': 'flaky-index.json' })
+    await type(palette, 'n')
+    await palette.error.should.match(/flaky-index\.json gave HTTP 503$/)
+    await type(palette, 'o')
+    await palette.labels.should.eql(['Install › On Node'])
+    await palette.error.should.equal(null)
+    await palette.press('Escape')
+  })
+
+  it('does not open a hit whose URL is a script', async () => {
+    const script = "javascript:void(document.title='A script of the index ran')"
+    const entries = [
+      { url: script, title: 'Unsafe', page: 'Unsafe', text: '' },
+      { url: 'index.html#about', title: 'About', page: 'About', text: '' },
+    ]
+    indexes['/docs/unsafe-index.json'] = () => new Response(JSON.stringify(entries))
+    const palette = await remount({ 'data-index': 'unsafe-index.json' })
+    history.replaceState(null, '', '/docs/index.html')
+    document.title = 'Home'
+    await type(palette, 'unsafe')
+    await palette.labels.should.eql(['Unsafe'])
+    await palette.choose('Unsafe')
+    await new PageHarness(dialog()).title.should.equal('Home')
+
+    // A hit with a URL of the site opens.
+    await ScribeHarness.at(button(), role('button', { name: 'Search' })).self.click()
+    await type(palette, 'about')
+    await palette.labels.should.eql(['About'])
+    await palette.choose('About')
+    await new PageHarness(dialog()).hash.should.equal('#about')
   })
 })

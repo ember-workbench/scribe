@@ -24,6 +24,12 @@ export interface UndoInput {
 
 type Part = { local: LocalPart } | { server: ServerPart }
 
+/** The parts of one push: the local part, then the server part. */
+const partsOf = ({ local, server }: UndoInput): Part[] => [
+  ...(local ? [{ local }] : []),
+  ...(server ? [{ server }] : []),
+]
+
 export interface UndoEntry {
   id: string
   title: string
@@ -68,27 +74,19 @@ export class UndoStack {
   }
 
   push(input: UndoInput): void {
-    const part: Part | null = input.local
-      ? { local: input.local }
-      : input.server
-        ? { server: input.server }
-        : null
-    if (!part) return
+    const parts = partsOf(input)
+    if (parts.length === 0) return
     // A new action drops the entries that the user undid: they cannot be redone now.
     const kept = this.entries.filter(entry => !entry.undone)
     const top = kept[0]
     if (top && top.group === input.group) {
       // The server undoes a whole group, so one server part of a group is enough.
-      const known = 'server' in part && top.parts.some(p => 'server' in p)
-      this.entries = [{ ...top, parts: known ? top.parts : [...top.parts, part] }, ...kept.slice(1)]
+      const known = top.parts.some(part => 'server' in part)
+      const added = parts.filter(part => !(known && 'server' in part))
+      this.entries = [{ ...top, parts: [...top.parts, ...added] }, ...kept.slice(1)]
     } else {
-      const entry = {
-        id: `u${++this.count}`,
-        title: input.title,
-        group: input.group,
-        parts: [part],
-        undone: false,
-      }
+      const { title, group } = input
+      const entry = { id: `u${++this.count}`, title, group, parts, undone: false }
       this.entries = [entry, ...kept]
     }
   }
@@ -110,14 +108,13 @@ export class UndoStack {
   }
 
   private async apply(entry: UndoEntry, undo: boolean): Promise<boolean> {
+    // One undo or redo at a time: a second call would undo or redo the same entry again.
+    if (this.busy) return false
     this.refusal = null
     this.busy = true
     try {
       const parts = undo ? [...entry.parts].reverse() : entry.parts
-      for (const part of parts) {
-        if ('local' in part) await (undo ? part.local.undo() : part.local.redo?.())
-        else await this.server(part.server, undo)
-      }
+      for (const part of parts) await this.applyPart(part, undo)
       this.entries = this.entries.map(e => (e === entry ? { ...e, undone: undo } : e))
       return true
     } catch (caught) {
@@ -126,6 +123,11 @@ export class UndoStack {
     } finally {
       this.busy = false
     }
+  }
+
+  private async applyPart(part: Part, undo: boolean): Promise<void> {
+    if ('server' in part) return this.server(part.server, undo)
+    await (undo ? part.local.undo() : part.local.redo?.())
   }
 
   private async server(part: ServerPart, undo: boolean): Promise<void> {

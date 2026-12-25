@@ -2,7 +2,8 @@
 // search provider, and the conformance app on the fake command server.
 import { tracked } from '@glimmer/tracking'
 import { createCommandsClient } from '@scribe-ts/commands-client'
-import { defineCommand, type OptionLoader } from '@scribe-ts/palette'
+import type { Doc, SearchProvider, SearchQuery, SearchRequest } from '@scribe-ts/core'
+import { defineCommand, type OptionLoader, type RunApi } from '@scribe-ts/palette'
 import { FakeCommandServer, FakeSearchProvider, conformanceApp } from '@scribe-ts/test-support'
 
 export const books = new FakeSearchProvider({
@@ -16,6 +17,50 @@ export const books = new FakeSearchProvider({
     ] as never[],
   },
 })
+
+/** A promise that a test settles, so a test of a load or a run uses no timer. */
+export function held<T = void>() {
+  let resolve: (value: T) => void = () => undefined
+  let reject: (error: Error) => void = () => undefined
+  const promise = new Promise<T>((yes, no) => ((resolve = yes), (reject = no)))
+  return { promise, resolve, reject }
+}
+
+/** The book index, with each answer held until the test calls `release()`. */
+export class HeldBooks implements SearchProvider {
+  readonly name = 'held'
+  readonly supports = books.supports
+  private readonly gate = held()
+
+  release(): void {
+    this.gate.resolve()
+  }
+
+  async search<T extends Doc = Doc>(index: string, query: SearchQuery) {
+    await this.gate.promise
+    return books.search<T>(index, query)
+  }
+
+  async multiSearch(requests: SearchRequest[]) {
+    await this.gate.promise
+    return books.multiSearch(requests)
+  }
+}
+
+/** A command whose run continues until the test calls `finish()`. `api` is what the run got. */
+export function slowCommand() {
+  const gate = held()
+  const state: { api: RunApi | null } = { api: null }
+  const command = defineCommand({
+    id: 'slow',
+    title: 'Export the notes',
+    run: api => {
+      state.api = api
+      return gate.promise
+    },
+  })
+  return { command, state, finish: () => gate.resolve() }
+}
 
 const COLORS = ['Amber', 'Blue', 'Coral', 'Denim', 'Emerald', 'Fuchsia']
 

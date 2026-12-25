@@ -45,17 +45,33 @@ function indexAt(url: URL): SearchProvider {
     const schema = { searchable: ['title', 'page', 'text'] }
     return local({ engine: 'minisearch', indexes: { pages: { schema, docs } } })
   }
+  // A load that failed is not kept, so the next search loads the index again.
+  const loaded = () =>
+    (provider ??= load().catch((error: unknown) => {
+      provider = undefined
+      throw error
+    }))
   return {
     name: 'standalone',
     supports: [],
-    search: async (index, query) => (await (provider ??= load())).search(index, query),
-    multiSearch: async requests => (await (provider ??= load())).multiSearch(requests),
+    search: async (index, query) => (await loaded()).search(index, query),
+    multiSearch: async requests => (await loaded()).multiSearch(requests),
   }
 }
 
 const hitLabel = (hit: Hit) => {
   const { title, page } = hit.document as IndexEntry & Doc
   return title === page ? title : `${page} › ${title}`
+}
+
+/**
+ * Opens the page of a hit. The index is data, so only a URL of a page opens: a URL with the
+ * protocol of the index, or with `http:` or `https:`. A `javascript:` URL runs no script.
+ */
+function openHit(hit: Hit, indexUrl: URL): void {
+  const target = new URL((hit.document as IndexEntry & Doc).url, indexUrl)
+  const page = target.protocol === indexUrl.protocol || /^https?:$/.test(target.protocol)
+  if (page) location.assign(target.href)
 }
 
 /** Follows the color scheme of the system: Joinery's dark tokens key off the `dark` class. */
@@ -107,8 +123,7 @@ export function mountPalette(targets: Element[]): void {
       provider: indexAt(indexUrl),
       index: 'pages',
       label: hitLabel,
-      onSelect: hit =>
-        location.assign(new URL((hit.document as IndexEntry & Doc).url, indexUrl).href),
+      onSelect: hit => openHit(hit, indexUrl),
     },
   })
   const host = document.createElement('div')

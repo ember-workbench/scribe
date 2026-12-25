@@ -2,17 +2,12 @@ import { tracked } from '@glimmer/tracking'
 import { Machine, State, invoke, transition } from '@switchyard-ts/core'
 import type { Hit, SearchProvider } from '@scribe-ts/core'
 import type { CommandSession } from '@scribe-ts/commands-client'
-import {
-  available,
-  type Command,
-  type CommandContext,
-  type Option,
-  type OptionPage,
-  type Step,
-} from './command.ts'
+import { available, type Command, type CommandContext, type Option, type Step } from './command.ts'
+import { labelOf, loadPage } from './options.ts'
 import type { Recents } from './recents.ts'
-import { messages } from './messages.ts'
+import { runCommand } from './run.ts'
 import { rank } from './scorer.ts'
+import { bySection, mergeSections, sectionOf, type Section } from './sections.ts'
 import { serverCommand, type ServerConfig } from './server-commands.ts'
 import type { UndoStack } from './undo-stack.ts'
 
@@ -31,22 +26,6 @@ export class PaletteState extends State {
   /** A command runs. Only Escape works. */
   static Running = PaletteState.of('running')
 }
-
-/** A section of the command list. A lower rank comes first. */
-export interface Section {
-  id: string
-  title: string
-  rank: number
-}
-
-/** The built-in sections, in rank order. */
-export const SECTIONS: readonly Section[] = [
-  { id: 'recent', title: messages.sectionRecent.message, rank: 0 },
-  { id: 'page', title: messages.sectionPage.message, rank: 10 },
-  { id: 'go-to', title: messages.sectionGoTo.message, rank: 20 },
-  { id: 'search', title: messages.sectionSearch.message, rank: 30 },
-  { id: 'app', title: messages.sectionApp.message, rank: 40 },
-]
 
 /** The Search section: hits of a search provider for the typed text. */
 export interface SearchSection {
@@ -113,31 +92,6 @@ const wait = (ms: number, signal: AbortSignal) =>
 
 const message = (caught: unknown) => (caught instanceof Error ? caught.message : String(caught))
 
-/** The text of a hit or a document: its `title`, its `name`, or its id. */
-const labelOf = (hit: Hit) => {
-  const doc = hit.document as unknown as Record<string, unknown>
-  return String(doc['title'] ?? doc['name'] ?? hit.id)
-}
-
-async function loadPage(
-  step: Step,
-  q: string,
-  cursor: string | null,
-  signal: AbortSignal,
-): Promise<OptionPage> {
-  if (typeof step.options === 'function') return step.options(q, { cursor, signal })
-  const { search, index, toOption, perPage = 20 } = step.options
-  const page = Number(cursor ?? 1)
-  const result = await search.search(index, { q, page, perPage, signal })
-  const make =
-    toOption ??
-    ((hit: Hit) => ({ label: labelOf(hit), value: hit.id, preview: { ...hit.document } }))
-  return {
-    options: result.hits.map(make),
-    next: page * perPage < result.total ? String(page + 1) : null,
-  }
-}
-
 /**
  * The palette statechart (ADR 0007): Closed, Commands, Loading, Ready, LoadingMore and
  * Running. The plain methods (`type`, `choose`, `enter`, `move`, `more`, `escape`) are what a
@@ -158,9 +112,13 @@ export class PaletteMachine extends Machine<PaletteState> {
   @tracked error: string | null = null
   /** True while the catalog of the server loads. */
   @tracked loadingCatalog = false
+  /** True while the Search section waits for the hits of the typed text. */
+  @tracked searching = false
   /** The progress of the run, from 0 to 1, or null. */
   @tracked progress: number | null = null
   private catalogLoaded = false
+  /** The number of opens. A catalog that arrives after the next open is not for that open. */
+  private opens = 0
   /**
    * Sees each load that is not an actor promise. `<CommandPalette>` sets it to the
    * `waitForPromise` of `@ember/test-waiters`, so `settled()` waits for the loads.
@@ -185,9 +143,7 @@ export class PaletteMachine extends Machine<PaletteState> {
   }
 
   get allSections(): Section[] {
-    const byId = new Map(SECTIONS.map(section => [section.id, section]))
-    for (const section of this.config.sections ?? []) byId.set(section.id, section)
-    return [...byId.values()].sort((a, b) => a.rank - b.rank)
+    return mergeSections(this.config.sections)
   }
 
   /** The commands that the context and the host allow. */
@@ -234,9 +190,7 @@ export class PaletteMachine extends Machine<PaletteState> {
   private commandSections(): PaletteSection[] {
     const recents = this.config.recents?.ids ?? []
     const commands = this.commands
-    const sectionOf = (command: Command) =>
-      command.section ?? (command.needs?.length ? 'page' : 'app')
-    const item = (command: Command, section: string): PaletteItem => ({
+    const item = (command: Command, section = sectionOf(command)): PaletteItem => ({
       key: `command:${command.id}`,
       label: command.title,
       section,
@@ -248,32 +202,36 @@ export class PaletteMachine extends Machine<PaletteState> {
       const recent = recents.flatMap(id => commands.filter(c => c.id === id))
       items = [
         ...recent.map(c => item(c, 'recent')),
-        ...commands.filter(c => !recent.includes(c)).map(c => item(c, sectionOf(c))),
+        ...commands.filter(c => !recent.includes(c)).map(c => item(c)),
       ]
     } else {
-      items = rank(commands, this.query, { recents }).map(c => item(c, sectionOf(c)))
       const label = this.config.search?.label ?? labelOf
-      items.push(
+      items = [
+        ...rank(commands, this.query, { recents }).map(c => item(c)),
         ...this.hits.map(hit => ({
           key: `hit:${hit.id}`,
           label: label(hit),
           section: 'search',
           hit,
         })),
-      )
+      ]
     }
-    const known = this.allSections
-    const ids = [
-      ...known.map(s => s.id),
-      ...items.map(i => i.section).filter(id => !known.some(s => s.id === id)),
-    ]
-    return [...new Set(ids)]
-      .map(id => ({
-        id,
-        title: known.find(s => s.id === id)?.title ?? id,
-        items: items.filter(i => i.section === id),
-      }))
-      .filter(section => section.items.length > 0)
+    return bySection(items, entry => entry.section, this.allSections)
+  }
+
+  /** Changes the list. The active item stays on its item: a load must not move the choice. */
+  private keepActive(change: () => void): void {
+    const key = this.activeItem?.key
+    change()
+    this.activeIndex = Math.max(
+      this.items.findIndex(item => item.key === key),
+      0,
+    )
+  }
+
+  private clearOptions(): void {
+    this.options = []
+    this.next = null
   }
 
   // --- what the view calls ----------------------------------------------------------------
@@ -284,18 +242,25 @@ export class PaletteMachine extends Machine<PaletteState> {
   }
 
   choose(item: PaletteItem): void {
-    if (this.matches(PaletteState.Commands)) {
-      if (item.hit) {
-        this.config.search?.onSelect(item.hit)
-        this.close()
-      } else if (item.command) this.pick(item.command)
-    } else if (this.matches(PaletteState.Ready) && item.option) {
-      const step = this.step
-      if (!step) return
-      if (this.stepIndex + 1 < (this.command?.steps?.length ?? 0))
-        this.advance(step.name, item.option.value)
-      else this.execute(step.name, item.option.value)
-    }
+    if (this.matches(PaletteState.Commands)) this.chooseListed(item)
+    else if (this.matches(PaletteState.Ready) && item.option) this.chooseOption(item.option)
+  }
+
+  /** A command starts. A hit goes to the host, and the palette closes. */
+  private chooseListed({ command, hit }: PaletteItem): void {
+    if (command) return this.pick(command)
+    if (!hit) return
+    this.config.search?.onSelect(hit)
+    this.close()
+  }
+
+  /** The value of the current step: the next step, or the run after the last step. */
+  private chooseOption(option: Option): void {
+    const step = this.step
+    if (!step) return
+    const steps = this.command?.steps?.length ?? 0
+    if (this.stepIndex + 1 < steps) this.advance(step.name, option.value)
+    else this.execute(step.name, option.value)
   }
 
   /** Starts a command: its first step, or its run. The keys of the command call it too. */
@@ -322,10 +287,13 @@ export class PaletteMachine extends Machine<PaletteState> {
 
   /** One step back: the previous step, then the commands, then closed. */
   escape(): void {
-    if (this.matches(PaletteState.Closed)) return
-    if (this.matches(PaletteState.Running)) this.stopWatching()
-    else if (this.matches(PaletteState.Commands)) this.close()
-    else if (this.stepIndex > 0) this.back()
+    if (this.matches(PaletteState.Running)) return this.stopWatching()
+    if (this.matches(PaletteState.Commands)) return this.close()
+    if (this.isOpen) this.stepBack()
+  }
+
+  private stepBack(): void {
+    if (this.stepIndex > 0) this.back()
     else this.leave()
   }
 
@@ -341,6 +309,8 @@ export class PaletteMachine extends Machine<PaletteState> {
     this.error = null
     this.progress = null
     this.catalogLoaded = false
+    this.opens++
+    this.clearOptions()
   }
 
   /** Closes the palette. A running command does not close: only Escape stops it. */
@@ -375,6 +345,7 @@ export class PaletteMachine extends Machine<PaletteState> {
     this.args = {}
     this.query = ''
     this.error = null
+    this.clearOptions()
   }
 
   @transition({ from: PaletteState.Ready, to: PaletteState.Loading, reenter: true })
@@ -382,6 +353,7 @@ export class PaletteMachine extends Machine<PaletteState> {
     this.args = { ...this.args, [name]: value }
     this.stepIndex++
     this.query = ''
+    this.clearOptions()
   }
 
   @transition({ from: STEPS, to: PaletteState.Loading, reenter: true })
@@ -390,6 +362,7 @@ export class PaletteMachine extends Machine<PaletteState> {
     const { [this.step?.name ?? '']: _dropped, ...rest } = this.args
     this.args = rest
     this.query = ''
+    this.clearOptions()
   }
 
   @transition({ from: STEPS, to: PaletteState.Commands })
@@ -397,6 +370,7 @@ export class PaletteMachine extends Machine<PaletteState> {
     this.command = null
     this.query = ''
     this.activeIndex = 0
+    this.clearOptions()
   }
 
   @transition({ from: PaletteState.Commands, to: PaletteState.Running })
@@ -421,38 +395,48 @@ export class PaletteMachine extends Machine<PaletteState> {
    */
   @invoke(PaletteState.Commands)
   watch(signal: AbortSignal) {
-    void this.track(this.loadCommands(signal))
-    return () => undefined
+    const { server, search } = this.config
+    if (server && !this.catalogLoaded) void this.track(this.loadCatalog(server))
+    if (search && this.query !== '') void this.track(this.searchHits(search, signal))
+    return () => {
+      this.searching = false
+    }
   }
 
-  private async loadCommands(signal: AbortSignal) {
-    const { server, search } = this.config
-    if (server && !this.catalogLoaded) {
-      this.catalogLoaded = true
-      this.loadingCatalog = true
-      try {
-        const resources = await server.client.catalog({ context: Object.keys(this.context.values) })
-        signal.throwIfAborted()
-        this.serverCommands = resources.map(resource => serverCommand(resource, server))
-      } catch (caught) {
-        if (!signal.aborted) this.error = message(caught)
-      } finally {
-        this.loadingCatalog = false
-      }
-    }
-    if (!search || this.query === '') return
-    // An abort (the next key press) ends the wait: that search is not necessary now.
-    await wait(this.config.debounce ?? 150, signal).catch(() => undefined)
-    if (signal.aborted) return
+  /**
+   * The catalog is for the whole time that the palette is open. So a key press, which starts
+   * the actor again, does not stop the load. Only the next open makes the answer old.
+   */
+  private async loadCatalog(server: ServerConfig) {
+    const opens = this.opens
+    this.catalogLoaded = true
+    this.loadingCatalog = true
     try {
-      const result = await search.provider.search(search.index, {
-        q: this.query,
-        perPage: search.perPage ?? 5,
-        signal,
-      })
-      if (!signal.aborted) this.hits = result.hits
+      const resources = await server.client.catalog({ context: Object.keys(this.context.values) })
+      if (opens !== this.opens) return
+      const commands = resources.map(resource => serverCommand(resource, server))
+      this.keepActive(() => (this.serverCommands = commands))
+    } catch (caught) {
+      if (opens === this.opens && this.matches(PaletteState.Commands)) this.error = message(caught)
+    } finally {
+      if (opens === this.opens) this.loadingCatalog = false
+    }
+  }
+
+  private async searchHits(search: SearchSection, signal: AbortSignal) {
+    this.searching = true
+    try {
+      // An abort (the next key press) ends the wait: that search is not necessary now.
+      await wait(this.config.debounce ?? 150, signal)
+      const query = { q: this.query, perPage: search.perPage ?? 5, signal }
+      const result = await search.provider.search(search.index, query)
+      signal.throwIfAborted()
+      this.keepActive(() => (this.hits = result.hits))
     } catch (caught) {
       if (!signal.aborted) this.error = message(caught)
+    } finally {
+      // After an abort, the next search or the end of the actor sets the value.
+      if (!signal.aborted) this.searching = false
     }
   }
 
@@ -463,14 +447,13 @@ export class PaletteMachine extends Machine<PaletteState> {
     this.activeIndex = 0
     if (!step) return
     try {
-      const page = await loadPage(step, this.query, null, signal)
+      const page = await loadPage(step, { q: this.query, cursor: null, signal })
       if (signal.aborted) return
       this.options = page.options
       this.next = page.next
     } catch (caught) {
       if (signal.aborted) return
-      this.options = []
-      this.next = null
+      this.clearOptions()
       this.error = message(caught)
     }
   }
@@ -479,8 +462,9 @@ export class PaletteMachine extends Machine<PaletteState> {
   async loadMore(signal: AbortSignal) {
     const step = this.step
     if (!step || !this.next) return
+    this.error = null
     try {
-      const page = await loadPage(step, this.query, this.next, signal)
+      const page = await loadPage(step, { q: this.query, cursor: this.next, signal })
       if (signal.aborted) return
       this.options = [...this.options, ...page.options]
       this.next = page.next
@@ -493,40 +477,30 @@ export class PaletteMachine extends Machine<PaletteState> {
   async perform(signal: AbortSignal) {
     const command = this.command
     if (!command) return
-    const group = crypto.randomUUID()
-    const context = { ...this.context.values }
-    const args = { ...this.args }
-    let entry: { scope: string; group: string | null; seq: number | null } | null = null
-    const api = {
-      args,
-      context,
-      signal,
-      group,
-      progress: (value: number) => (this.progress = value),
-      logged: (logged: typeof entry) => (entry = logged),
-    }
     this.progress = null
     try {
-      const { session } = this.config
-      const scope = (this.config.scope ?? this.config.server?.scope)?.(context) ?? null
-      const result = session
-        ? await session.run({ id: command.id, scope, group }, async () => command.run(api))
-        : await command.run(api)
-      this.config.recents?.add(command.id)
-      const undo = this.config.undo
-      if (undo && command.undo)
-        undo.push({
-          title: command.title,
-          group,
-          local: { undo: () => command.undo?.(result, { context }), redo: () => command.run(api) },
-        })
-      if (undo && entry) undo.push({ title: command.title, group, server: entry })
-      this.config.onResult?.(command, result)
+      await runCommand(this.config, {
+        command,
+        args: { ...this.args },
+        context: { ...this.context.values },
+        signal,
+        progress: value => {
+          if (!signal.aborted) this.progress = value
+        },
+      })
     } catch (caught) {
-      this.error = message(caught)
-      this.command = null
-      this.query = ''
+      // After Escape, the run continues, and the palette can be open again for other work.
+      if (!signal.aborted) this.failed(caught)
       throw caught
     }
+  }
+
+  /** The run failed: the command list shows the error. */
+  private failed(caught: unknown): void {
+    this.error = message(caught)
+    this.command = null
+    this.query = ''
+    this.activeIndex = 0
+    this.clearOptions()
   }
 }

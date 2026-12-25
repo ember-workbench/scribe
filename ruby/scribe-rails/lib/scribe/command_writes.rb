@@ -71,7 +71,8 @@ module Scribe
     end
 
     # Keeps the answer for a retry, in the transaction of the write. So a retry that runs at the
-    # same time as the first request fails on the unique index, and it applies nothing.
+    # same time as the first request fails on the unique index, and it applies nothing. This is
+    # only for a user with an id: the index permits more than one row with no actor.
     def scribe_keep_reply(actor, seq)
       client_id = @scribe_headers[:client_id]
       return unless client_id

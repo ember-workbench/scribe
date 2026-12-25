@@ -13,7 +13,8 @@ module Scribe
       status = command.job? ? 202 : 201
       run = command.job? ? start_job(command, args, context) : nil
       # The reply is in the transaction of the write. So a retry that runs at the same time as
-      # the first request fails on the unique index of the reply, and it applies nothing.
+      # the first request fails on the unique index of the reply, and it applies nothing. This is
+      # only for a user with an id: the index permits more than one row with no actor.
       body = LogEntry.transaction do
         run ||= run_now(command, args, context, headers)
         keep_reply(status, run, headers)

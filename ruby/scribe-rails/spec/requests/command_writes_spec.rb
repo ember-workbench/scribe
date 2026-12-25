@@ -40,6 +40,18 @@ RSpec.describe "The controller concern", type: :request do
     expect(history).to eq([])
   end
 
+  # The action writes and records, then it takes its work back.
+  it "keeps no change and no log row of an action that raises ActiveRecord::Rollback" do
+    allow(Scribe).to receive(:record).and_wrap_original do |record, *args|
+      record.call(*args)
+      raise ActiveRecord::Rollback
+    end
+    response = patch_note("1", "A2", "X-Command" => "note.rename; scope=notes:1")
+    expect(response.headers["X-Command-Seq"]).to be_nil
+    expect(titles).to eq(%w[Alpha Beta Gamma])
+    expect(history).to eq([])
+  end
+
   it "answers a retry with the first result" do
     headers = { "X-Command" => "note.rename; scope=notes:1", "X-Command-Client-Id" => uuid(9) }
     first = patch_note("1", "A2", headers)

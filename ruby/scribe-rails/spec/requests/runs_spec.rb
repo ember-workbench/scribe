@@ -97,6 +97,19 @@ RSpec.describe "Runs", type: :request do
     expect(history).to eq([])
   end
 
+  # The command writes and records, then it takes its work back.
+  it "keeps no change and no log row of a command that raises ActiveRecord::Rollback" do
+    allow(Scribe).to receive(:record).and_wrap_original do |record, *args|
+      record.call(*args)
+      raise ActiveRecord::Rollback
+    end
+    expect(run_command("note.rename", { title: "A2" }, { note: "1" }).status).to eq(201)
+    expect(json.dig("data", "attributes")).to include("status" => "done", "result" => nil)
+    expect(last_response.headers["X-Command-Seq"]).to be_nil
+    expect(titles).to eq(%w[Alpha Beta Gamma])
+    expect(history).to eq([])
+  end
+
   it "reads a body with no arguments as an empty object" do
     api(:post, "/command-runs", body: { data: { type: "command-runs", attributes: { command: "nav.home" } } })
     expect(last_response.status).to eq(201)

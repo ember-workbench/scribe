@@ -12,8 +12,11 @@ module Scribe
     # Runs the block in one transaction, with an open command. When the block recorded a change,
     # it writes one log row in the same transaction. Gives the result of the block and the seq
     # of the log row (or nil).
+    #
+    # The caller can have a transaction open. Active Record ignores `ActiveRecord::Rollback` in a
+    # nested transaction, so this one has a savepoint: the block can always take its work back.
     def open(command_id:, scope:, actor:, group: nil, client_id: nil)
-      LogEntry.transaction do
+      LogEntry.transaction(requires_new: true) do
         previous = Current.command
         Current.command = OpenCommand.new([])
         begin

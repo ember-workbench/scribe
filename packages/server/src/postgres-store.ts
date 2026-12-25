@@ -1,7 +1,7 @@
 // The command log in Postgres (ADR 0010). The tables are in `LOG_MIGRATION`.
 // node-postgres: https://node-postgres.com/features/transactions
 import type { Change } from '@scribe-ts/protocol'
-import type { CommandStore } from './store'
+import { replayExists, type CommandStore } from './store'
 import type { Actor, GroupState, LoggedCommand } from './types'
 
 /** A client that runs one SQL statement: a `pg` Pool, a `pg` Client, or PGlite. */
@@ -22,12 +22,33 @@ function entryWhere(key: string): { where: string; params: unknown[] } {
   if (UUID.test(key)) return { where: 'group_id = $1', params: [key] }
   const at = key.lastIndexOf('/')
   const seq = Number(key.slice(at + 1))
-  if (at < 0 || !Number.isInteger(seq)) return { where: 'false', params: [] }
+  if (at < 0 || !Number.isSafeInteger(seq)) return { where: 'false', params: [] }
   return { where: 'group_id IS NULL AND scope = $1 AND seq = $2', params: [key.slice(0, at), seq] }
 }
 
 const iso = (value: unknown) =>
   value instanceof Date ? value.toISOString() : new Date(String(value)).toISOString()
+
+/** The JSON text of a value for a `jsonb` column. Null is an SQL null. */
+const jsonOf = (value: unknown) => (value === null ? null : JSON.stringify(value))
+
+/** Writes one change row of the log row `id`. */
+const insertChange = (client: Queryable, id: unknown, change: Change) =>
+  client.query(
+    `INSERT INTO scribe_changes
+       (command_pk, model, object_id, op, before, after, version_before, version_after)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      id,
+      change.model,
+      change.objectId,
+      change.op,
+      jsonOf(change.before),
+      jsonOf(change.after),
+      change.versionBefore,
+      change.versionAfter,
+    ],
+  )
 
 /**
  * The command log in Postgres. `pool` is a `pg.Pool` (a peer dependency) or any client with
@@ -67,8 +88,18 @@ export function postgresStore(pool: Pool): CommandStore {
     transactional: true,
     async open() {
       const client = await pool.connect()
-      await client.query('BEGIN')
+      try {
+        await client.query('BEGIN')
+      } catch (caught) {
+        client.release()
+        throw caught
+      }
+      // After a commit that failed, the server also calls rollback(). The client is then in the
+      // pool again, and another request can have it.
+      let ended = false
       const end = async (sql: string) => {
+        if (ended) return
+        ended = true
         try {
           await client.query(sql)
         } finally {
@@ -92,36 +123,23 @@ export function postgresStore(pool: Pool): CommandStore {
               command.scope,
               seq,
               command.command,
-              command.actor === null ? null : JSON.stringify(command.actor),
+              jsonOf(command.actor),
               command.clientId,
               command.group,
             ],
           )
           const id = inserted.rows[0]?.['id']
-          for (const change of command.changes)
-            await client.query(
-              `INSERT INTO scribe_changes
-                 (command_pk, model, object_id, op, before, after, version_before, version_after)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-              [
-                id,
-                change.model,
-                change.objectId,
-                change.op,
-                change.before === null ? null : JSON.stringify(change.before),
-                change.after === null ? null : JSON.stringify(change.after),
-                change.versionBefore,
-                change.versionAfter,
-              ],
-            )
+          for (const change of command.changes) await insertChange(client, id, change)
           return seq
         },
         async saveReplay(actor, clientId, replay) {
-          await client.query(
+          const { rows } = await client.query(
             `INSERT INTO scribe_replays (actor, client_id, status, body, content_type, seq)
-             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (actor, client_id) DO NOTHING`,
+             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (actor, client_id) DO NOTHING
+             RETURNING client_id`,
             [actor, clientId, replay.status, replay.body, replay.contentType, replay.seq],
           )
+          if (rows.length === 0) throw replayExists()
         },
         async setGroupState(key, state) {
           await client.query(

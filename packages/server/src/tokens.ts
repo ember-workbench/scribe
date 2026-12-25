@@ -35,13 +35,20 @@ function terms(filter: Filter): Term[] {
   throw new TypeError('A policy filter has only eq terms, joined with and.')
 }
 
+/** Typesense quotes a text with backticks. Each value but a number and a boolean is a text. */
+function typesenseValue(value: unknown): string {
+  const text = String(value)
+  if (['number', 'boolean', 'bigint'].includes(typeof value)) return text
+  if (text.includes('`'))
+    throw new TypeError('A policy filter for Typesense cannot have a backtick.')
+  return `\`${text}\``
+}
+
 /** The policy filter in the filter syntax of each engine. */
 export function engineFilter(provider: TokenProvider, filter: Filter | null): string {
   const list = filter ? terms(filter) : []
   if (provider === 'typesense')
-    return list
-      .map(t => `${t.field}:=${typeof t.value === 'string' ? `\`${t.value}\`` : t.value}`)
-      .join(' && ')
+    return list.map(t => `${t.field}:=${typesenseValue(t.value)}`).join(' && ')
   if (provider === 'meilisearch')
     return list.map(t => `${t.field} = ${JSON.stringify(t.value)}`).join(' AND ')
   return list.map(t => `${t.field}:${JSON.stringify(t.value)}`).join(' AND ')
@@ -49,6 +56,46 @@ export function engineFilter(provider: TokenProvider, filter: Filter | null): st
 
 const hmac = (key: string, message: string) => createHmac('sha256', key).update(message)
 const base64Url = (text: string) => Buffer.from(text).toString('base64url')
+
+type Keys = TokenConfig['keys']
+
+/** What a token gives access to. */
+interface Grant {
+  index: string
+  /** The policy filter, in the syntax of the engine. */
+  text: string
+  expiresAt: number
+}
+
+function typesenseToken(keys: Keys, { text, expiresAt }: Grant): string {
+  const key = keys.typesense ?? ''
+  const json = JSON.stringify({ filter_by: text, expires_at: expiresAt })
+  const digest = hmac(key, json).digest('base64')
+  return Buffer.from(`${digest}${key.slice(0, 4)}${json}`).toString('base64')
+}
+
+function meilisearchToken(keys: Keys, { index, text, expiresAt }: Grant): string {
+  const { key = '', uid = '' } = keys.meilisearch ?? {}
+  const header = base64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
+  const payload = base64Url(
+    JSON.stringify({
+      searchRules: { [index]: { filter: text } },
+      apiKeyUid: uid,
+      exp: expiresAt,
+    }),
+  )
+  return `${header}.${payload}.${hmac(key, `${header}.${payload}`).digest('base64url')}`
+}
+
+function algoliaToken(keys: Keys, { index, text, expiresAt }: Grant): string {
+  const query = new URLSearchParams({
+    filters: text,
+    validUntil: String(expiresAt),
+    restrictIndices: index,
+  }).toString()
+  const digest = hmac(keys.algolia ?? '', query).digest('hex')
+  return Buffer.from(`${digest}${query}`).toString('base64')
+}
 
 /** Mints a scoped key for one filter and one index. `expiresAt` is in seconds since the epoch. */
 // skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
@@ -59,30 +106,8 @@ export function mintToken(
   filter: Filter | null,
   expiresAt: number,
 ): string {
-  const text = engineFilter(provider, filter)
-  if (provider === 'typesense') {
-    const key = config.keys.typesense ?? ''
-    const json = JSON.stringify({ filter_by: text, expires_at: expiresAt })
-    const digest = hmac(key, json).digest('base64')
-    return Buffer.from(`${digest}${key.slice(0, 4)}${json}`).toString('base64')
-  }
-  if (provider === 'meilisearch') {
-    const { key = '', uid = '' } = config.keys.meilisearch ?? {}
-    const header = base64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
-    const payload = base64Url(
-      JSON.stringify({
-        searchRules: { [index]: { filter: text } },
-        apiKeyUid: uid,
-        exp: expiresAt,
-      }),
-    )
-    return `${header}.${payload}.${hmac(key, `${header}.${payload}`).digest('base64url')}`
-  }
-  const key = config.keys.algolia ?? ''
-  const query = new URLSearchParams({
-    filters: text,
-    validUntil: String(expiresAt),
-    restrictIndices: index,
-  }).toString()
-  return Buffer.from(`${hmac(key, query).digest('hex')}${query}`).toString('base64')
+  const grant = { index, text: engineFilter(provider, filter), expiresAt }
+  if (provider === 'typesense') return typesenseToken(config.keys, grant)
+  if (provider === 'meilisearch') return meilisearchToken(config.keys, grant)
+  return algoliaToken(config.keys, grant)
 }

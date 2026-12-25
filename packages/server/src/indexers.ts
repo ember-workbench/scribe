@@ -155,6 +155,13 @@ interface MeiliTask {
   error?: { message: string; code: string } | null
 }
 
+/** True when the task is done. Throws when it failed. */
+function taskDone(uid: number | undefined, { status, error }: MeiliTask): boolean {
+  if (status === 'failed' || status === 'canceled')
+    throw new Error(`meilisearch: task ${uid} ${status}: ${error?.message ?? ''}`)
+  return status === 'succeeded'
+}
+
 export function meilisearchEngine(options: MeilisearchEngineOptions): IndexEngine {
   const fetchFn = options.fetch ?? ((input, init) => fetch(input, init))
   const root = options.url.replace(/\/$/, '')
@@ -165,17 +172,16 @@ export function meilisearchEngine(options: MeilisearchEngineOptions): IndexEngin
     const response = await fetchFn(url, { method: 'POST', headers, body: JSON.stringify(body) })
     if (!response.ok) throw await failed('meilisearch', response)
     const task = (await response.json()) as MeiliTask
-    if (options.wait === false) return
+    if (options.wait !== false) await settle(task.taskUid)
+  }
+
+  /** Waits until the task is done. */
+  async function settle(uid: number | undefined) {
     for (;;) {
-      const poll = await fetchFn(`${root}/tasks/${task.taskUid}`, { headers })
+      const poll = await fetchFn(`${root}/tasks/${uid}`, { headers })
       if (!poll.ok) throw await failed('meilisearch', poll)
-      const state = (await poll.json()) as MeiliTask
-      if (state.status === 'succeeded') return
-      if (state.status === 'failed' || state.status === 'canceled')
-        throw new Error(
-          `meilisearch: task ${task.taskUid} ${state.status}: ${state.error?.message ?? ''}`,
-        )
-      await new Promise(resolve => setTimeout(resolve, options.pollMs ?? 100))
+      if (taskDone(uid, (await poll.json()) as MeiliTask)) return
+      await wait(options.pollMs ?? 100)
     }
   }
 

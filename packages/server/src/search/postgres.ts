@@ -21,6 +21,15 @@ import {
   type SearchResult,
 } from '@scribe-ts/core'
 import type { Queryable } from '../postgres-store'
+import {
+  KEYWORD_BUILDERS,
+  Params,
+  WEIGHTS,
+  ident,
+  table,
+  type Keyword,
+  type KeywordInput,
+} from './keyword'
 
 /**
  * The SQL strategy of an index (ADR 0003).
@@ -83,11 +92,10 @@ export function tsvectorColumnSql(options: {
   const names = [...options.table.split('.'), ...options.fields, column, language]
   if (!names.every(name => PLAIN.test(name)))
     throw new TypeError('tsvectorColumnSql: each name must be a plain lower-case identifier.')
-  const weights = ['A', 'B', 'C', 'D']
   const expression = options.fields
     .map(
       (field, i) =>
-        `setweight(to_tsvector('${language}'::regconfig, coalesce(${ident(field)}::text, '')), '${weights[Math.min(i, 3)]}')`,
+        `setweight(to_tsvector('${language}'::regconfig, coalesce(${ident(field)}::text, '')), '${WEIGHTS[Math.min(i, 3)]}')`,
     )
     .join(' || ')
   const bare = options.table.split('.').pop() as string
@@ -111,8 +119,6 @@ const FEATURES: Record<Strategy, Feature[]> = {
   vector: ['vector', 'facets', 'sort', 'filters'],
   hybrid: ['text', 'facets', 'highlight', 'typo', 'sort', 'filters', 'vector', 'hybrid'],
 }
-/** pg_trgm `word_similarity` from this value is a typo match. It is the pg_trgm default. */
-const TYPO_SIMILARITY = 0.6
 /** The RRF constant k of Cormack et al. */
 const RRF_K = 60
 /** The depth of each ranked list that RRF mixes. */
@@ -121,25 +127,8 @@ const RRF_DEPTH = 200
 const START = '\u0002'
 const STOP = '\u0003'
 
-/** Quotes an identifier. The names come from the index config, not from the client. */
-const ident = (name: string) => `"${name.replace(/"/g, '""')}"`
-const table = (name: string) => name.split('.').map(ident).join('.')
-
 /** The words of a query: letters and digits, in lower case. */
 const words = (q: string) => q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
-
-/** The words as one tsquery: all words, the last one as a prefix. */
-const prefixed = (terms: string[]) =>
-  terms.map((term, i) => (i === terms.length - 1 ? `${term}:*` : term)).join(' & ')
-
-/** Collects the parameters of one statement. `p(value)` gives its placeholder. */
-class Params {
-  readonly values: unknown[] = []
-  p = (value: unknown) => {
-    this.values.push(value)
-    return `$${this.values.length}`
-  }
-}
 
 /** A search provider on Postgres tables. The server serves it on `POST /search-results`. */
 export function postgresSearch(options: PostgresSearchOptions): SearchProvider {
@@ -205,109 +194,6 @@ function comparisonOf(op: unknown): ((column: string, value: string) => string) 
     : undefined
 }
 
-/** The SQL parts of a keyword query on one statement. */
-interface Keyword {
-  /** True when the row matches each word. */
-  match: string
-  // The parts below add their parameters only when a statement uses them.
-  /** The score of the row. Higher is better. */
-  score(): string
-  /** The tsquery, for ts_headline. */
-  tsquery(): string
-  /** The text search configuration, for ts_headline. */
-  config(): string
-}
-
-/** The input of a keyword builder. */
-interface KeywordInput {
-  index: PostgresIndex
-  fields: string[]
-  terms: string[]
-  typo: boolean
-  params: Params
-}
-
-const WEIGHTS = ['A', 'B', 'C', 'D']
-
-/** The tsvector of the fields: the stored column, or the weighted vector of the fields. */
-function ftsVector({ index, fields }: KeywordInput, config: string): string {
-  if (index.tsvector && fields.join() === index.schema.searchable.join())
-    return `t.${ident(index.tsvector)}`
-  return fields
-    .map(
-      (f, i) =>
-        `setweight(to_tsvector(${config}, coalesce(t.${ident(f)}::text, '')), '${WEIGHTS[Math.min(i, 3)]}')`,
-    )
-    .join(' || ')
-}
-
-/**
- * `fts`: each word must match. A word matches the weighted tsvector of the searchable fields
- * (the last word as a prefix, because the user is still typing). With typos on, a word of four
- * or more letters also matches by pg_trgm `word_similarity`.
- */
-function fts(input: KeywordInput): Keyword {
-  const { fields, terms, typo, params } = input
-  const config = `${params.p(input.index.language ?? 'simple')}::regconfig`
-  const vector = ftsVector(input, config)
-  const text = `concat_ws(' ', ${fields.map(f => `t.${ident(f)}::text`).join(', ')})`
-  const tsTerm = (term: string, last: boolean) =>
-    `to_tsquery(${config}, ${params.p(last ? `${term}:*` : term)})`
-  const match = terms
-    .map((term, i) => {
-      const exact = `(${vector}) @@ ${tsTerm(term, i === terms.length - 1)}`
-      if (!typo || term.length <= 3) return `(${exact})`
-      return `(${exact} OR word_similarity(${params.p(term)}, ${text}) >= ${TYPO_SIMILARITY})`
-    })
-    .join(' AND ')
-  const tsquery = () => `to_tsquery(${config}, ${params.p(prefixed(terms))})`
-  // ts_rank_cd ranks the exact words. word_similarity orders the typo matches after them.
-  const score = () =>
-    `(ts_rank_cd(${vector}, ${tsquery()}) + 0.01 * word_similarity(${params.p(terms.join(' '))}, ${text}))`
-  return { match, score, tsquery, config: () => config }
-}
-
-/**
- * `bm25-paradedb`: each word must match one searchable field (`|||`), with `pdb.fuzzy` for
- * typos and a prefix on the last word. The table needs a ParadeDB index on its id and its
- * searchable fields: `CREATE INDEX ON books USING paradedb (id, title, author)`.
- */
-function bm25({ index, fields, terms, typo, params }: KeywordInput): Keyword {
-  const match = terms
-    .map((term, i) => {
-      const last = i === terms.length - 1
-      const distance = typo && term.length > 3 ? 1 : 0
-      const value = `${params.p(term)}::pdb.fuzzy(${distance}${last ? ', t' : ''})`
-      return `(${fields.map(f => `t.${ident(f)} ||| ${value}`).join(' OR ')})`
-    })
-    .join(' AND ')
-  const config = () => `${params.p(index.language ?? 'simple')}::regconfig`
-  const tsquery = () => `to_tsquery(${config()}, ${params.p(prefixed(terms))})`
-  return { match, score: () => 'pdb.score(t.id)', tsquery, config }
-}
-
-/**
- * `bm25-lakebase`: the Neon docs give no prefix or typo matching for `lakebase_bm25`, so the
- * match is the `fts` match. The score is the BM25 score of the index. `<@>` gives a negative
- * score (lower is better), so the score here is its negation.
- */
-function lakebase(input: KeywordInput): Keyword {
-  const { index, terms, params } = input
-  if (!index.tsvector || !index.bm25Index)
-    throw new SearchError(
-      'unsupported',
-      'bm25-lakebase needs the index options tsvector and bm25Index',
-      { provider: NAME },
-    )
-  const base = fts(input)
-  const column = `t.${ident(index.tsvector)}`
-  return {
-    ...base,
-    score: () =>
-      `-(${column} <@> to_bm25query(to_tsvector(${base.config()}, ${params.p(terms.join(' '))}), ${params.p(index.bm25Index)}))`,
-  }
-}
-
 /** Splits the text of ts_headline into parts at the markers. */
 function parts(text: string): HighlightPart[] {
   const result: HighlightPart[] = []
@@ -337,13 +223,6 @@ interface Plan {
   /** The keyword builder of the index. */
   keywordBuilder: (input: KeywordInput) => Keyword
 }
-
-/** The keyword builder of a keyword strategy. */
-const KEYWORD_BUILDERS = {
-  fts,
-  'bm25-paradedb': bm25,
-  'bm25-lakebase': lakebase,
-} as const
 
 /** Throws when the index cannot run the query. */
 function assertSupported(index: PostgresIndex, terms: string[], vector: unknown): void {
@@ -375,28 +254,34 @@ function makePlan(pool: Queryable, index: PostgresIndex, query: SearchQuery): Pl
     fields: (query.fields ?? searchable).filter(f => searchable.includes(f)),
     known: new Set(['id', ...searchable, ...facets, ...sortable, ...filterable]),
     from: `${table(index.table)} t`,
-    keywordBuilder: KEYWORD_BUILDERS[strategy as keyof typeof KEYWORD_BUILDERS] ?? fts,
+    keywordBuilder:
+      KEYWORD_BUILDERS[strategy as keyof typeof KEYWORD_BUILDERS] ?? KEYWORD_BUILDERS.fts,
   }
 }
 
-/** The WHERE clause and the keyword parts of one statement. */
-function conditionsOf(plan: Plan, params: Params) {
-  const { query, terms, fields, known, index } = plan
-  const conditions = query.filter ? [filterSql(query.filter, known, params)] : []
-  const keyword =
-    terms.length > 0
-      ? plan.keywordBuilder({ index, fields, terms, typo: query.typo ?? true, params })
-      : null
-  return { conditions, keyword }
+/** The condition of the filter of the query. */
+const filterConditions = ({ query, known }: Plan, params: Params) =>
+  query.filter ? [filterSql(query.filter, known, params)] : []
+
+/** The keyword parts of one statement, or null for a query with no word. */
+function keywordOf(plan: Plan, params: Params): Keyword | null {
+  const { query, terms, fields, index } = plan
+  if (terms.length === 0) return null
+  return plan.keywordBuilder({ index, fields, terms, typo: query.typo ?? true, params })
 }
 
 const where = (conditions: string[]) =>
   conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
 
-/** The conditions of a count statement. A hybrid query ranks the whole filtered set. */
+/**
+ * The conditions of a count statement. A hybrid query ranks the whole filtered set. Its
+ * statement has no keyword part, so it gets no parameter of one: Postgres refuses a parameter
+ * that the text does not use.
+ */
 function countConditions(plan: Plan, params: Params): string[] {
-  const { conditions, keyword } = conditionsOf(plan, params)
-  return [...conditions, ...(keyword && !plan.vector ? [keyword.match] : [])]
+  const conditions = filterConditions(plan, params)
+  const keyword = plan.vector ? null : keywordOf(plan, params)
+  return keyword ? [...conditions, keyword.match] : conditions
 }
 
 const orderBy = (query: SearchQuery, score: string) => {
@@ -539,6 +424,17 @@ function toHit(row: Record<string, unknown>, highlight: string[] | null) {
   }
 }
 
+/** The statement of the hits of the page. `withWords` is true when it has a keyword part. */
+function pageStatement(plan: Plan, highlight: string[]) {
+  const params = new Params()
+  const conditions = filterConditions(plan, params)
+  const keyword = keywordOf(plan, params)
+  const input = { plan, conditions, headlines: headlinesOf(keyword, highlight, params), params }
+  const sql =
+    plan.vector && keyword ? hybridSql(input, plan.vector, keyword) : plainSql(input, keyword)
+  return { sql, params: params.values, withWords: keyword !== null }
+}
+
 async function run(
   pool: Queryable,
   index: PostgresIndex,
@@ -549,19 +445,16 @@ async function run(
   const { vector } = plan
 
   // 1. The hits of the page.
-  const params = new Params()
-  const { conditions, keyword } = conditionsOf(plan, params)
   const highlight = query.highlight === false ? [] : (query.highlight ?? plan.fields)
-  const input = { plan, conditions, headlines: headlinesOf(keyword, highlight, params), params }
-  const sql = vector && keyword ? hybridSql(input, vector, keyword) : plainSql(input, keyword)
-  const hits = await pool.query(sql, params.values)
+  const { sql, params, withWords } = pageStatement(plan, highlight)
+  const hits = await pool.query(sql, params)
 
   // 2. The total of the filtered set, then 3. the facet counts.
-  const total = await totalOf(plan, hits.rows, !!(vector && keyword))
+  const total = await totalOf(plan, hits.rows, !!vector && withWords)
   const facets = await facetsOf(plan)
 
   return {
-    hits: hits.rows.map(row => toHit(row, keyword ? highlight : null)),
+    hits: hits.rows.map(row => toHit(row, withWords ? highlight : null)),
     total,
     totalExact: true,
     page: query.page ?? 1,

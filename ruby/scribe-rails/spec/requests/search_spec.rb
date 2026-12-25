@@ -68,6 +68,12 @@ RSpec.describe "POST /search-results", type: :request do
                                 "/data/0/attributes/query/filter/and/0/not/field"],
     "an operator" => [{ q: "", filter: { field: "year", op: "like", value: 1 } }, "/data/0/attributes/query/filter/op"],
     "an in value" => [{ q: "", filter: { field: "year", op: "in", value: 1 } }, "/data/0/attributes/query/filter/value"],
+    "an operator with a list" => [{ q: "", filter: { field: "genre", op: "eq", value: ["a"] } }, "/data/0/attributes/query/filter/value"],
+    "an object as a value" => [{ q: "", filter: { field: "genre", op: "eq", value: { a: 1 } } }, "/data/0/attributes/query/filter/value"],
+    "a list in a list of values" => [{ q: "", filter: { field: "genre", op: "in", value: [["a"]] } }, "/data/0/attributes/query/filter/value"],
+    "a value with a null character" => [{ q: "", filter: { field: "genre", op: "eq", value: "a\u0000" } }, "/data/0/attributes/query/filter/value"],
+    "an and that is no list" => [{ q: "", filter: { and: "x", field: "genre", op: "eq", value: "a" } }, "/data/0/attributes/query/filter/and"],
+    "an or that is no list" => [{ q: "", filter: { or: { field: "genre" } } }, "/data/0/attributes/query/filter/or"],
     "a sort field" => [{ q: "", sort: [{ field: "title", direction: "asc" }] }, "/data/0/attributes/query/sort/0"],
     "a sort direction" => [{ q: "", sort: [{ field: "year", direction: "up" }] }, "/data/0/attributes/query/sort/0"],
     "a facet" => [{ q: "", facets: ["year"] }, "/data/0/attributes/query/facets/0"],
@@ -114,5 +120,12 @@ RSpec.describe "POST /search-results", type: :request do
       .to eq({ "and" => [{ "field" => "owner", "op" => "eq", "value" => "ada" }, filter] })
     search({ q: "" }, index: "private")
     expect(fake_index.queries.last["filter"]).to eq({ "field" => "owner", "op" => "eq", "value" => "ada" })
+  end
+
+  it "answers 404 for a search that is not an object, or whose attributes are not" do
+    ["x", { attributes: "index" }, { attributes: ["books"] }, nil].each do |item|
+      api(:post, "/search-results", body: { data: [item] })
+      expect(last_response.status).to eq(404)
+    end
   end
 end

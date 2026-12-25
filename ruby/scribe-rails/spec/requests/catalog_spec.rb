@@ -42,6 +42,12 @@ RSpec.describe "The catalog and the step options", type: :request do
     )
   end
 
+  it "starts at the first option for a cursor below zero" do
+    api(:get, "/commands/note.open/options?filter[step]=note&page[size]=2&page[cursor]=-1")
+    expect(json["data"].map { |item| item.dig("attributes", "label") }).to eq(%w[Alpha Beta])
+    expect(json.dig("links", "next")).to include("page%5Bcursor%5D=2")
+  end
+
   it "gives step options in pages, with a next link" do
     api(:get, "/commands/note.open/options?filter[step]=note&page[size]=2")
     expect(json["data"].size).to eq(2)

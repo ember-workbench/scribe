@@ -180,6 +180,16 @@ end
 A request with `X-Command` runs in one transaction. A 2xx answer keeps the writes and the log
 row, and sets `X-Command-Seq`. Another answer rolls back all of it.
 
+On Postgres, a statement that fails stops the whole transaction. If a command rescues a database
+error and goes on, put that statement in a transaction of its own. If you do not, the request
+answers 500, or it gives a 2xx answer and keeps no write:
+
+```ruby
+Tag.transaction(requires_new: true) { Tag.create!(name: name) }
+```
+
+`create_or_find_by!` does this for you.
+
 ## Tests
 
 ```sh

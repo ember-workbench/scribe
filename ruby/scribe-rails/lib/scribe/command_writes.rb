@@ -58,9 +58,10 @@ module Scribe
       scribe_render_errors(e.to_http)
     end
 
+    # The host can have a transaction open. With the savepoint, the rollback works there too.
     def scribe_transaction(command, actor, &action)
       seq = nil
-      LogEntry.transaction do
+      LogEntry.transaction(requires_new: true) do
         seq = scribe_log_open(command, actor, &action)
         raise ActiveRecord::Rollback unless response.successful?
 

@@ -52,6 +52,17 @@ RSpec.describe "The controller concern", type: :request do
     expect(history).to eq([])
   end
 
+  # The action writes, and then it answers 422. The host has a transaction around the action.
+  it "keeps no change and no log row of a 422 answer in a transaction of the host" do
+    allow_any_instance_of(NotesController).to receive(:render).and_wrap_original do |render, options|
+      render.call(options.merge(status: 422))
+    end
+    ActiveRecord::Base.transaction { patch_note("1", "A2", "X-Command" => "note.rename; scope=notes:1") }
+    expect(last_response.status).to eq(422)
+    expect(titles).to eq(%w[Alpha Beta Gamma])
+    expect(history).to eq([])
+  end
+
   it "answers a retry with the first result" do
     headers = { "X-Command" => "note.rename; scope=notes:1", "X-Command-Client-Id" => uuid(9) }
     first = patch_note("1", "A2", headers)

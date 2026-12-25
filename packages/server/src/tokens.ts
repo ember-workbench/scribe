@@ -35,12 +35,13 @@ function terms(filter: Filter): Term[] {
   throw new TypeError('A policy filter has only eq terms, joined with and.')
 }
 
-/** Typesense quotes a text with backticks. A backtick in the text ends the quoted part. */
-function typesenseValue(value: Term['value']): string {
-  if (typeof value !== 'string') return String(value)
-  if (value.includes('`'))
+/** Typesense quotes a text with backticks. Each value but a number and a boolean is a text. */
+function typesenseValue(value: unknown): string {
+  const text = String(value)
+  if (['number', 'boolean', 'bigint'].includes(typeof value)) return text
+  if (text.includes('`'))
     throw new TypeError('A policy filter for Typesense cannot have a backtick.')
-  return `\`${value}\``
+  return `\`${text}\``
 }
 
 /** The policy filter in the filter syntax of each engine. */

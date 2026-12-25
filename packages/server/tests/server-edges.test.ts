@@ -350,6 +350,14 @@ describe('a policy filter for Typesense', () => {
     expect(engineFilter('algolia', filter)).toBe('owner:"ada` || owner:!=`x"')
   })
 
+  it('quotes each value that is not a number or a boolean', () => {
+    const policy = (value: unknown) => ({ field: 'team', op: 'eq', value }) as Filter
+    expect(engineFilter('typesense', policy(['a', 'b || c']))).toBe('team:=`a,b || c`')
+    expect(() => engineFilter('typesense', policy(['a` || team:!=`b']))).toThrow('backtick')
+    expect(engineFilter('typesense', policy(5n))).toBe('team:=5')
+    expect(engineFilter('typesense', policy(true))).toBe('team:=true')
+  })
+
   it('joins the terms, and signs with an empty key when the host gives none', () => {
     const filter: Filter = {
       and: [

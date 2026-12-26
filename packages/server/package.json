@@ -1,6 +1,6 @@
 {
   "name": "@scribe-ts/server",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "The Scribe command server and search endpoint for Node: catalog, runs, the command log, undo, key minting and indexers.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

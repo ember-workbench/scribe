@@ -1,5 +1,13 @@
 # @scribe-ts/fastify
 
+## 2.0.0
+
+### Patch Changes
+
+- Updated dependencies [5882fc0]
+- Updated dependencies [dfd7456]
+  - @scribe-ts/server@2.0.0
+
 ## 1.1.0
 
 ### Patch Changes

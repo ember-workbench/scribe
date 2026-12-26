@@ -1,5 +1,11 @@
 # @scribe-ts/postgrest
 
+## 2.0.0
+
+### Patch Changes
+
+- @scribe-ts/core@2.0.0
+
 ## 1.1.0
 
 ### Patch Changes

@@ -127,12 +127,14 @@ module Scribe
       end
     end
 
-    # Undoes (or redoes) the group of a history entry. Gives the entry after the change.
+    # Undoes (or redoes) the group of a history entry. Gives the entry after the change. An
+    # optional block gets the log rows of the entry first, and it can raise to refuse the change.
     def undo(key, undo:)
       LogEntry.transaction do
         members = members(key)
         raise HttpError.one(404, "not-found", "History entry #{key} does not exist") if members.empty?
 
+        yield members if block_given?
         last = members.last
         if last.undone == undo
           raise HttpError.one(409, "not-writable", undo ? "The entry is already undone" : "The entry is not undone")

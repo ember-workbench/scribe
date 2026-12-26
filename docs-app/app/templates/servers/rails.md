@@ -170,6 +170,8 @@ A command has one [policy hook](protocol.md), in one of two forms:
 - `policy NotePolicy, :update?` takes a Pundit policy class. Scribe calls
   `NotePolicy.new(user, context).update?`. The Pundit gem is not necessary.
 
+The server also checks the hook on undo and redo.
+
 ## The search endpoint
 
 `POST /search-results` searches the indexes of `config.search`. The strategies are `fts`,

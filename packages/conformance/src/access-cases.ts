@@ -52,18 +52,13 @@ export function accessCases(): CommandCase[] {
     {
       name: 'gives a run only to the user that started it',
       async run(client) {
-        const id = String(at((await run(client, 'note.export')).body, 'data', 'id'))
-        for (let i = 0; i < 3; i++) {
-          const other = await client.request('GET', `/command-runs/${id}`, { user: 'bob' })
-          expectError(other, 404, 'not-found', 'Bob reads the run of Ada')
-        }
-        const own = await client.request('GET', `/command-runs/${id}`)
+        const start = await run(client, 'note.create', { title: 'Delta' })
+        const path = `/command-runs/${String(at(start.body, 'data', 'id'))}`
+        const other = await client.request('GET', path, { user: 'bob' })
+        expectError(other, 404, 'not-found', 'Bob reads the run of Ada')
+        const own = await client.request('GET', path)
         expectStatus(own, 200, 'Ada reads the own run')
-        ensureEqual(
-          at(own.body, 'data', 'attributes', 'progress'),
-          0.5,
-          'only the polls of Ada move the job on',
-        )
+        ensureEqual(at(own.body, 'data', 'attributes', 'result'), { id: '4' }, 'the result')
       },
     },
     {

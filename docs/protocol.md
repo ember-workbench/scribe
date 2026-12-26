@@ -57,8 +57,9 @@ The server checks, in this order:
 5. The headers (below) are well formed. Else 400 `bad-header`.
 
 A run is only for the user that started it. For another user, `GET /command-runs/{id}` gives
-404 `not-found`, as for a run that does not exist, and it does not move a job on. A request with
-no user gets only a run that a request with no user started.
+404 `not-found`, as for a run that does not exist. A server that moves a job on at each GET does
+not do it for another user. A request with no user gets only a run that a request with no user
+started.
 
 ### What a user may read
 

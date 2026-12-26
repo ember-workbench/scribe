@@ -3,7 +3,7 @@
 The Typesense adapter for Scribe. It calls the Typesense REST API with `fetch`. It does not use
 the Typesense SDK.
 
-Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/).
 
 ```ts
 import { defineScribe } from '@scribe-ts/core'

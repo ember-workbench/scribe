@@ -40,13 +40,19 @@ server does these checks in this order:
 | 5     | The headers are well formed.                        | 400 `bad-header`        |
 
 A fast command answers 201. A job answers 202 with the status `queued` or `running`. The client
-polls `GET /command-runs/{id}` until the status is `done` or `failed`.
+polls `GET /command-runs/{id}` until the status is `done` or `failed`. A run is only for the
+user that started it. For another user, the answer is 404 `not-found`, as for a run that does
+not exist.
 
 ## Policy hooks
 
 Each command has policy hooks. `GET /commands` lists only the commands that the hooks allow. A
 run checks the hooks again, and a refusal gives 403 `forbidden`. Each server page shows the
 form of its hooks.
+
+An undo and a redo check the hooks of each command of the history entry. For a run of another
+user, the hooks get the context of that run. For a run of the same user, they get an empty
+context, as for the catalog, because a deleted record is not there to look up.
 
 ## The headers
 

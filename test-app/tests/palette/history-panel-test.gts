@@ -90,6 +90,46 @@ module('Palette | HistoryPanel', function (hooks) {
     await h.refusal.should.match(/^Cannot undo "Rename the note" now\./)
   })
 
+  test('shows a refusal when the entry has a change that the user may not read', async function () {
+    const { client, server } = notesServer({ user: 'bob' })
+    const undo = new UndoStack({ client })
+    const rename = { command: 'note.rename', arguments: { title: 'New' }, group: G1 }
+    await client.run({ ...rename, context: { note: '1' } })
+    undo.push({
+      title: 'Rename the note',
+      group: G1,
+      server: { scope: 'notes:1', group: G1, seq: 1 },
+    })
+    await notesServer({ user: 'ada', server }).client.run({ ...rename, context: { note: '2' } })
+    await render(<template><HistoryPanel @undo={{undo}} /></template>)
+    const h = new HistoryPanelHarness(ember())
+    await h.undo()
+    await h.refusal.should.equal('Cannot undo "Rename the note": Not allowed Dismiss')
+    await h.entries.should.eql(['Rename the note'])
+    await h.dismiss()
+    await h.refusal.should.equal(null)
+    await h.canUndo.should.equal(true)
+  })
+
+  test('shows the stale refusal with no name when the server gives none', async function () {
+    const { client, server } = notesServer({ user: 'bob' })
+    const undo = new UndoStack({ client })
+    const rename = { command: 'note.rename', arguments: { title: 'New' }, context: { note: '1' } }
+    await client.run({ ...rename, group: G1 })
+    undo.push({
+      title: 'Rename the note',
+      group: G1,
+      server: { scope: 'notes:1', group: G1, seq: 1 },
+    })
+    await notesServer({ user: 'ada', server }).client.run({ ...rename, group: G2 })
+    await render(<template><HistoryPanel @undo={{undo}} /></template>)
+    const h = new HistoryPanelHarness(ember())
+    await h.undo()
+    await h.refusal.should.equal(
+      'Cannot undo "Rename the note". A record changed after it. Dismiss',
+    )
+  })
+
   test('says when the history is empty', async function () {
     const undo = new UndoStack()
     await render(<template><HistoryPanel @undo={{undo}} /></template>)

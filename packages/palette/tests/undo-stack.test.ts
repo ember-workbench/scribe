@@ -121,3 +121,73 @@ describe('UndoStack', () => {
     expect(stack.entries.map(e => e.title)).toEqual(['B'])
   })
 })
+
+describe('UndoStack for a user that reads only the own history', () => {
+  /** The routes that the client called, without the query. */
+  const calls: string[] = []
+  let user = 'bob'
+  const as = (name: string) =>
+    createCommandsClient({
+      baseUrl: 'http://test/scribe',
+      headers: () => ({ 'x-test-user': name === 'me' ? user : name }),
+      fetch: request => {
+        if (name === 'me') calls.push(new URL(request.url).pathname)
+        return server.fetch(request)
+      },
+    })
+  const rename = (name: string, note: string, group: string) =>
+    as(name).run({
+      command: 'note.rename',
+      arguments: { title: `${name} ${note}` },
+      context: { note },
+      group,
+    })
+
+  /** The stack of Bob, with one rename of the note 1. */
+  async function stackOfBob() {
+    user = 'bob'
+    await rename('bob', '1', G1)
+    const stack = new UndoStack({ client: as('me') })
+    stack.push({ title: 'Rename', group: G1, server: { scope: 'notes:1', group: G1, seq: 1 } })
+    calls.length = 0
+    return stack
+  }
+
+  it('undoes and redoes the own entry below entries of another user', async () => {
+    const stack = await stackOfBob()
+    await rename('ada', '2', G2)
+    expect(await stack.undo()).toBe(true)
+    expect(title('1')).toBe('Alpha')
+    expect(await stack.redo()).toBe(true)
+    expect(title('1')).toBe('bob 1')
+    expect(stack.refusal).toBeNull()
+  })
+
+  it('shows a refusal after one try when the entry has a change of another user', async () => {
+    const stack = await stackOfBob()
+    await rename('ada', '2', G1)
+    expect(await stack.undo()).toBe(false)
+    expect(stack.refusal).toMatchObject({ reason: 'failed', message: 'Not allowed' })
+    expect(calls).toEqual(['/scribe/history-entries', '/scribe/undos'])
+    expect(stack).toMatchObject({ busy: false, canUndo: true })
+  })
+
+  it('shows a refusal after one try when the user does not have the entry', async () => {
+    const stack = await stackOfBob()
+    user = 'carol'
+    expect(await stack.undo()).toBe(false)
+    expect(stack.refusal).toMatchObject({
+      reason: 'failed',
+      message: 'The history entry does not exist',
+    })
+    expect(calls).toEqual(['/scribe/history-entries'])
+    expect(stack.busy).toBe(false)
+  })
+
+  it('shows a stale refusal with no name when the server gives none', async () => {
+    const stack = await stackOfBob()
+    await rename('ada', '1', G2)
+    await stack.undo()
+    expect(stack.refusal).toMatchObject({ reason: 'stale', actor: null, version: 3 })
+  })
+})

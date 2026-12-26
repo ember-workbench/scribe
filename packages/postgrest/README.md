@@ -33,4 +33,4 @@ The strategy is `fts` (tsvector, `ts_rank_cd`, pg_trgm for typos): text, facets,
 typo tolerance, sort, filters and pages. Vector search is not in this function. An error with
 the SQLSTATE `PT404` or `PT422` gives HTTP 404 or 422 through PostgREST.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.

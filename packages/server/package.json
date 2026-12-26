@@ -1,16 +1,16 @@
 {
   "name": "@scribe-ts/server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The Scribe command server and search endpoint for Node: catalog, runs, the command log, undo, key minting and indexers.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/scribe.git",
+    "url": "git+https://github.com/ember-workbench/scribe.git",
     "directory": "packages/server"
   },
-  "homepage": "https://joegaudet.com/scribe/",
-  "bugs": "https://github.com/joegaudet/scribe/issues",
+  "homepage": "https://ember-workbench.dev/scribe/",
+  "bugs": "https://github.com/ember-workbench/scribe/issues",
   "keywords": [
     "search",
     "command-palette",

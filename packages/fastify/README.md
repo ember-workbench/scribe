@@ -14,4 +14,4 @@ await app.register(async scope => {
 
 `scribe` adds a body parser for `application/vnd.api+json` in its own scope.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.

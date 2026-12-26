@@ -10,7 +10,7 @@ import { kolay } from 'kolay/vite'
 RegExp.escape ??= text => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
 
 export default defineConfig({
-  // The guide is served from joegaudet.com/scribe/guide/.
+  // The guide is served from ember-workbench.dev/scribe/guide/.
   base: process.env.SCRIBE_GUIDE ? '/scribe/guide/' : '/',
   plugins: [
     classicEmberSupport(),

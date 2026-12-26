@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import pg from 'pg'
 import { SEARCH_MIGRATION } from '../../packages/postgrest/src/index.ts'
 import { LOG_MIGRATION, tsvectorColumnSql } from '../../packages/server/src/index.ts'
+import { loadEnv } from './src/env.ts'
 
 interface Book {
   id: string
@@ -20,9 +21,9 @@ interface Book {
   embedding: number[]
 }
 
-const url = process.env['DATABASE_URL']
-if (!url) throw new Error('Set DATABASE_URL.')
-const pool = new pg.Pool({ connectionString: url })
+// Till stops with a clear message if DATABASE_URL is missing or is not a URL.
+const { DATABASE_URL } = await loadEnv()
+const pool = new pg.Pool({ connectionString: DATABASE_URL })
 const books = JSON.parse(
   readFileSync(new URL('data/books.json', import.meta.url), 'utf8'),
 ) as Book[]

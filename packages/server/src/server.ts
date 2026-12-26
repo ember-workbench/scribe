@@ -1,786 +1,96 @@
-import {
-  HEADERS,
-  MEDIA_TYPE,
-  readCommandHeaders,
-  type Change,
-  type CommandHeaders,
-  type CommandResource,
-  type ErrorObject,
-  type HistoryEntryAttributes,
-  type RunStatus,
-} from '@scribe-ts/protocol'
-import { SearchError, type Filter, type SearchProvider, type SearchQuery } from '@scribe-ts/core'
-import type { CommandClass, CommandInstance, CommandRegistry, RunContext } from './command'
-import { HttpError, StaleError, errorObject, forbidden, invalid, notFound } from './errors'
-import { withCommand, type OpenCommand } from './record'
-import { checkArguments } from './schema'
-import type { CommandStore, StoreTransaction } from './store'
-import { TOKEN_PROVIDERS, mintToken, type TokenConfig, type TokenProvider } from './tokens'
-import type { Actor, GroupState, LoggedCommand, Replay, Reverter, Row } from './types'
+import { catalogRoutes } from './catalog'
+import type { ScribeServer, ScribeServerConfig } from './config'
+import { notFound } from './errors'
+import { historyRoutes } from './history'
+import { errorResponse } from './http'
+import { runRoutes } from './runs'
+import { searchResults, searchTokens } from './search-endpoint'
+import type { Actor } from './types'
+import { writeWrapper } from './writes'
 
-/**
- * How the server runs a job (ADR 0013). `background`: at once, in this process. `poll`: one
- * step for each GET of the run. Use `poll` where work after the answer can stop, for example
- * in a serverless function.
- */
-export type JobMode = 'background' | 'poll'
-
-/** One index of the search endpoint (`POST /search-results`). */
-export interface SearchIndexConfig {
-  provider: SearchProvider
-  /** The name of the index in the provider. The default is the name of the endpoint index. */
-  index?: string
-  /** The fields of the index. The server refuses a query on another field. */
-  schema: {
-    searchable: readonly string[]
-    facets?: readonly string[]
-    sortable?: readonly string[]
-    vector?: string
-  }
-  /** The policy hook: false gives 403. The default allows every user. */
-  allowed?(user: Actor | null): boolean | Promise<boolean>
-  /** A filter for the user. The server joins it to the query filter with `and`. */
-  filter?(user: Actor | null): Filter | null
-}
-
-export interface ScribeServerConfig {
-  /** The command classes (ADR 0018). The server makes a new instance for each call. */
-  commands: CommandRegistry
-  store: CommandStore
-  /** The user of a request. The host gives it (ADR 0012). */
-  user(request: Request): Actor | null | Promise<Actor | null>
-  /** The reverter of each logged model, for undo and redo. */
-  reverters?: Record<string, Reverter>
-  /** The scope of a logged run without an `X-Command` scope. */
-  scope?(command: CommandClass, context: Record<string, string>): string | null
-  /** The mount path of the routes. The default is `/scribe`. */
-  mount?: string
-  /** The default is `background`. */
-  jobs?: JobMode
-  search?: Record<string, SearchIndexConfig>
-  tokens?: TokenConfig
-}
-
-interface Run {
-  id: string
-  command: string
-  args: Record<string, unknown>
-  context: Record<string, string>
-  status: RunStatus
-  progress: number | null
-  result: unknown
-  seq: number | null
-  error: ErrorObject | null
-  /** The job of a `poll` run, which the next GET moves on by one step. */
-  step?: () => Promise<void>
-}
-
-/** A write of the host that the write wrapper opened (ADR 0010). */
-export interface PendingWrite {
-  /** The first answer of a retry. The host sends it and does not run the write again. */
-  readonly replay: Replay | null
-  /** Runs the write of the host with the command open, so `record()` sees it. */
-  run<T>(fn: () => T): T
-  /**
-   * Ends the write. A status of 400 or more rolls it back. Else it writes the log row and
-   * commits. Gives the sequence number, or null when nothing was logged.
-   */
-  finish(status: number, body: string, contentType: string | null): Promise<number | null>
-}
-
-export interface ScribeServer {
-  readonly config: ScribeServerConfig
-  /** Serves the Scribe routes below the mount path. */
-  fetch(request: Request): Promise<Response>
-  /** Opens a logged write of the host from the request headers. Throws an `HttpError` (400). */
-  open(request: Request): Promise<PendingWrite>
-  /** The write wrapper for a host route on the Web `Request` and `Response`. */
-  logged(request: Request, handler: () => Response | Promise<Response>): Promise<Response>
-  /** The JSON:API error answer of an error. A `StaleError` gives 409 with its meta. */
-  toResponse(caught: unknown): Promise<Response>
-}
-
-const json = (status: number, body: unknown, seq: number | null = null): Response => {
-  const headers = new Headers({ 'content-type': MEDIA_TYPE })
-  if (seq !== null) headers.set(HEADERS.seq, String(seq))
-  return new Response(JSON.stringify(body), { status, headers })
-}
-
-/** The JSON:API error answer of an error. Other errors give 500 `command-failed`. */
-export function errorResponse(caught: unknown): Response {
-  if (caught instanceof HttpError) return json(caught.status, { errors: caught.errors })
-  const detail = caught instanceof Error ? caught.message : String(caught)
-  return json(500, {
-    errors: [errorObject(500, 'command-failed', 'The command failed', { detail })],
-  })
-}
-
-export const replayResponse = (replay: Replay): Response => {
-  const headers = new Headers()
-  if (replay.contentType) headers.set('content-type', replay.contentType)
-  if (replay.seq !== null) headers.set(HEADERS.seq, String(replay.seq))
-  // A retry answers 200 with the first result (ADR 0009).
-  return new Response(replay.body, { status: 200, headers })
-}
-
-async function readJson(request: Request): Promise<Record<string, unknown> | null> {
-  const value: unknown = await request.json().catch(() => null)
-  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null
-}
-
-const attributesOf = (body: Record<string, unknown> | null): Record<string, unknown> => {
-  const data = body?.['data'] as { attributes?: unknown } | undefined
-  const attributes = data?.attributes
-  return attributes && typeof attributes === 'object' ? (attributes as Record<string, unknown>) : {}
-}
+export { errorResponse, replayResponse } from './http'
+export type {
+  JobMode,
+  PendingWrite,
+  ScribeServer,
+  ScribeServerConfig,
+  SearchIndexConfig,
+} from './config'
 
 /** Creates the framework-free command server (ADR 0011). The host adapters call its `fetch`. */
 export function createServer(config: ScribeServerConfig): ScribeServer {
   const mount = (config.mount ?? '/scribe').replace(/\/$/, '')
-  const store = config.store
-  const runs = new Map<string, Run>()
-  let runCount = 0
+  const { catalog, options } = catalogRoutes(config, mount)
+  const { runCommand, poll } = runRoutes(config)
+  const { history, undoOrRedo } = historyRoutes(config, mount)
 
-  const commandById = (id: string): CommandClass => {
-    const command = config.commands.get(id)
-    if (!command) throw notFound(`Command ${id}`)
-    return command
-  }
-  const allowed = async (command: CommandInstance, user: Actor | null, context = {}) =>
-    (await command.allowed?.(user, context)) ?? true
-  const reverter = (model: string): Reverter => {
-    const found = config.reverters?.[model]
-    if (!found) throw new Error(`No reverter for the model ${model}`)
-    return found
-  }
-  const key = (change: Change) => `${change.model}:${change.objectId}`
-
-  // --- the log ---------------------------------------------------------------------------
-
-  async function staleError(model: string, objectId: string, version: number | null) {
-    const last = await store.lastWrite(model, objectId)
-    return new HttpError(409, [
-      errorObject(409, 'stale', 'The record changed', {
-        meta: { actor: last?.actor ?? null, seq: last?.seq ?? null, version },
-      }),
-    ])
-  }
-
-  /** Reverts changes of a failed write when the store cannot roll back the host writes. */
-  async function compensate(changes: Change[]) {
-    if (store.transactional) return
-    for (const change of [...changes].reverse()) {
-      const rows = reverter(change.model)
-      if (change.op === 'create') await rows.remove(change.objectId)
-      else if (change.op === 'delete') await rows.put(change.before as Row)
-      else {
-        const current = (await rows.find(change.objectId)) as Row
-        await rows.put({ ...current, ...change.before, version: change.versionBefore ?? 0 })
-      }
-    }
-  }
-
-  /** Opens a transaction and a command. `ifMatch` goes to the command. */
-  async function openCommand(ifMatch: number | null) {
-    const tx = await store.open()
-    const command: OpenCommand = { changes: [], client: tx.client, ifMatch }
-    const fail = async () => {
-      await tx.rollback()
-      await compensate(command.changes ?? [])
-    }
-    return { tx, command, fail }
-  }
-
-  async function append(
-    tx: StoreTransaction,
-    changes: Change[],
-    entry: { command: string; scope: string; group: string | null; actor: Actor | null },
-    clientId: string | null,
-  ): Promise<number | null> {
-    if (changes.length === 0) return null
-    return tx.append({ ...entry, changes, clientId })
-  }
-
-  // --- the write wrapper -------------------------------------------------------------------
-
-  function headersOf(request: Request): CommandHeaders {
-    const headers = readCommandHeaders(name => request.headers.get(name))
-    if (!headers.ok) throw new HttpError(400, headers.errors)
-    return headers.value
-  }
-
-  async function open(request: Request): Promise<PendingWrite> {
-    const headers = headersOf(request)
-    const user = await config.user(request)
-    const replay =
-      headers.clientId && headers.command
-        ? await store.replay(user?.id ?? '', headers.clientId)
-        : null
-    // Without `X-Command`, the write is not a command: it runs with no log.
-    if (replay || !headers.command) return { replay, run: fn => fn(), finish: async () => null }
-    const { tx, command, fail } = await openCommand(headers.ifMatch)
-    const header = headers.command
-    return {
-      replay: null,
-      run: fn => withCommand(command, fn),
-      async finish(status, body, contentType) {
-        if (status >= 400) {
-          await fail()
-          return null
-        }
-        try {
-          const entry = { command: header.id, scope: header.scope ?? '', group: headers.group }
-          const seq = await append(
-            tx,
-            command.changes ?? [],
-            { ...entry, actor: user },
-            headers.clientId,
-          )
-          if (headers.clientId)
-            await tx.saveReplay(user?.id ?? '', headers.clientId, {
-              status,
-              body,
-              contentType,
-              seq,
-            })
-          await tx.commit()
-          return seq
-        } catch (caught) {
-          await fail()
-          throw caught
-        }
-      },
-    }
-  }
-
-  async function logged(request: Request, handler: () => Response | Promise<Response>) {
-    try {
-      const pending = await open(request)
-      if (pending.replay) return replayResponse(pending.replay)
-      let response: Response
-      let body: string
-      try {
-        response = await pending.run(handler)
-        body = await response.text()
-      } catch (caught) {
-        // finish() with an error status rolls back, so the next write can open.
-        await pending.finish(500, '', null)
-        throw caught
-      }
-      const seq = await pending.finish(response.status, body, response.headers.get('content-type'))
-      const headers = new Headers(response.headers)
-      if (seq !== null) headers.set(HEADERS.seq, String(seq))
-      return new Response(body, { status: response.status, headers })
-    } catch (caught) {
-      return toResponse(caught)
-    }
-  }
-
-  async function toResponse(caught: unknown): Promise<Response> {
-    if (caught instanceof StaleError)
-      return errorResponse(await staleError(caught.model, caught.objectId, caught.version))
-    return errorResponse(caught)
-  }
-
-  // --- catalog and options -----------------------------------------------------------------
-
-  function resource(command: CommandClass): CommandResource {
-    return {
-      type: 'commands',
-      id: command.id,
-      attributes: {
-        title: command.title,
-        ...(command.section ? { section: command.section } : {}),
-        ...(command.aliases ? { aliases: [...command.aliases] } : {}),
-        ...(command.keys ? { keys: [...command.keys] } : {}),
-        needs: [...(command.needs ?? [])],
-        arguments: command.schema ?? { type: 'object', properties: {} },
-        ...(command.steps ? { steps: [...command.steps] } : {}),
-        undoable: command.undoable ?? false,
-      },
-    }
-  }
-
-  async function catalog(user: Actor | null, q: URLSearchParams) {
-    const filter = q.get('filter[context]')
-    const have =
-      filter === null
-        ? null
-        : filter
-            .split(',')
-            .map(k => k.trim())
-            .filter(Boolean)
-    const data: CommandResource[] = []
-    for (const command of config.commands) {
-      if (have && !(command.needs ?? []).every(k => have.includes(k))) continue
-      if (await allowed(config.commands.create(command), user)) data.push(resource(command))
-    }
-    return json(200, { data })
-  }
-
-  const size = (q: URLSearchParams) => {
-    const value = Number(q.get('page[size]') ?? 20)
-    return Number.isInteger(value) && value > 0 ? Math.min(value, 100) : 20
-  }
-  const offset = (q: URLSearchParams) => Math.max(0, Number(q.get('page[cursor]') ?? 0) || 0)
-
-  async function options(user: Actor | null, id: string, q: URLSearchParams) {
-    const command = config.commands.create(commandById(id))
-    if (!(await allowed(command, user))) throw forbidden()
-    const step = q.get('filter[step]') ?? ''
-    const text = q.get('filter[q]') ?? ''
-    // shortcut: the hook gives all options and the server cuts the page; add a cursor to the
-    // hook when a step has many thousands of options.
-    const all = (await command.options?.({ step, q: text, user })) ?? []
-    const start = offset(q)
-    const page = all.slice(start, start + size(q))
-    let next: string | null = null
-    if (start + size(q) < all.length) {
-      const params = new URLSearchParams({ 'filter[step]': step, 'filter[q]': text })
-      params.set('page[size]', String(size(q)))
-      params.set('page[cursor]', String(start + size(q)))
-      next = `${mount}/commands/${encodeURIComponent(id)}/options?${params}`
-    }
-    const data = page.map((attributes, n) => ({
-      type: 'command-options',
-      id: `${id}:${step}:${attributes.value}:${start + n}`,
-      attributes,
-    }))
-    return json(200, { data, links: { next } })
-  }
-
-  // --- runs and jobs -----------------------------------------------------------------------
-
-  function runResource(run: Run) {
-    return {
-      type: 'command-runs',
-      id: run.id,
-      attributes: {
-        command: run.command,
-        arguments: run.args,
-        context: run.context,
-        status: run.status,
-        progress: run.progress,
-        result: run.result,
-        seq: run.seq,
-        error: run.error,
-      },
-    }
-  }
-
-  function startJob(run: Run, generator: AsyncGenerator<number, unknown, void>) {
-    const step = async () => {
-      try {
-        const next = await generator.next()
-        if (next.done) {
-          Object.assign(run, { status: 'done', progress: 1, result: next.value ?? null })
-          delete run.step
-        } else Object.assign(run, { status: 'running', progress: next.value })
-      } catch (caught) {
-        const detail = caught instanceof Error ? caught.message : String(caught)
-        Object.assign(run, {
-          status: 'failed',
-          error: errorObject(500, 'command-failed', 'The command failed', { detail }),
-        })
-        delete run.step
-      }
-    }
-    if (config.jobs === 'poll') {
-      run.step = step
-      return
-    }
-    void (async () => {
-      while (run.status === 'queued' || run.status === 'running') await step()
-    })()
-  }
-
-  async function runCommand(request: Request, user: Actor | null): Promise<Response> {
-    const attributes = attributesOf(await readJson(request))
-    const command = commandById(String(attributes['command'] ?? ''))
-    const instance = config.commands.create(command)
-    const context = (attributes['context'] ?? {}) as Record<string, string>
-    const args = (attributes['arguments'] ?? {}) as Record<string, unknown>
-    if (!(await allowed(instance, user, context))) throw forbidden()
-    const missing = (command.needs ?? []).filter(k => !context[k])
-    if (missing.length > 0)
-      throw invalid(
-        '/data/attributes/context',
-        `The command needs ${missing.join(', ')}.`,
-        'Missing context',
-      )
-    const problems = checkArguments(command.schema ?? { type: 'object' }, args)
-    if (problems.length > 0) throw new HttpError(422, problems)
-    const headers = headersOf(request)
-    const actorId = user?.id ?? ''
-    if (headers.clientId) {
-      const replay = await store.replay(actorId, headers.clientId)
-      if (replay) return replayResponse(replay)
-    }
-
-    const run: Run = {
-      id: `r${++runCount}`,
-      command: command.id,
-      args,
-      context,
-      status: 'done',
-      progress: null,
-      result: null,
-      seq: null,
-      error: null,
-    }
-    const { tx, command: open, fail } = await openCommand(headers.ifMatch)
-    const runContext: RunContext = {
-      args,
-      context,
-      user,
-      ifMatch: headers.ifMatch,
-      client: tx.client,
-      checkVersion(model, row) {
-        if (headers.ifMatch !== null && row.version !== headers.ifMatch)
-          throw new StaleError(model, row.id, row.version)
-      },
-    }
-    try {
-      if (instance.job) {
-        run.status = 'queued'
-        // A job writes outside the command, so `record()` does nothing in it.
-        startJob(run, instance.job({ ...runContext, client: null }))
-      } else run.result = (await withCommand(open, () => instance.run?.(runContext))) ?? null
-      const scope = headers.command?.scope ?? config.scope?.(command, context) ?? ''
-      run.seq = await append(
-        tx,
-        open.changes ?? [],
-        { command: command.id, scope, group: headers.group, actor: user },
-        headers.clientId,
-      )
-      const status = instance.job ? 202 : 201
-      const body = JSON.stringify({ data: runResource(run) })
-      if (headers.clientId)
-        await tx.saveReplay(actorId, headers.clientId, {
-          status,
-          body,
-          contentType: MEDIA_TYPE,
-          seq: run.seq,
-        })
-      await tx.commit()
-      runs.set(run.id, run)
-      return new Response(body, {
-        status,
-        headers: {
-          'content-type': MEDIA_TYPE,
-          ...(run.seq === null ? {} : { [HEADERS.seq]: String(run.seq) }),
-        },
-      })
-    } catch (caught) {
-      await fail()
-      if (caught instanceof StaleError)
-        throw await staleError(caught.model, caught.objectId, caught.version)
-      throw caught
-    }
-  }
-
-  async function poll(id: string) {
-    const run = runs.get(id)
-    if (!run) throw notFound(`Run ${id}`)
-    await run.step?.()
-    return json(200, { data: runResource(run) })
-  }
-
-  // --- history, undo and redo --------------------------------------------------------------
-
-  /** The record of a change that is not at its logged version now, or undefined. */
-  async function moved(changes: Change[], expected: (change: Change) => number | null) {
-    const latest = new Map<string, Change>()
-    for (const change of changes) latest.set(key(change), change)
-    for (const change of latest.values()) {
-      const row = await reverter(change.model).find(change.objectId)
-      if ((row?.version ?? null) !== expected(change)) return { change, row }
-    }
-    return undefined
-  }
-
-  const loggedVersion = (change: Change) => (change.op === 'delete' ? null : change.versionAfter)
-
-  async function entry(entryKeyValue: string, members: LoggedCommand[], state?: GroupState) {
-    const last = members[members.length - 1] as LoggedCommand
-    const current = state ?? (await store.groupState(entryKeyValue))
-    const changes = members.flatMap(member => member.changes)
-    const attributes: HistoryEntryAttributes = {
-      seq: last.seq,
-      command: last.command,
-      scope: last.scope,
-      group: last.group,
-      actor: last.actor,
-      createdAt: last.createdAt,
-      undone: current.undone,
-      undoable: current.undone ? false : !(await moved(changes, loggedVersion)),
-      changes,
-    }
-    return { type: 'history-entries' as const, id: entryKeyValue, attributes }
-  }
-
-  async function history(q: URLSearchParams) {
-    const scope = q.get('filter[scope]')
-    if (!scope)
-      throw new HttpError(422, [
-        errorObject(422, 'invalid-arguments', 'filter[scope] is required', {
-          source: { parameter: 'filter[scope]' },
-        }),
-      ])
-    const start = offset(q)
-    const { keys, more } = await store.historyPage(scope, start, size(q))
-    const data = []
-    for (const k of keys) data.push(await entry(k, await store.members(k)))
-    let next: string | null = null
-    if (more) {
-      const params = new URLSearchParams({ 'filter[scope]': scope })
-      params.set('page[size]', String(size(q)))
-      params.set('page[cursor]', String(start + size(q)))
-      next = `${mount}/history-entries?${params}`
-    }
-    return json(200, { data, links: { next } })
-  }
-
-  async function undoOrRedo(request: Request, undo: boolean) {
-    const target = String(attributesOf(await readJson(request))['entry'] ?? '')
-    const members = await store.members(target)
-    if (members.length === 0) throw notFound(`History entry ${target}`)
-    const state = await store.groupState(target)
-    if (state.undone === undo)
-      throw new HttpError(409, [
-        errorObject(
-          409,
-          'not-writable',
-          undo ? 'The entry is already undone' : 'The entry is not undone',
-        ),
-      ])
-    const changes = members.flatMap(member => member.changes)
-    const refused = await moved(
-      changes,
-      undo ? loggedVersion : change => state.undoVersions[key(change)] ?? null,
-    )
-    if (refused)
-      throw await staleError(
-        refused.change.model,
-        refused.change.objectId,
-        refused.row?.version ?? null,
-      )
-    const tx = await store.open()
-    const next: GroupState = { undone: undo, undoVersions: undo ? {} : state.undoVersions }
-    try {
-      await withCommand({ changes: null, client: tx.client, ifMatch: null }, async () => {
-        for (const change of undo ? [...changes].reverse() : changes) {
-          const version = await (undo ? revert(change) : reapply(change))
-          if (undo) next.undoVersions[key(change)] = version
-        }
-      })
-      await tx.setGroupState(target, next)
-      await tx.commit()
-    } catch (caught) {
-      await tx.rollback()
-      throw caught
-    }
-    return json(201, { data: await entry(target, members, next) })
-  }
-
-  /** Reverts one change. Gives the version that the record has after it. */
-  async function revert(change: Change): Promise<number | null> {
-    const rows = reverter(change.model)
-    if (change.op === 'create') {
-      await rows.remove(change.objectId)
-      return null
-    }
-    const current = await rows.find(change.objectId)
-    const base = change.op === 'delete' ? (change.before as Row) : (current as Row)
-    const version = (change.op === 'delete' ? (change.versionBefore ?? 0) : base.version) + 1
-    await rows.put({ ...base, ...(change.op === 'update' ? change.before : {}), version })
-    return version
-  }
-
-  async function reapply(change: Change): Promise<number | null> {
-    const rows = reverter(change.model)
-    const current = await rows.find(change.objectId)
-    if (change.op === 'delete') {
-      await rows.remove(change.objectId)
-      return null
-    }
-    const base = change.op === 'create' ? (change.after as Row) : (current as Row)
-    const version = (current?.version ?? 0) + 1
-    await rows.put({ ...base, ...(change.op === 'update' ? change.after : {}), version })
-    return version
-  }
-
-  // --- search and tokens ---------------------------------------------------------------------
-
-  async function searchResults(user: Actor | null, request: Request) {
-    const body = await readJson(request)
-    const items = Array.isArray(body?.['data']) ? (body['data'] as unknown[]) : []
-    if (items.length === 0) throw invalid('/data', 'data is a list of searches')
-    const searches = []
-    for (const [n, item] of items.entries()) {
-      const attributes = attributesOf({ data: item })
-      const name = String(attributes['index'] ?? '')
-      const index = config.search?.[name]
-      if (!index)
-        throw notFound(`Index ${name}`, { source: { pointer: `/data/${n}/attributes/index` } })
-      if (!((await index.allowed?.(user)) ?? true)) throw forbidden()
-      const query = checkQuery(index, attributes['query'], `/data/${n}/attributes/query`)
-      const policy = index.filter?.(user)
-      if (policy) query.filter = query.filter ? { and: [policy, query.filter] } : policy
-      searches.push({ name: index.index ?? name, index, query })
-    }
-    let results
-    try {
-      results = await Promise.all(searches.map(s => s.index.provider.search(s.name, s.query)))
-    } catch (caught) {
-      if (!(caught instanceof SearchError)) throw caught
-      const code = caught.kind === 'unsupported' ? 'unsupported' : 'invalid-arguments'
-      throw new HttpError(422, [errorObject(422, code, caught.message)])
-    }
-    const data = results.map((result, n) => ({
-      type: 'search-results',
-      id: String(n),
-      attributes: {
-        hits: result.hits.map(hit => ({
-          id: hit.id,
-          document: hit.document,
-          score: hit.score,
-          highlights: hit.highlights,
-        })),
-        total: result.total,
-        totalExact: result.totalExact,
-        page: result.page,
-        perPage: result.perPage,
-        facets: result.facets,
-        tookMs: result.tookMs,
-      },
-    }))
-    return json(200, { data })
-  }
-
-  async function searchTokens(user: Actor | null, request: Request) {
-    const attributes = attributesOf(await readJson(request))
-    const provider = String(attributes['provider'] ?? '')
-    const index = String(attributes['index'] ?? '')
-    const tokens = config.tokens
-    if (!tokens || !isTokenProvider(provider) || !tokens.keys[provider])
-      throw notFound(`Token minting for ${provider}`)
-    if (!tokens.indexes.includes(index)) throw notFound(`Index ${index}`)
-    if (!((await tokens.allowed?.(user, provider, index)) ?? true)) throw forbidden()
-    const expiresAt = Math.floor(Date.now() / 1000) + (tokens.ttl ?? 3600)
-    const filter = tokens.filter(user, provider, index)
-    return json(201, {
-      data: {
-        type: 'search-tokens',
-        id: `${provider}:${index}:${user?.id ?? ''}`,
-        attributes: {
-          provider,
-          index,
-          token: mintToken(tokens, provider, index, filter, expiresAt),
-          expiresAt: new Date(expiresAt * 1000).toISOString(),
-        },
-      },
-    })
-  }
-
-  // --- routes ----------------------------------------------------------------------------------
-
-  async function route(request: Request): Promise<Response> {
-    const url = new URL(request.url)
-    if (!url.pathname.startsWith(`${mount}/`)) throw notFound(url.pathname)
-    const path = url.pathname.slice(mount.length)
-    const method = request.method.toUpperCase()
-    const q = url.searchParams
-    const user = await config.user(request)
-    if (method === 'GET' && path === '/commands') return catalog(user, q)
-    const optionsPath = /^\/commands\/([^/]+)\/options$/.exec(path)
-    if (method === 'GET' && optionsPath?.[1])
-      return options(user, decodeURIComponent(optionsPath[1]), q)
-    if (method === 'POST' && path === '/command-runs') return runCommand(request, user)
-    const runPath = /^\/command-runs\/([^/]+)$/.exec(path)
-    if (method === 'GET' && runPath?.[1]) return poll(decodeURIComponent(runPath[1]))
-    if (method === 'GET' && path === '/history-entries') return history(q)
-    if (method === 'POST' && (path === '/undos' || path === '/redos'))
-      return undoOrRedo(request, path === '/undos')
-    if (method === 'POST' && path === '/search-results') return searchResults(user, request)
-    if (method === 'POST' && path === '/search-tokens') return searchTokens(user, request)
-    throw notFound(`${method} ${path}`)
-  }
+  /** The routes. A handler gets the user, the request, the query string and the path match. */
+  const routes: Route[] = [
+    ['GET', /^\/commands$/, c => catalog(c.user, c.query)],
+    ['GET', /^\/commands\/([^/]+)\/options$/, c => options(c.user, decoded(c.match), c.query)],
+    ['POST', /^\/command-runs$/, c => runCommand(c.request, c.user)],
+    ['GET', /^\/command-runs\/([^/]+)$/, c => poll(decoded(c.match))],
+    ['GET', /^\/history-entries$/, c => history(c.query)],
+    ['POST', /^\/(undos|redos)$/, c => undoOrRedo(c.request, c.match[1] === 'undos')],
+    ['POST', /^\/search-results$/, c => searchResults(config, c.user, c.request)],
+    ['POST', /^\/search-tokens$/, c => searchTokens(config, c.user, c.request)],
+  ]
 
   return {
     config,
-    async fetch(request) {
-      try {
-        return await route(request)
-      } catch (caught) {
-        return errorResponse(caught)
-      }
-    },
-    open,
-    logged,
-    toResponse,
+    fetch: request => handle(config, mount, routes, request),
+    ...writeWrapper(config),
   }
 }
 
-const isTokenProvider = (name: string): name is TokenProvider =>
-  (TOKEN_PROVIDERS as readonly string[]).includes(name)
-
-/** Checks a query of the search endpoint against the fields of the index. */
-function checkQuery(index: SearchIndexConfig, value: unknown, pointer: string): SearchQuery {
-  if (!value || typeof value !== 'object')
-    throw invalid(pointer, 'query is an object', 'Invalid query')
-  const query = { ...(value as SearchQuery) }
-  if (typeof query.q !== 'string') throw invalid(`${pointer}/q`, 'q is a string', 'Invalid query')
-  const { searchable, facets = [], sortable = [] } = index.schema
-  const known = new Set(['id', ...searchable, ...facets, ...sortable])
-  const check = (names: unknown, allowedNames: readonly string[], at: string) => {
-    if (names === undefined || names === false) return
-    if (!Array.isArray(names)) throw invalid(at, 'a list of field names', 'Invalid query')
-    for (const [i, name] of names.entries())
-      if (!allowedNames.includes(String(name)))
-        throw invalid(`${at}/${i}`, `the index has no field ${String(name)}`, 'Invalid query')
-  }
-  check(query.facets, facets, `${pointer}/facets`)
-  check(query.fields, searchable, `${pointer}/fields`)
-  check(query.highlight, searchable, `${pointer}/highlight`)
-  if (query.sort !== undefined && !Array.isArray(query.sort))
-    throw invalid(`${pointer}/sort`, 'a list of sort fields', 'Invalid query')
-  for (const [i, sort] of (query.sort ?? []).entries())
-    if (!['id', ...sortable].includes(sort?.field) || !['asc', 'desc'].includes(sort?.direction))
-      throw invalid(
-        `${pointer}/sort/${i}`,
-        `the index cannot sort by ${String(sort?.field)}`,
-        'Invalid query',
-      )
-  for (const name of ['page', 'perPage'] as const) {
-    const n = query[name]
-    if (n !== undefined && (!Number.isInteger(n) || n < 1 || (name === 'perPage' && n > 250)))
-      throw invalid(`${pointer}/${name}`, `${name} is a positive integer`, 'Invalid query')
-  }
-  if (query.filter) checkFilter(query.filter, known, `${pointer}/filter`)
-  return query
+/** What a route handler gets. */
+interface RouteCall {
+  user: Actor | null
+  request: Request
+  query: URLSearchParams
+  match: RegExpExecArray
 }
 
-function checkFilter(filter: Filter, known: Set<string>, pointer: string): void {
-  if (!filter || typeof filter !== 'object') throw invalid(pointer, 'a filter', 'Invalid query')
-  if ('and' in filter && Array.isArray(filter.and))
-    return filter.and.forEach((f, i) => checkFilter(f, known, `${pointer}/and/${i}`))
-  if ('or' in filter && Array.isArray(filter.or))
-    return filter.or.forEach((f, i) => checkFilter(f, known, `${pointer}/or/${i}`))
-  if ('not' in filter) return checkFilter(filter.not, known, `${pointer}/not`)
-  if (!('field' in filter) || !known.has(filter.field))
-    throw invalid(
-      `${pointer}/field`,
-      `the index has no field ${String((filter as { field?: unknown }).field)}`,
-      'Invalid query',
-    )
-  const ops = ['eq', 'neq', 'in', 'nin', 'lt', 'lte', 'gt', 'gte']
-  if (!ops.includes(filter.op))
-    throw invalid(`${pointer}/op`, `no operator ${String(filter.op)}`, 'Invalid query')
-  if ((filter.op === 'in' || filter.op === 'nin') !== Array.isArray(filter.value))
-    throw invalid(
-      `${pointer}/value`,
-      'in and nin take a list, other operators a value',
-      'Invalid query',
-    )
+type Route = [method: string, pattern: RegExp, handler: (call: RouteCall) => Promise<Response>]
+
+/** Answers a request: the response of its route, or the error response. */
+async function handle(
+  config: ScribeServerConfig,
+  mount: string,
+  routes: Route[],
+  request: Request,
+): Promise<Response> {
+  try {
+    return await dispatch(config, mount, routes, request)
+  } catch (caught) {
+    return errorResponse(caught)
+  }
+}
+
+/** Finds the route of a request and calls its handler. */
+async function dispatch(
+  config: ScribeServerConfig,
+  mount: string,
+  routes: Route[],
+  request: Request,
+): Promise<Response> {
+  const url = new URL(request.url)
+  if (!url.pathname.startsWith(`${mount}/`)) throw notFound(url.pathname)
+  const path = url.pathname.slice(mount.length)
+  const method = request.method.toUpperCase()
+  const user = await config.user(request)
+  for (const [routeMethod, pattern, handler] of routes) {
+    const match = routeMethod === method ? pattern.exec(path) : null
+    if (match) return handler({ user, request, query: url.searchParams, match })
+  }
+  throw notFound(`${method} ${path}`)
+}
+
+/** The first capture of a route match, decoded. */
+function decoded(match: RegExpExecArray): string {
+  try {
+    return decodeURIComponent(match[1] ?? '')
+  } catch {
+    throw notFound(match[0])
+  }
 }

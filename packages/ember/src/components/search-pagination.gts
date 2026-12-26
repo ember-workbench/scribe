@@ -1,9 +1,11 @@
 import Component from '@glimmer/component'
-import { fn } from '@ember/helper'
+import { fn, hash } from '@ember/helper'
 import { on } from '@ember/modifier'
 import { Pagination } from '@ember-joinery/ember'
 import type { SearchState } from '../search-state.ts'
 import { pageItems } from '../page-items.ts'
+import { t } from '../i18n.ts'
+import { messages } from '../messages.ts'
 
 export interface SearchPaginationSignature {
   Args: {
@@ -46,7 +48,7 @@ export default class SearchPagination extends Component<SearchPaginationSignatur
   <template>
     {{#if this.isShown}}
       <Pagination
-        @label={{if @label @label 'Search result pages'}}
+        @label={{if @label @label (t messages.paginationLabel)}}
         data-test-scribe-search-pagination
         data-state='page-{{@state.page}}'
         ...attributes
@@ -70,7 +72,7 @@ export default class SearchPagination extends Component<SearchPaginationSignatur
                   @as='button'
                   @isActive={{item.isCurrent}}
                   type='button'
-                  aria-label='Page {{item.page}}'
+                  aria-label={{t messages.pageLabel (hash page=item.page)}}
                   {{on 'click' (fn this.go item.page)}}
                 >{{item.page}}</p.Link>
               {{/if}}

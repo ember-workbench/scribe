@@ -24,16 +24,22 @@ module Scribe
     extend ActiveSupport::Concern
 
     class_methods do
-      def scribe_commands(**options) = around_action(:scribe_command, **options)
+      def scribe_commands(**options)
+        around_action(:scribe_command, **options)
+      end
     end
 
     private
 
     # The version of `If-Match`, or nil for no check.
-    def scribe_if_match = @scribe_headers&.dig(:if_match)
+    def scribe_if_match
+      @scribe_headers&.dig(:if_match)
+    end
 
     # Raises `Scribe::Stale` (a 409 answer) when `If-Match` names another version of the record.
-    def scribe_check_version!(instance) = Log.check_version!(instance, scribe_if_match)
+    def scribe_check_version!(instance)
+      Log.check_version!(instance, scribe_if_match)
+    end
 
     def scribe_command(&action)
       @scribe_headers = Headers.from_request(request)
@@ -41,32 +47,43 @@ module Scribe
       return action.call unless command
 
       actor = Scribe.config.user_id.call(Scribe.config.current_user.call(self))
-      client_id = @scribe_headers[:client_id]
-      reply = Reply.for(actor, client_id)
+      reply = Reply.for(actor, @scribe_headers[:client_id])
       return scribe_replay(reply) if reply
 
       seq = scribe_transaction(command, actor, &action)
       response.headers[Headers::SEQ] = seq.to_s if seq
-      if client_id && response.successful?
-        Reply.create!(actor_id: actor, client_id: client_id, status: response.status,
-                      content_type: response.media_type, body: response.body, seq: seq)
-      end
     rescue HttpError => e
       scribe_render_errors(e)
     rescue Stale => e
       scribe_render_errors(e.to_http)
     end
 
+    # The host can have a transaction open. With the savepoint, the rollback works there too.
     def scribe_transaction(command, actor, &action)
       seq = nil
-      LogEntry.transaction do
-        _, seq = Log.open(command_id: command[:id], scope: command[:scope], actor: actor,
-                          group: @scribe_headers[:group], client_id: @scribe_headers[:client_id], &action)
-        unless response.successful?
-          seq = nil
-          raise ActiveRecord::Rollback
-        end
+      LogEntry.transaction(requires_new: true) do
+        seq = scribe_log_open(command, actor, &action)
+        raise ActiveRecord::Rollback unless response.successful?
+
+        scribe_keep_reply(actor, seq)
       end
+      response.successful? ? seq : nil
+    end
+
+    # Keeps the answer for a retry, in the transaction of the write. So a retry that runs at the
+    # same time as the first request fails on the unique index, and it applies nothing. This is
+    # only for a user with an id: the index permits more than one row with no actor.
+    def scribe_keep_reply(actor, seq)
+      client_id = @scribe_headers[:client_id]
+      return unless client_id
+
+      Reply.create!(actor_id: actor, client_id: client_id, status: response.status,
+                    content_type: response.media_type, body: response.body, seq: seq)
+    end
+
+    def scribe_log_open(command, actor, &action)
+      _, seq = Log.open(command_id: command[:id], scope: command[:scope], actor: actor,
+                        group: @scribe_headers[:group], client_id: @scribe_headers[:client_id], &action)
       seq
     end
 

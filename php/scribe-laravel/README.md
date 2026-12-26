@@ -5,7 +5,7 @@ search keys and indexers.
 
 This is not `knuckleswtf/scribe`, the Laravel API documentation package.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.
 
 ## Install
 

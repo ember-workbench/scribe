@@ -1,0 +1,23 @@
+{
+  "slug": "scribe",
+  "name": "Scribe",
+  "links": [
+    ["Guide", "guide/"],
+    ["Stories", "stories/"],
+    ["GitHub", "https://github.com/ember-workbench/scribe"],
+    ["llms.txt", "llms.txt"]
+  ],
+  "targets": [
+    {
+      "type": "html",
+      "root": "docs/site",
+      "pages": ["index.html"]
+    },
+    {
+      "type": "gts",
+      "file": "docs-app/app/components/workbench-footer.gts",
+      "base": "https://ember-workbench.dev/scribe/",
+      "css": "docs-app/app/styles/workbench-footer.css"
+    }
+  ]
+}

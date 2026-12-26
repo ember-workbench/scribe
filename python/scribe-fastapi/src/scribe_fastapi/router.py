@@ -16,11 +16,12 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
+from sqlalchemy.exc import DataError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from ._core.commands import Registry, registry
 from ._core.log import OpenCommand, opened
-from ._core.protocol import HEADER_SEQ, MEDIA_TYPE, ScribeError, Stale, read_headers
+from ._core.protocol import HEADER_SEQ, MEDIA_TYPE, ScribeError, Stale, invalid, read_headers
 from ._core.search import SearchIndex
 from ._core.service import Config, Jobs, Reply, Service
 from ._core.tokens import TokenConfig
@@ -70,7 +71,11 @@ def _execute(session: Session) -> Callable[[str, dict[str, Any]], list[dict[str,
     """Runs one search statement with the driver (psycopg): the SQL has `%(name)s` parameters."""
 
     def execute(sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-        result = session.connection().exec_driver_sql(sql, params)
+        try:
+            result = session.connection().exec_driver_sql(sql, params)
+        except (DataError, ProgrammingError) as caught:
+            # A value that the column cannot have, for example a text for an integer.
+            raise invalid("The search failed", detail=str(caught.orig)) from caught
         return [dict(row) for row in result.mappings()]
 
     return execute
@@ -85,6 +90,7 @@ class Scribe:
     database of `session_factory`.
     """
 
+    # skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
     def __init__(
         self,
         *,
@@ -183,6 +189,21 @@ class Scribe:
 
         return router
 
+    def _open_command(
+        self, request: Request, headers: Any, user: Any, store: SqlStore
+    ) -> OpenCommand | None:
+        if headers.command is None or request.method in ("GET", "HEAD"):
+            return None
+        return OpenCommand(
+            store,
+            command=headers.command.id,
+            scope=headers.command.scope or "",
+            actor=self.config.actor(user),
+            group=headers.group,
+            client_id=headers.client_id,
+            if_match=headers.if_match,
+        )
+
     def _write_dependency(
         self, get_user: Callable[..., Any]
     ) -> Callable[..., AsyncIterator[Write]]:
@@ -201,24 +222,14 @@ class Scribe:
                 response.headers[HEADER_SEQ] = str(seq)
 
             store = SqlStore(session, on_append)
-            command = None
             try:
-                if headers.command is not None and request.method not in ("GET", "HEAD"):
-                    command = OpenCommand(
-                        store,
-                        command=headers.command.id,
-                        scope=headers.command.scope or "",
-                        actor=self.config.actor(user),
-                        group=headers.group,
-                        client_id=headers.client_id,
-                        if_match=headers.if_match,
+                command = self._open_command(request, headers, user, store)
+                if command is not None and headers.client_id:
+                    seq = await run_in_threadpool(
+                        store.logged_retry, command.actor, headers.client_id
                     )
-                    if headers.client_id:
-                        seq = await run_in_threadpool(
-                            store.logged_retry, command.actor, headers.client_id
-                        )
-                        if seq is not None:
-                            raise Retry(seq)
+                    if seq is not None:
+                        raise Retry(seq)
                 if command is None:
                     yield Write(session, None)
                 else:

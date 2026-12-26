@@ -3,7 +3,7 @@
 The Elasticsearch and OpenSearch adapter for Scribe. It calls the REST API with `fetch`. It does
 not use a client library.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.
 
 ## Use it through a proxy only
 

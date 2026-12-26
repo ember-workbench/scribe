@@ -32,3 +32,6 @@ ruby/*/*.gem
 __pycache__/
 .pytest_cache/
 vendor/
+
+# Built by packages/cli/lib/build-registry.mjs (the build and prepack scripts of @scribe-ts/cli).
+packages/cli/registry/

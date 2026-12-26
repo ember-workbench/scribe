@@ -7,7 +7,8 @@ import {
   type SearchQuery,
   type SearchResult,
 } from '@scribe-ts/core'
-import { SearchState } from '../src/search-state.ts'
+import { Machine } from '@switchyard-ts/core'
+import { SearchPhase, SearchState } from '../src/search-state.ts'
 
 interface Book extends Doc {
   title: string
@@ -139,6 +140,22 @@ describe('SearchState', () => {
     await settle()
     expect(state.status).toBe('ready')
     expect(state.error).toBeNull()
+  })
+
+  it('keeps its status in a Switchyard machine', async () => {
+    const state = make()
+    expect(state.machine).toBeInstanceOf(Machine)
+    expect(state.machine.state).toBe(SearchPhase.Loading)
+    provider.last().reject(new SearchError('auth', 'Bad key', { provider: 'manual' }))
+    await settle()
+    expect(state.machine.state).toBe(SearchPhase.Error)
+    state.retry()
+    expect(state.machine.state).toBe(SearchPhase.Loading)
+    expect(state.isLoading).toBe(true)
+    provider.last().resolve(result(['Emma']))
+    await settle()
+    expect(state.machine.state).toBe(SearchPhase.Ready)
+    expect(state.isLoading).toBe(false)
   })
 
   it('gives a network SearchError for an error that is not a SearchError', async () => {

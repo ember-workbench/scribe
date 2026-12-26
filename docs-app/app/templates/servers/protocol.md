@@ -2,7 +2,7 @@
 
 All Scribe servers use the same protocol. The palette and the commands client use it too. This
 page is a short guide. The contract is
-[docs/protocol.md](https://github.com/joegaudet/scribe/blob/main/docs/protocol.md), and the
+[docs/protocol.md](https://github.com/ember-workbench/scribe/blob/main/docs/protocol.md), and the
 `@scribe-ts/protocol` package has its types in TypeScript. Read the contract before you write a
 server or a client.
 

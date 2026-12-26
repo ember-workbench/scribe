@@ -14,4 +14,4 @@ import { logged } from '@scribe-ts/next'
 export const PATCH = logged(server, async request => updateNote(request))
 ```
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.

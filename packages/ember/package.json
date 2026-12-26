@@ -1,16 +1,16 @@
 {
   "name": "@scribe-ts/ember",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Scribe for Ember: the <Search> component and its parts, the search resource, the URL helper and the WarpDrive helper.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/scribe.git",
+    "url": "git+https://github.com/ember-workbench/scribe.git",
     "directory": "packages/ember"
   },
-  "homepage": "https://joegaudet.com/scribe/",
-  "bugs": "https://github.com/joegaudet/scribe/issues",
+  "homepage": "https://ember-workbench.dev/scribe/",
+  "bugs": "https://github.com/ember-workbench/scribe/issues",
   "keywords": [
     "ember-addon",
     "ember",
@@ -21,6 +21,10 @@
     ".": {
       "types": "./declarations/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./messages": {
+      "types": "./declarations/messages.d.ts",
+      "default": "./dist/messages.js"
     },
     "./addon-main.js": "./addon-main.cjs"
   },
@@ -49,6 +53,8 @@
     "@scribe-ts/core": "workspace:*",
     "@ember-joinery/ember": "^1.0.1",
     "@ember/test-waiters": "^4.1.2",
+    "@switchyard-ts/core": ">=0.5.0 <0.9.0",
+    "@switchyard-ts/ember": ">=0.5.0 <0.9.0",
     "ember-modifier": "^4.3.0",
     "@embroider/addon-shim": "^1.10.3",
     "decorator-transforms": "^2.4.0"
@@ -71,6 +77,7 @@
     "@rollup/plugin-babel": "^7.1.0",
     "babel-plugin-ember-template-compilation": "^4.0.1",
     "ember-source": "~7.3.0",
+    "msgid": "^1.0.0",
     "rollup": "^4.64.6",
     "typescript": "~6.0.3"
   },

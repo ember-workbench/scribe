@@ -64,9 +64,18 @@ function negate(filter: Filter): Filter {
   return { ...filter, op: INVERSE[filter.op] } as Filter
 }
 
-// Backticks keep commas, spaces and brackets in a string value.
-const literal = (value: string | number | boolean) =>
-  typeof value === 'string' ? `\`${value}\`` : String(value)
+/**
+ * Backticks keep commas, spaces and brackets in a text value. A backtick in the text ends the
+ * quoted part, and the rest is filter syntax. So a text with a backtick is refused.
+ */
+function literal(value: string | number | boolean): string {
+  if (typeof value !== 'string') return String(value)
+  if (value.includes('`'))
+    throw new SearchError('bad-query', 'typesense: a text in a filter cannot have a backtick.', {
+      provider: NAME,
+    })
+  return `\`${value}\``
+}
 
 const OPS = {
   eq: ':=',
@@ -118,54 +127,122 @@ interface TypesenseResult {
   search_time_ms?: number
 }
 
+/** The filter, facet, sort and typo parameters of a query. */
+function filterParams(query: SearchQuery) {
+  return {
+    ...(query.filter ? { filter_by: filterBy(query.filter) } : {}),
+    ...(query.facets?.length ? { facet_by: query.facets.join(',') } : {}),
+    ...(query.sort?.length
+      ? { sort_by: query.sort.map(s => `${s.field}:${s.direction}`).join(',') }
+      : {}),
+    ...(query.typo === false ? { num_typos: 0 } : {}),
+  }
+}
+
+/** `query_by` is not sent for a pure vector search. */
+function queryByParam(fields: string[] | undefined, vectorOnly: boolean) {
+  return fields && !vectorOnly ? { query_by: fields.join(',') } : {}
+}
+
+function highlightParams(query: SearchQuery, fields: string[] | undefined) {
+  const highlight = query.highlight === false ? [] : (query.highlight ?? fields ?? [])
+  return {
+    highlight_fields: highlight.length ? highlight.join(',') : 'none',
+    highlight_full_fields: highlight.join(','),
+    highlight_start_tag: PRE,
+    highlight_end_tag: POST,
+  }
+}
+
+function pageParams(query: SearchQuery) {
+  return { page: query.page ?? 1, per_page: query.perPage ?? 20 }
+}
+
+function toHighlights(hit: TypesenseHit): Record<string, HighlightPart[]> {
+  return Object.fromEntries(
+    Object.entries(hit.highlight ?? {}).flatMap(([field, h]) => {
+      const value = h.value ?? h.snippet
+      return typeof value === 'string' ? [[field, highlightParts(value)]] : []
+    }),
+  )
+}
+
+function toFacets(raw: TypesenseResult) {
+  return Object.fromEntries(
+    (raw.facet_counts ?? []).map(f => [
+      f.field_name,
+      f.counts.map(c => ({ value: c.value, count: c.count })),
+    ]),
+  )
+}
+
+function toResult(raw: TypesenseResult, perPage: number): SearchResult {
+  if (raw.code && raw.code >= 300)
+    throw new SearchError(SearchError.kindOf(raw.code), `typesense: ${raw.error}`, {
+      provider: NAME,
+      status: raw.code,
+      raw,
+    })
+  return {
+    hits: raw.hits.map(hit => ({
+      id: hit.document.id,
+      document: hit.document,
+      score: hit.vector_distance ?? hit.text_match ?? null,
+      highlights: toHighlights(hit),
+      raw: hit,
+    })),
+    total: raw.found,
+    totalExact: true,
+    page: raw.page,
+    perPage,
+    facets: toFacets(raw),
+    tookMs: raw.search_time_ms ?? null,
+    raw,
+  }
+}
+
 export function typesense(options: TypesenseOptions): SearchProvider {
   const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args))
   const vectorField = options.vectorField ?? 'embedding'
   const base = options.baseUrl.replace(/\/$/, '')
 
+  /**
+   * The embed call for a query with `semantic` and no vector. It is not an `async` function, so
+   * the refusal is thrown in the tick of the call.
+   */
+  function embedded(query: SearchQuery): Promise<number[]> {
+    if (!options.embed) throw SearchError.unsupported(NAME, 'vector')
+    return options.embed(query.q)
+  }
+
   async function params(index: string, query: SearchQuery) {
     const fields = query.fields ?? options.queryBy?.[index]
-    const highlight = query.highlight === false ? [] : (query.highlight ?? fields ?? [])
-    const perPage = query.perPage ?? 20
-    let vector = query.semantic?.vector
-    if (query.semantic && !vector) {
-      if (!options.embed) throw SearchError.unsupported(NAME, 'vector')
-      vector = await options.embed(query.q)
-    }
-    const hybrid = vector && query.q !== ''
-    const alpha = query.semantic?.ratio ?? options.alpha ?? 0.3
+    // Wait only for the embed call: the other parameters are read in this tick, as before.
+    const vector = query.semantic?.vector || (query.semantic ? await embedded(query) : undefined)
     return {
       collection: index,
       q: query.q === '' ? '*' : query.q,
-      ...(fields && !(vector && !hybrid) ? { query_by: fields.join(',') } : {}),
-      ...(query.filter ? { filter_by: filterBy(query.filter) } : {}),
-      ...(query.facets?.length ? { facet_by: query.facets.join(',') } : {}),
-      ...(query.sort?.length
-        ? { sort_by: query.sort.map(s => `${s.field}:${s.direction}`).join(',') }
-        : {}),
-      ...(query.typo === false ? { num_typos: 0 } : {}),
-      ...(vector
-        ? {
-            vector_query: `${vectorField}:(${JSON.stringify(vector)}${hybrid ? `, alpha:${alpha}` : ''})`,
-          }
-        : {}),
-      highlight_fields: highlight.length ? highlight.join(',') : 'none',
-      highlight_full_fields: highlight.join(','),
-      highlight_start_tag: PRE,
-      highlight_end_tag: POST,
+      ...queryByParam(fields, Boolean(vector) && query.q === ''),
+      ...filterParams(query),
+      ...vectorParam(vector, query),
+      ...highlightParams(query, fields),
       exclude_fields: vectorField,
-      page: query.page ?? 1,
-      per_page: perPage,
+      ...pageParams(query),
     }
   }
 
-  async function multi(requests: SearchRequest[]): Promise<SearchResult[]> {
-    const searches = await Promise.all(requests.map(r => params(r.index, r.query)))
+  /** Typed words and a vector are a hybrid search, and only that search has an `alpha`. */
+  function vectorParam(vector: number[] | undefined, query: SearchQuery) {
+    if (!vector) return {}
+    const alpha = query.semantic?.ratio ?? options.alpha ?? 0.3
+    const weight = query.q === '' ? '' : `, alpha:${alpha}`
+    return { vector_query: `${vectorField}:(${JSON.stringify(vector)}${weight})` }
+  }
+
+  async function request(searches: unknown[], signal: AbortSignal | undefined): Promise<Response> {
     const key = typeof options.apiKey === 'function' ? await options.apiKey() : options.apiKey
-    const signal = requests.find(r => r.query.signal)?.query.signal
-    let response: Response
     try {
-      response = await send(`${base}/multi_search`, {
+      return await send(`${base}/multi_search`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -178,49 +255,27 @@ export function typesense(options: TypesenseOptions): SearchProvider {
       if (signal?.aborted) throw cause
       throw new SearchError('network', 'typesense: the request failed.', { provider: NAME, cause })
     }
-    const body = (await response.json().catch(() => undefined)) as
-      { message?: string; results?: TypesenseResult[] } | undefined
+  }
+
+  async function post(searches: unknown[], signal: AbortSignal | undefined) {
+    const response = await request(searches, signal)
+    const body = (await response.json().catch((cause: unknown) => {
+      if (signal?.aborted) throw cause
+    })) as { message?: string; results?: TypesenseResult[] } | undefined
     if (!response.ok || !body?.results)
       throw new SearchError(
         SearchError.kindOf(response.status),
         `typesense: ${body?.message ?? `HTTP ${response.status}`}`,
         { provider: NAME, status: response.status, raw: body },
       )
-    return body.results.map((raw, i) => {
-      if (raw.code && raw.code >= 300)
-        throw new SearchError(SearchError.kindOf(raw.code), `typesense: ${raw.error}`, {
-          provider: NAME,
-          status: raw.code,
-          raw,
-        })
-      const search = searches[i]
-      return {
-        hits: raw.hits.map(hit => ({
-          id: hit.document.id,
-          document: hit.document,
-          score: hit.vector_distance ?? hit.text_match ?? null,
-          highlights: Object.fromEntries(
-            Object.entries(hit.highlight ?? {}).flatMap(([field, h]) => {
-              const value = h.value ?? h.snippet
-              return typeof value === 'string' ? [[field, highlightParts(value)]] : []
-            }),
-          ),
-          raw: hit,
-        })),
-        total: raw.found,
-        totalExact: true,
-        page: raw.page,
-        perPage: search?.per_page ?? 20,
-        facets: Object.fromEntries(
-          (raw.facet_counts ?? []).map(f => [
-            f.field_name,
-            f.counts.map(c => ({ value: c.value, count: c.count })),
-          ]),
-        ),
-        tookMs: raw.search_time_ms ?? null,
-        raw,
-      }
-    })
+    return body.results
+  }
+
+  async function multi(requests: SearchRequest[]): Promise<SearchResult[]> {
+    const searches = await Promise.all(requests.map(r => params(r.index, r.query)))
+    const signal = requests.find(r => r.query.signal)?.query.signal
+    const results = await post(searches, signal)
+    return results.map((raw, i) => toResult(raw, searches[i]?.per_page ?? 20))
   }
 
   return {

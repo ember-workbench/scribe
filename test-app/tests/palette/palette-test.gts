@@ -1,6 +1,8 @@
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { render, settled, triggerKeyEvent } from '@ember/test-helpers'
+import { on } from '@ember/modifier'
+import { Button } from '@ember-joinery/ember'
 import Service, { service } from '@ember/service'
 import { ember } from '@harnessed-ts/ember'
 import {
@@ -13,13 +15,20 @@ import {
   commandContext,
   isMac,
 } from '@scribe-ts/palette'
-import { testId } from '@harnessed-ts/core'
+import { role, testId } from '@harnessed-ts/core'
 import { PaletteHarness, ScribeHarness } from '@scribe-ts/test-support'
 import { RunLog, books, localCommands, notesServer } from './fixtures.ts'
 
 /** The run runs in the page. */
 const runsOf = () => ScribeHarness.at(ember(), testId('runs'))
 const mod = () => (isMac() ? { metaKey: true } : { ctrlKey: true })
+
+/** The page: the text of the element that has the focus. */
+class FocusHarness extends ScribeHarness {
+  async focused(): Promise<string | null> {
+    return document.activeElement?.textContent?.trim() ?? null
+  }
+}
 
 module('Palette | CommandPalette', function (hooks) {
   setupRenderingTest(hooks)
@@ -59,6 +68,26 @@ module('Palette | CommandPalette', function (hooks) {
     palette.open()
     await h.sections.should.include('Recent')
     await runsOf().text.should.equal('theme.toggle')
+  })
+
+  test('names the input "Search commands"', async function () {
+    const palette = new PaletteMachine({ commands: localCommands() })
+    await render(<template><CommandPalette @palette={{palette}} /></template>)
+    palette.open()
+    await settled()
+    const input = ScribeHarness.at(ember(), role('combobox', { name: 'Search commands' }))
+    await input.should.not.be.absent()
+  })
+
+  test('names the input with @label', async function () {
+    const palette = new PaletteMachine({ commands: localCommands() })
+    await render(
+      <template><CommandPalette @palette={{palette}} @label="Search the guide" /></template>,
+    )
+    palette.open()
+    await settled()
+    const input = ScribeHarness.at(ember(), role('combobox', { name: 'Search the guide' }))
+    await input.should.not.be.absent()
   })
 
   test('shows the key labels and the kind of each item', async function () {
@@ -250,5 +279,21 @@ module('Palette | CommandPalette', function (hooks) {
     await settled()
     await h.choose('Open a note')
     await h.labels.should.eql(['Alpha', 'Beta', 'Gamma'])
+  })
+
+  test('gives the focus back when it closes, also when a button opened it', async function () {
+    const palette = new PaletteMachine({ commands: localCommands() })
+    const open = () => palette.open()
+    await render(
+      <template>
+        <Button {{on "click" open}}>Open</Button><CommandPalette @palette={{palette}} />
+      </template>,
+    )
+    await ScribeHarness.at(ember(), role('button', { name: 'Open' })).self.click()
+    const h = new PaletteHarness(ember())
+    await h.state.should.equal('commands')
+    await h.press('Escape')
+    await h.should.be.absent()
+    await new FocusHarness(ember()).focused.should.equal('Open')
   })
 })

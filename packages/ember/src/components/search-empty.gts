@@ -1,5 +1,8 @@
 import type { TOC } from '@ember/component/template-only'
+import { hash } from '@ember/helper'
 import { Empty } from '@ember-joinery/ember'
+import { t } from '../i18n.ts'
+import { messages } from '../messages.ts'
 import type { SearchState } from '../search-state.ts'
 
 export interface SearchEmptySignature {
@@ -17,12 +20,12 @@ const SearchEmpty: TOC<SearchEmptySignature> = <template>
         {{yield}}
       {{else}}
         <e.Header>
-          <e.Title>No results</e.Title>
+          <e.Title>{{t messages.emptyTitle}}</e.Title>
           <e.Description>
             {{#if @state.q}}
-              No result matches “{{@state.q}}”.
+              {{t messages.emptyQuery (hash q=@state.q)}}
             {{else}}
-              No result matches the filters.
+              {{t messages.emptyFilters}}
             {{/if}}
           </e.Description>
         </e.Header>

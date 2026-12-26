@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SearchError } from '@scribe-ts/core'
+import { SearchError, type Filter } from '@scribe-ts/core'
 import { algolia, algoliaFilters } from '../src/index.ts'
 
 function canned(status: number, body: unknown) {
@@ -41,7 +41,86 @@ describe('algoliaFilters', () => {
   })
 })
 
+describe('algoliaFilters, the other branches', () => {
+  const a = { field: 'g', op: 'eq', value: 'a' } as const
+
+  it('negates and, a double not and in', () => {
+    expect(algoliaFilters({ not: { and: [a, { not: a }] } })).toBe('(NOT g:"a" OR g:"a")')
+    expect(algoliaFilters({ not: { field: 'g', op: 'in', value: ['a'] } })).toBe('(NOT g:"a")')
+  })
+
+  it('joins or', () => {
+    expect(algoliaFilters({ or: [a, a] })).toBe('(g:"a" OR g:"a")')
+  })
+
+  it('refuses a range on text, and a list for an operator of one value', () => {
+    expect(() => algoliaFilters({ field: 'g', op: 'lt', value: 'a' })).toThrow(
+      new SearchError('bad-query', 'algolia: lt needs a number.', { provider: 'algolia' }),
+    )
+    const list = JSON.parse('{"field":"g","op":"eq","value":["a"]}') as Filter
+    expect(() => algoliaFilters(list)).toThrow(new TypeError('eq takes one value.'))
+  })
+})
+
 describe('algolia()', () => {
+  it('sends the filter, the facets and the highlight fields only when the query has them', async () => {
+    const { calls, fetch } = canned(200, EMPTY)
+    const provider = algolia({ baseUrl: '/p/', fetch })
+    await provider.search('b', {
+      q: '',
+      fields: ['title'],
+      highlight: false,
+      facets: ['g'],
+      filter: { field: 'g', op: 'eq', value: 'a' },
+    })
+    await provider.search('b', { q: '', facets: [] })
+    expect(calls[0]?.url).toBe('/p/1/indexes/b/query')
+    expect(bodyOf(calls[0])).toMatchObject({
+      attributesToHighlight: [],
+      facets: ['g'],
+      filters: 'g:"a"',
+    })
+    expect(bodyOf(calls[1])).toEqual({
+      query: '',
+      highlightPreTag: '\uE000',
+      highlightPostTag: '\uE001',
+      page: 0,
+      hitsPerPage: 20,
+    })
+  })
+
+  it('takes the key from a function, and sends an empty application id when there is none', async () => {
+    const { calls, fetch } = canned(200, EMPTY)
+    await algolia({ baseUrl: '', apiKey: () => Promise.resolve('k2'), fetch }).search('b', {
+      q: '',
+    })
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('x-algolia-api-key')).toBe('k2')
+    expect(headers.get('x-algolia-application-id')).toBe('')
+  })
+
+  it('passes the signal, and gives the reason of an abort of the request', async () => {
+    const stop = new AbortController()
+    const reason = new Error('stopped')
+    const signals: unknown[] = []
+    const fetch = (_url: string | URL | Request, init?: RequestInit) => {
+      signals.push(init?.signal)
+      stop.abort(reason)
+      return Promise.reject(reason)
+    }
+    const search = algolia({ baseUrl: '', fetch }).search('b', { q: '', signal: stop.signal })
+    await expect(search).rejects.toBe(reason)
+    expect(signals).toEqual([stop.signal])
+  })
+
+  it('gives the HTTP status when the error answer has no message', async () => {
+    const { fetch } = canned(500, {})
+    await expect(algolia({ baseUrl: '', fetch }).search('b', { q: '' })).rejects.toMatchObject({
+      kind: 'engine',
+      message: 'algolia: HTTP 500',
+    })
+  })
+
   it('sends the application id and key, and a 0-based page', async () => {
     const { calls, fetch } = canned(200, EMPTY)
     const provider = algolia({ appId: 'APP', apiKey: 'k', fetch })
@@ -149,5 +228,26 @@ describe('algolia()', () => {
     const error = await down.search('books', { q: '' }).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(SearchError)
     expect((error as SearchError).kind).toBe('network')
+  })
+
+  it('throws an engine SearchError for an answer with no JSON', async () => {
+    const fetch = () => Promise.resolve(new Response('<html>', { status: 200 }))
+    await expect(algolia({ baseUrl: '', fetch }).search('books', { q: '' })).rejects.toMatchObject({
+      name: 'SearchError',
+      kind: 'engine',
+      status: 200,
+    })
+  })
+
+  it('gives the reason of the abort when the signal stops the read of the answer', async () => {
+    const stop = new AbortController()
+    const reason = new Error('stopped')
+    const response = new Response('{}')
+    response.json = () => {
+      stop.abort(reason)
+      return Promise.reject(reason)
+    }
+    const provider = algolia({ baseUrl: '', fetch: () => Promise.resolve(response) })
+    await expect(provider.search('books', { q: '', signal: stop.signal })).rejects.toBe(reason)
   })
 })

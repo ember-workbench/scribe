@@ -9,4 +9,4 @@ app.all('/scribe/*', scribe(server)) // the Scribe routes
 app.patch('/notes/:id', scribeWrites(server), updateNote) // a logged write
 ```
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.

@@ -41,16 +41,17 @@ module Scribe
       text = value.to_s.strip
       return nil if text.empty? || text == "*"
 
-      weak = text.start_with?("W/")
-      bare = text.delete_prefix("W/")
-      quoted = bare.length > 1 && bare.start_with?('"') && bare.end_with?('"')
       match = VERSION.match(text)
-      # A quote on one side only is malformed. A weak tag must have quotes.
-      if !match || bare.start_with?('"') != bare.end_with?('"') || (weak && !quoted)
-        raise BadHeader.new(IF_MATCH, 'Expected a version: 2, "2" or W/"2".')
-      end
+      raise BadHeader.new(IF_MATCH, 'Expected a version: 2, "2" or W/"2".') unless match && quoted_well?(text)
 
       match[1].to_i
+    end
+
+    # A quote on one side only is malformed. A weak tag must have quotes.
+    def quoted_well?(text)
+      bare = text.delete_prefix("W/")
+      opened = bare.start_with?('"')
+      opened == bare.end_with?('"') && (opened || !text.start_with?("W/"))
     end
 
     def parse_uuid(header, value)
@@ -65,22 +66,24 @@ module Scribe
     # one error of the 400 answer.
     def read(get)
       errors = []
-      attempt = lambda do |parse|
-        parse.call
-      rescue BadHeader => e
-        errors << e.to_error
-        nil
-      end
       value = {
-        command: attempt.call(-> { parse_command(get.call(COMMAND.downcase)) }),
-        group: attempt.call(-> { parse_uuid(GROUP, get.call(GROUP.downcase)) }),
-        client_id: attempt.call(-> { parse_uuid(CLIENT_ID, get.call(CLIENT_ID.downcase)) }),
-        if_match: attempt.call(-> { parse_if_match(get.call(IF_MATCH.downcase)) })
+        command: attempt(errors) { parse_command(get.call(COMMAND.downcase)) },
+        group: attempt(errors) { parse_uuid(GROUP, get.call(GROUP.downcase)) },
+        client_id: attempt(errors) { parse_uuid(CLIENT_ID, get.call(CLIENT_ID.downcase)) },
+        if_match: attempt(errors) { parse_if_match(get.call(IF_MATCH.downcase)) }
       }
       raise HttpError.new(400, errors) if errors.any?
 
       value
     end
+
+    def attempt(errors)
+      yield
+    rescue BadHeader => e
+      errors << e.to_error
+      nil
+    end
+    private_class_method :attempt, :quoted_well?
 
     # The headers of a Rails request.
     def from_request(request)

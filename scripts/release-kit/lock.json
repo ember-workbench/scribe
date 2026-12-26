@@ -1,0 +1,15 @@
+{
+  "source": "https://raw.githubusercontent.com/joegaudet/joegaudet.github.io/master/ember-workbench/release-kit/",
+  "files": {
+    "README.md": "cc186decd8c40a458429738d5e4329dfb22a0df3ebe6ef2136d1d6823b03a218",
+    "audit.mjs": "b98935ceb85668a2e1e35c4922c7bde6b8cc167b2e5b5f663825297701c35f22",
+    "claim.mjs": "32131589e290e7caaa4beba5fe14eb420aa97560d5d3b2649fd3d8dd3b4b324c",
+    "publish-plan.mjs": "9f715b58eea935b27867db7012480b8a6f80c0b74cfdbddf4e5ba0bd1bee2ae8",
+    "publish.mjs": "80537559c561e666b74830c9af7a25df6da3840bf15cf9fa32473b4e5beb7a11",
+    "registry.mjs": "e41d7df860ec0afc83d58b0837f7f58d5b9ca70b404d09a253d3cc990e3bef7e",
+    "release-kit.mjs": "56be7a5a0629fe91bda69f4e3aca9aef3b2cadf6e9f543b6ef0780995212abc9",
+    "templates/release.yml": "b62eb127ecdc94ce61879280803b95594742ea2b0be5aebe8228fe09f9d864d9",
+    "trust.mjs": "82ce0b7a370f5602961632dff3656a26f6ba000770abec085dca92a8e5c8c81b",
+    "unpublished.mjs": "ddbdc4aa65b57c1d067831993f0fb54f4cc253a65c6d4d078e38284f0b194385"
+  }
+}

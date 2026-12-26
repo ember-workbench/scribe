@@ -1,0 +1,28 @@
+# The config of the demo backend. `till gen` writes src/till.gen.ts from this file.
+# The deployed Function reads env vars with these names: Neon gives DATABASE_URL, and the
+# project settings give DEMO_JWK and DEMO_ORIGINS. So the manifest has no production
+# environment and no store references.
+version: 1
+
+environments:
+  development: { local: true }
+
+keys:
+  DATABASE_URL:
+    kind: secret
+    type: url
+    description: The Neon connection string. Neon gives it to the Function.
+    development: postgres://localhost/scribe_demo
+
+  DEMO_JWK:
+    kind: secret
+    optional: true
+    description: The private ES256 key of the Data API tokens, as a JWK with a `kid`.
+
+  DEMO_ORIGINS:
+    kind: server
+    default: ''
+    description: More origins for the CORS list, as a comma-separated list (for example a local page).
+
+gen:
+  ts: src/till.gen.ts

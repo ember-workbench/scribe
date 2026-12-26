@@ -1,4 +1,4 @@
-// The decisions behind scripts/publish.mjs, kept free of the registry, pnpm and
+// The decisions behind publish.mjs (the release kit), kept free of the registry, pnpm and
 // npm so they can be tested: what to publish, in what order, and what must not
 // be published because something it depends on did not make it.
 //
@@ -124,3 +124,8 @@ export const publishAll = async ({ packages, workspace, registry, publish, log }
 // A run that skipped anything is a failed run, even if every attempted publish
 // worked: the release is incomplete.
 export const succeeded = results => results.failed.length === 0 && results.skipped.length === 0
+
+// npm refuses `npm publish` with E_STAGE_REQUIRED when the credential may only stage: a stage-only
+// token, or a trust setting that does not allow a direct publish. `npm stage publish` then puts the
+// version in the staging area of npmjs.com, where a maintainer approves it with 2FA.
+export const stageRequired = output => /\bE_STAGE_REQUIRED\b/.test(output)

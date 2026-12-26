@@ -1,3 +1,6 @@
+// Switchyard's Ember adapter tracks the machine of `SearchState`, so a template sees each new status.
+import '@switchyard-ts/ember'
+
 export { default as Search } from './components/search.gts'
 export { default as SearchInput } from './components/search-input.gts'
 export { default as SearchResults } from './components/search-results.gts'
@@ -7,9 +10,9 @@ export { default as SearchFacets } from './components/search-facets.gts'
 export { default as SearchPagination } from './components/search-pagination.gts'
 export { default as SearchEmpty } from './components/search-empty.gts'
 export { default as SearchError } from './components/search-error.gts'
-export { ERROR_MESSAGES } from './components/messages.ts'
+export { ERROR_MESSAGES, errorMessages, messages } from './messages.ts'
 export { searchResource } from './search-resource.ts'
-export { SearchState } from './search-state.ts'
+export { SearchMachine, SearchPhase, SearchState } from './search-state.ts'
 export type { Refinements, SearchOptions, SearchParams, SearchStatus } from './search-state.ts'
 export { searchQueryParams, type SearchUrlValues } from './query-params.ts'
 export { pushHits, type PushableStore } from './push-hits.ts'

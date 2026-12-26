@@ -9,11 +9,11 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Any
 
-from django.db import connection, transaction
+from django.db import DataError, ProgrammingError, connection, transaction
 from django.http import HttpRequest, HttpResponse
 from django.views.decorators.http import require_GET, require_POST
 
-from ._core.protocol import ScribeError
+from ._core.protocol import ScribeError, invalid
 from ._core.service import Reply, Service
 from .conf import config
 from .http import body, error_response, respond
@@ -92,7 +92,11 @@ def search_tokens(service: Service, request: HttpRequest) -> Reply:
 def execute(sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
     """Runs one search statement on the default database (Postgres)."""
     with connection.cursor() as cursor:
-        cursor.execute(sql, params)
+        try:
+            cursor.execute(sql, params)
+        except (DataError, ProgrammingError) as caught:
+            # A value that the column cannot have, for example a text for an integer.
+            raise invalid("The search failed", detail=str(caught)) from caught
         columns = [column.name for column in cursor.description]
         return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 

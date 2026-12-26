@@ -1,6 +1,15 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <script>
+      if (location.hostname === 'joegaudet.com')
+        location.replace(
+          'https://ember-workbench.dev/scribe' +
+            location.pathname.slice(7) +
+            location.search +
+            location.hash,
+        )
+    </script>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Scribe: search and a command palette for Ember</title>
@@ -8,7 +17,7 @@
       name="description"
       content="Scribe is one search component with providers that you can change, a command palette with undo and history, and command servers for Rails, Django, FastAPI, Next.js, Node and Laravel."
     />
-    <link rel="canonical" href="https://joegaudet.com/scribe/" />
+    <link rel="canonical" href="https://ember-workbench.dev/scribe/" />
     <!-- Link previews (Slack, X, LinkedIn, iMessage). The source of the card is docs/social-card.html. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Scribe" />
@@ -17,8 +26,8 @@
       property="og:description"
       content="One search component, eight providers, a command palette with undo, and command servers for six back ends."
     />
-    <meta property="og:url" content="https://joegaudet.com/scribe/" />
-    <meta property="og:image" content="https://joegaudet.com/scribe/social-card.png" />
+    <meta property="og:url" content="https://ember-workbench.dev/scribe/" />
+    <meta property="og:image" content="https://ember-workbench.dev/scribe/social-card.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
@@ -44,6 +53,8 @@
     <link rel="stylesheet" href="site.css" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
+    <link rel="stylesheet" href="workbench-footer.css" />
+    <link rel="stylesheet" href="workbench-works-on.css" />
   </head>
   <body>
     <nav class="site-nav" aria-label="Site">
@@ -61,7 +72,7 @@
           <li class="wide-only"><a href="#servers">Servers</a></li>
           <li><a href="guide/">Guide</a></li>
           <li class="wide-only"><a href="stories/">Stories</a></li>
-          <li><a href="https://github.com/joegaudet/scribe">GitHub</a></li>
+          <li><a href="https://github.com/ember-workbench/scribe">GitHub</a></li>
         </ul>
       </div>
     </nav>
@@ -82,13 +93,22 @@
           </p>
           <div class="hero-actions">
             <a href="guide/" role="button">Read the guide</a>
-            <a href="https://github.com/joegaudet/scribe" role="button" class="ghost">GitHub</a>
+            <a href="https://github.com/ember-workbench/scribe" role="button" class="ghost"
+              >GitHub</a
+            >
           </div>
           <div class="install" role="group" aria-label="Install command" tabindex="0">
             <span class="prompt" aria-hidden="true">$</span>
             <code>pnpm add @scribe-ts/core @scribe-ts/ember @scribe-ts/palette</code>
           </div>
-          <p class="install-note">Ember 6.12 or later, Vite and Embroider.</p>
+          <div class="install" role="group" aria-label="Copy command" tabindex="0">
+            <span class="prompt" aria-hidden="true">$</span>
+            <code>npx @scribe-ts/cli add search</code>
+          </div>
+          <p class="install-note">
+            Install the packages, or copy the source in and own it. Ember 6.12 or later, Vite and
+            Embroider.
+          </p>
         </div>
 
         <div class="live-demo">
@@ -109,7 +129,14 @@
     <main class="container">
       <section id="search">
         <p class="eyebrow">Search</p>
-        <h2>One component, any provider</h2>
+        <h2>
+          One component, any provider<a
+            class="section-link"
+            href="#search"
+            aria-label="Link to “One component, any provider”"
+            >#</a
+          >
+        </h2>
         <p>
           <code>&lt;Search&gt;</code> yields its parts: the input, the results, the highlights, the
           facets, the pages, and the empty and error states. The parts use Joinery components. Each
@@ -136,6 +163,46 @@ const scribe = defineScribe({ books: typesense({ url, key }) })
     &lt;s.Empty /&gt; &lt;s.Error /&gt; &lt;s.Pagination /&gt;
   &lt;/Search&gt;
 &lt;/template&gt;</code></pre>
+
+        <p>
+          As with shadcn/ui, you can own the code. <code>npx @scribe-ts/cli add search</code> copies
+          the source of <code>&lt;Search&gt;</code>, its parts and its search state into your app,
+          so that you can change them. The copy still uses Joinery components and
+          <code>@scribe-ts/core</code>, and <code>SearchHarness</code> still tests it.
+        </p>
+        <div class="grid">
+          <figure>
+            <figcaption>Copy it in</figcaption>
+            <pre><code class="language-bash">$ npx @scribe-ts/cli add search
+Created app/scribe/search/index.ts
+Created app/scribe/search/components/search.gts
+Created app/scribe/search/search-resource.ts
+Created app/scribe/search/search-state.ts
+Created app/scribe/search/components/search-empty.gts
+Created app/scribe/search/i18n.ts
+Created app/scribe/search/message.ts
+Created app/scribe/search/messages.ts
+Created app/scribe/search/components/search-error.gts
+Created app/scribe/search/components/search-facets.gts
+Created app/scribe/search/components/search-highlight.gts
+Created app/scribe/search/components/search-hit.gts
+Created app/scribe/search/components/search-input.gts
+Created app/scribe/search/components/search-pagination.gts
+Created app/scribe/search/page-items.ts
+Created app/scribe/search/components/search-results.gts
+Created app/scribe/search/query-params.ts
+Created app/scribe/search/push-hits.ts</code></pre>
+          </figure>
+          <figure>
+            <figcaption>Your copy, tested by the same harness</figcaption>
+            <pre><code class="language-typescript">import { Search } from 'my-app/scribe/search'
+import { SearchHarness } from '@scribe-ts/test-support'
+
+const search = new SearchHarness(ember())
+await search.input.type('Earthsea')
+await search.results.texts.should.eql(['A Wizard of Earthsea'])</code></pre>
+          </figure>
+        </div>
 
         <h3>Eight providers</h3>
         <ul>
@@ -169,7 +236,14 @@ const scribe = defineScribe({ books: typesense({ url, key }) })
 
       <section id="palette">
         <p class="eyebrow">Command palette</p>
-        <h2>Commands, keys, steps and undo</h2>
+        <h2>
+          Commands, keys, steps and undo<a
+            class="section-link"
+            href="#palette"
+            aria-label="Link to “Commands, keys, steps and undo”"
+            >#</a
+          >
+        </h2>
         <p>
           A command is a class in a registry. Its static fields give its settings, and
           <code>@service</code> works in it. The <code>{{commandContext}}</code> modifier gives it
@@ -214,49 +288,320 @@ export const commands = new CommandRegistry([PinNote])</code></pre>
       </section>
 
       <section id="servers">
-        <p class="eyebrow">Servers</p>
-        <h2>Your back end, its own idiom</h2>
+        <p class="eyebrow">Works on</p>
+        <h2>
+          Server packages for Rails, Django, FastAPI, Laravel and Node<a
+            class="section-link"
+            href="#servers"
+            aria-label="Link to “Server packages for Rails, Django, FastAPI, Laravel and Node”"
+            >#</a
+          >
+        </h2>
         <p>
           The server lists the permitted commands, gives the options of each step and runs the
           commands. It logs each write for undo and redo. A long command is a job that the palette
           polls. The protocol is JSON:API, and one conformance suite checks the six servers over
-          HTTP.
+          HTTP. Choose your back end or your search engine.
         </p>
-        <pre><code class="language-ruby"># Rails
-class RenameNote &lt; Scribe::Command
-  id "note.rename"
-  title "Rename the note"
+        <!-- workbench-works-on: written by scripts/workbench-works-on/works-on.mjs; do not edit -->
+        <!-- prettier-ignore -->
+        <div class="wo" data-works-on="scribe" style="--wo-accent:light-dark(#4338ca,#818cf8)">
+<nav class="wo-rack" aria-label="The hosts of Scribe">
+<div class="wo-shelf">
+<p class="wo-shelf-label"><span>Command servers</span><span>8</span></p>
+<ul class="wo-gems">
+<li><a class="wo-gem" href="#servers-rails" data-host="rails" aria-current="true"><img src="https://ember-workbench.dev/images/hosts/rails.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Rails</span></a></li>
+<li><a class="wo-gem" href="#servers-django" data-host="django"><img src="https://ember-workbench.dev/images/hosts/django.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Django</span></a></li>
+<li><a class="wo-gem" href="#servers-fastapi" data-host="fastapi"><img src="https://ember-workbench.dev/images/hosts/fastapi.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">FastAPI</span></a></li>
+<li><a class="wo-gem" href="#servers-laravel" data-host="laravel"><img src="https://ember-workbench.dev/images/hosts/laravel.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Laravel</span></a></li>
+<li><a class="wo-gem" href="#servers-express" data-host="express"><img src="https://ember-workbench.dev/images/hosts/express.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Express</span></a></li>
+<li><a class="wo-gem" href="#servers-fastify" data-host="fastify"><img src="https://ember-workbench.dev/images/hosts/fastify.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Fastify</span></a></li>
+<li><a class="wo-gem" href="#servers-hono" data-host="hono"><img src="https://ember-workbench.dev/images/hosts/hono.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Hono</span></a></li>
+<li><a class="wo-gem" href="#servers-nextjs" data-host="nextjs"><img src="https://ember-workbench.dev/images/hosts/nextjs.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Next.js</span></a></li>
+</ul>
+</div>
+<div class="wo-shelf">
+<p class="wo-shelf-label"><span>Search engines</span><span>8</span></p>
+<ul class="wo-gems">
+<li><a class="wo-gem" href="#servers-postgres" data-host="postgres"><img src="https://ember-workbench.dev/images/hosts/postgres.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Postgres</span></a></li>
+<li><a class="wo-gem" href="#servers-postgrest" data-host="postgrest"><img src="https://ember-workbench.dev/images/hosts/postgrest.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">PostgREST</span></a></li>
+<li><a class="wo-gem" href="#servers-meilisearch" data-host="meilisearch"><img src="https://ember-workbench.dev/images/hosts/meilisearch.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Meilisearch</span></a></li>
+<li><a class="wo-gem" href="#servers-typesense" data-host="typesense"><img src="https://ember-workbench.dev/images/hosts/typesense.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Typesense</span></a></li>
+<li><a class="wo-gem" href="#servers-elasticsearch" data-host="elasticsearch"><img src="https://ember-workbench.dev/images/hosts/elasticsearch.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Elasticsearch</span></a></li>
+<li><a class="wo-gem" href="#servers-algolia" data-host="algolia"><img src="https://ember-workbench.dev/images/hosts/algolia.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Algolia</span></a></li>
+<li><a class="wo-gem" href="#servers-pinecone" data-host="pinecone"><img src="https://ember-workbench.dev/images/hosts/pinecone.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">Pinecone</span></a></li>
+<li><a class="wo-gem" href="#servers-browser" data-host="browser"><img src="https://ember-workbench.dev/images/hosts/browser.svg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="wo-name">In the browser</span></a></li>
+</ul>
+</div>
+</nav>
+<div class="wo-panels">
+<section class="wo-panel" id="servers-rails" data-host="rails" data-palette-section="Works on › Rails" aria-labelledby="servers-rails-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/rails.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-rails-title">Rails <span class="wo-lang">Ruby</span></h3>
+<p>The command server for Rails, with the command log and undo, the search endpoint, scoped search keys and indexers.</p></div>
+<span class="wo-status is-ok">On RubyGems · 1.0.0</span></div>
+<div class="wo-install"><code>bundle add scribe-rails</code><button type="button" class="wo-copy" data-copy="bundle add scribe-rails" hidden>Copy</button></div>
+<pre class="wo-snippet" tabindex="0"><code class="language-ruby">class RenameNote &lt; Scribe::Command
+  id &quot;note.rename&quot;
+  title &quot;Rename the note&quot;
   needs :note
-  arguments type: "object", properties: { title: { type: "string", maxLength: 80 } }, required: ["title"]
+  arguments type: &quot;object&quot;, properties: { title: { type: &quot;string&quot;, maxLength: 80 } }, required: [&quot;title&quot;]
   undoable
   policy NotePolicy, :update?
 
   def call
-    note = Note.find(context["note"])
+    note = Note.find(context[&quot;note&quot;])
     check_version!(note) # If-Match
     before = note.attributes
-    note.update!(title: arguments["title"])
+    note.update!(title: arguments[&quot;title&quot;])
     record(note, before, note.attributes)
     nil
   end
 end</code></pre>
-        <pre><code class="language-python"># Django (FastAPI has the same class)
-@registry.register
+<ul class="wo-links">
+<li><a href="https://rubygems.org/gems/scribe-rails"><code>scribe-rails</code> on RubyGems</a></li>
+<li><a href="guide/servers/rails.md">Guide: Rails</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/ruby/scribe-rails">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-django" data-host="django" data-palette-section="Works on › Django" aria-labelledby="servers-django-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/django.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-django-title">Django <span class="wo-lang">Python</span></h3>
+<p>The command server for Django, with the command log and undo, the search view, scoped search keys and indexers.</p></div>
+<span class="wo-status is-ok">On PyPI · 1.0.0</span></div>
+<div class="wo-install"><code>pip install scribe-django</code><button type="button" class="wo-copy" data-copy="pip install scribe-django" hidden>Copy</button></div>
+<pre class="wo-snippet" tabindex="0"><code class="language-python">@registry.register
 class RenameNote(Command):
-    id = "note.rename"
-    title = "Rename the note"
-    needs = ["note"]
-    arguments = {"type": "object", "properties": {"title": TITLE}, "required": ["title"]}
+    id = &quot;note.rename&quot;
+    title = &quot;Rename the note&quot;
+    needs = [&quot;note&quot;]
+    arguments = {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;title&quot;: TITLE}, &quot;required&quot;: [&quot;title&quot;]}
     undoable = True
 
     def run(self, ctx: RunContext) -&gt; None:
-        note = Note.objects.get(pk=ctx.context["note"])
+        note = Note.objects.get(pk=ctx.context[&quot;note&quot;])
         check_version(note)
         before = snapshot(note)
-        note.title = ctx.args["title"]
+        note.title = ctx.args[&quot;title&quot;]
         note.version += 1
         note.save()
         record(note, before, snapshot(note))</code></pre>
+<ul class="wo-links">
+<li><a href="https://pypi.org/project/scribe-django/"><code>scribe-django</code> on PyPI</a></li>
+<li><a href="guide/servers/django.md">Guide: Django</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/python/scribe-django">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-fastapi" data-host="fastapi" data-palette-section="Works on › FastAPI" aria-labelledby="servers-fastapi-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/fastapi.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-fastapi-title">FastAPI <span class="wo-lang">Python</span></h3>
+<p>The command router for FastAPI, with the command log and undo, the search route, scoped search keys and indexers.</p></div>
+<span class="wo-status is-ok">On PyPI · 1.0.0</span></div>
+<div class="wo-install"><code>pip install scribe-fastapi</code><button type="button" class="wo-copy" data-copy="pip install scribe-fastapi" hidden>Copy</button></div>
+<pre class="wo-snippet" tabindex="0"><code class="language-python">from scribe_fastapi import Scribe
+from scribe_fastapi.models import metadata
+
+metadata.create_all(engine)  # or add `metadata` to the target metadata of Alembic
+
+scribe = Scribe(session_factory=SessionLocal, get_user=current_user)
+scribe.mount(app, prefix=&quot;/scribe&quot;)</code></pre>
+<ul class="wo-links">
+<li><a href="https://pypi.org/project/scribe-fastapi/"><code>scribe-fastapi</code> on PyPI</a></li>
+<li><a href="guide/servers/fastapi.md">Guide: FastAPI</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/python/scribe-fastapi">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-laravel" data-host="laravel" data-palette-section="Works on › Laravel" aria-labelledby="servers-laravel-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/laravel.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-laravel-title">Laravel <span class="wo-lang">PHP</span></h3>
+<p>The command server for Laravel, with the command log and undo, the search route, scoped search keys and indexers.</p></div>
+<span class="wo-status is-ok">On Packagist · v1.0.0</span></div>
+<div class="wo-install"><code>composer require joegaudet/scribe-laravel</code><button type="button" class="wo-copy" data-copy="composer require joegaudet/scribe-laravel" hidden>Copy</button></div>
+<pre class="wo-snippet" tabindex="0"><code class="language-php">final class RenameNote extends Command
+{
+    public string $id = 'note.rename';
+    public string $title = 'Rename the note';
+    public array $needs = ['note'];
+    public bool $undoable = true;
+
+    public function handle(Invocation $run): mixed
+    {
+        $note = Note::findOrFail($run-&gt;context['note']);
+        Scribe::ifMatch($note);
+        $before = $note-&gt;getAttributes();
+        $note-&gt;update(['title' =&gt; $run-&gt;arguments['title']]);
+        Scribe::record($note, $before, $note-&gt;getAttributes());
+
+        return null;
+    }
+}
+
+Scribe::commands([RenameNote::class]);</code></pre>
+<ul class="wo-links">
+<li><a href="https://packagist.org/packages/joegaudet/scribe-laravel"><code>joegaudet/scribe-laravel</code> on Packagist</a></li>
+<li><a href="guide/servers/laravel.md">Guide: Laravel</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/php/scribe-laravel">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-express" data-host="express" data-palette-section="Works on › Express" aria-labelledby="servers-express-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/express.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-express-title">Express <span class="wo-lang">Node</span></h3>
+<p>Mounts the Node command server, @scribe-ts/server, in an Express app.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/server @scribe-ts/express</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/server @scribe-ts/express" hidden>Copy</button></div>
+<pre class="wo-snippet" tabindex="0"><code class="language-typescript">import express from 'express'
+import { scribe, scribeErrors, scribeWrites } from '@scribe-ts/express'
+
+app.use('/scribe', scribe(server))
+app.patch('/notes/:id', express.json(), scribeWrites(server), updateNote)
+app.use(scribeErrors(server))</code></pre>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/express"><code>@scribe-ts/express</code> on npm</a></li>
+<li><a href="guide/servers/node.md">Guide: Express</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/express">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-fastify" data-host="fastify" data-palette-section="Works on › Fastify" aria-labelledby="servers-fastify-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/fastify.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-fastify-title">Fastify <span class="wo-lang">Node</span></h3>
+<p>Registers the Node command server, @scribe-ts/server, in a Fastify app.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/server @scribe-ts/fastify</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/server @scribe-ts/fastify" hidden>Copy</button></div>
+<pre class="wo-snippet" tabindex="0"><code class="language-typescript">import Fastify from 'fastify'
+import { scribe, scribeWrites } from '@scribe-ts/fastify'
+
+const app = Fastify()
+await app.register(scribe, { server })
+await app.register(async scope =&gt; {
+  await scope.register(scribeWrites, { server })
+  scope.patch('/notes/:id', updateNote)
+})</code></pre>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/fastify"><code>@scribe-ts/fastify</code> on npm</a></li>
+<li><a href="guide/servers/node.md">Guide: Fastify</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/fastify">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-hono" data-host="hono" data-palette-section="Works on › Hono" aria-labelledby="servers-hono-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/hono.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-hono-title">Hono <span class="wo-lang">Node</span></h3>
+<p>Mounts the Node command server, @scribe-ts/server, in a Hono app.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/server @scribe-ts/hono</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/server @scribe-ts/hono" hidden>Copy</button></div>
+<pre class="wo-snippet" tabindex="0"><code class="language-typescript">import { Hono } from 'hono'
+import { scribe, scribeWrites } from '@scribe-ts/hono'
+
+const app = new Hono()
+app.all('/scribe/*', scribe(server))
+app.patch('/notes/:id', scribeWrites(server), updateNote)</code></pre>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/hono"><code>@scribe-ts/hono</code> on npm</a></li>
+<li><a href="guide/servers/node.md">Guide: Hono</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/hono">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-nextjs" data-host="nextjs" data-palette-section="Works on › Next.js" aria-labelledby="servers-nextjs-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/nextjs.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-nextjs-title">Next.js <span class="wo-lang">Node</span></h3>
+<p>Serves the Node command server, @scribe-ts/server, from Next.js route handlers.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/server @scribe-ts/next</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/server @scribe-ts/next" hidden>Copy</button></div>
+<pre class="wo-snippet" tabindex="0"><code class="language-typescript">// app/scribe/[...path]/route.ts
+import { scribeRoutes } from '@scribe-ts/next'
+export const { GET, POST } = scribeRoutes(server)
+
+// app/notes/[id]/route.ts
+import { logged } from '@scribe-ts/next'
+export const PATCH = logged(server, async request =&gt; updateNote(request))</code></pre>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/next"><code>@scribe-ts/next</code> on npm</a></li>
+<li><a href="guide/servers/node.md">Guide: Next.js</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/next">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-postgres" data-host="postgres" data-palette-section="Works on › Postgres" aria-labelledby="servers-postgres-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/postgres.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-postgres-title">Postgres</h3>
+<p>Searches Postgres through the search endpoint of each Scribe server.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/postgres</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/postgres" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/postgres"><code>@scribe-ts/postgres</code> on npm</a></li>
+<li><a href="guide/search/postgres.md">Guide: Postgres</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/postgres">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-postgrest" data-host="postgrest" data-palette-section="Works on › PostgREST" aria-labelledby="servers-postgrest-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/postgrest.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-postgrest-title">PostgREST</h3>
+<p>Searches Postgres through PostgREST (the Neon Data API or Supabase), with the SQL search functions.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/postgrest</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/postgrest" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/postgrest"><code>@scribe-ts/postgrest</code> on npm</a></li>
+<li><a href="guide/search/postgres.md">Guide: PostgREST</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/postgrest">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-meilisearch" data-host="meilisearch" data-palette-section="Works on › Meilisearch" aria-labelledby="servers-meilisearch-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/meilisearch.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-meilisearch-title">Meilisearch</h3>
+<p>Searches a Meilisearch index from the palette.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/meilisearch</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/meilisearch" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/meilisearch"><code>@scribe-ts/meilisearch</code> on npm</a></li>
+<li><a href="guide/search/providers.md">Guide: Meilisearch</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/meilisearch">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-typesense" data-host="typesense" data-palette-section="Works on › Typesense" aria-labelledby="servers-typesense-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/typesense.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-typesense-title">Typesense</h3>
+<p>Searches a Typesense collection from the palette.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/typesense</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/typesense" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/typesense"><code>@scribe-ts/typesense</code> on npm</a></li>
+<li><a href="guide/search/providers.md">Guide: Typesense</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/typesense">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-elasticsearch" data-host="elasticsearch" data-palette-section="Works on › Elasticsearch" aria-labelledby="servers-elasticsearch-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/elasticsearch.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-elasticsearch-title">Elasticsearch</h3>
+<p>Searches an Elasticsearch or OpenSearch index from the palette.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/elasticsearch</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/elasticsearch" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/elasticsearch"><code>@scribe-ts/elasticsearch</code> on npm</a></li>
+<li><a href="guide/search/providers.md">Guide: Elasticsearch</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/elasticsearch">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-algolia" data-host="algolia" data-palette-section="Works on › Algolia" aria-labelledby="servers-algolia-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/algolia.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-algolia-title">Algolia</h3>
+<p>Searches an Algolia index from the palette.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/algolia</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/algolia" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/algolia"><code>@scribe-ts/algolia</code> on npm</a></li>
+<li><a href="guide/search/providers.md">Guide: Algolia</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/algolia">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-pinecone" data-host="pinecone" data-palette-section="Works on › Pinecone" aria-labelledby="servers-pinecone-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/pinecone.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-pinecone-title">Pinecone</h3>
+<p>Searches a Pinecone vector index from the palette.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/pinecone</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/pinecone" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/pinecone"><code>@scribe-ts/pinecone</code> on npm</a></li>
+<li><a href="guide/search/providers.md">Guide: Pinecone</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/pinecone">Source</a></li>
+</ul>
+</section>
+<section class="wo-panel" id="servers-browser" data-host="browser" data-palette-section="Works on › In the browser" aria-labelledby="servers-browser-title">
+<div class="wo-panel-head"><img src="https://ember-workbench.dev/images/hosts/browser.svg" alt="" width="44" height="44" loading="lazy" decoding="async"><div><h3 id="servers-browser-title">In the browser</h3>
+<p>Searches an index in the browser, on Orama or MiniSearch, with no server.</p></div>
+<span class="wo-status is-ok">On npm · 1.1.0</span></div>
+<div class="wo-install"><code>npm install @scribe-ts/local</code><button type="button" class="wo-copy" data-copy="npm install @scribe-ts/local" hidden>Copy</button></div>
+<ul class="wo-links">
+<li><a href="https://www.npmjs.com/package/@scribe-ts/local"><code>@scribe-ts/local</code> on npm</a></li>
+<li><a href="guide/search/in-browser-index.md">Guide: In the browser</a></li>
+<li><a href="https://github.com/ember-workbench/scribe/tree/main/packages/local">Source</a></li>
+</ul>
+</section>
+</div>
+</div>
+        <!-- /workbench-works-on -->
         <p>
           Node has a <code>Command</code> class and a <code>CommandRegistry</code>, with adapters
           for Express, Fastify, Hono and Next.js. Laravel has a command class and a service
@@ -269,44 +614,124 @@ class RenameNote(Command):
 
       <section id="install">
         <p class="eyebrow">Get started</p>
-        <h2>Install</h2>
+        <h2>Install<a class="section-link" href="#install" aria-label="Link to “Install”">#</a></h2>
         <pre><code class="language-bash">pnpm add @scribe-ts/core @scribe-ts/ember @scribe-ts/palette @scribe-ts/commands-client
 pnpm add @scribe-ts/typesense   # or meilisearch, algolia, elasticsearch, postgres, postgrest, local, pinecone</code></pre>
         <pre><code class="language-bash">bundle add scribe-rails                    # Rails
 uv add scribe-django                       # Django (or scribe-fastapi)
 composer require joegaudet/scribe-laravel  # Laravel
 pnpm add @scribe-ts/server @scribe-ts/hono # Node (or express, fastify, next)</code></pre>
+        <h3>Or copy the source in</h3>
+        <p>
+          To change the markup or the behavior of the search, the palette or a provider, copy its
+          source into your app with the <code>@scribe-ts/cli</code> package. Its
+          <code>scribe</code> command is the <code>add</code> command of shadcn/ui for Ember, with
+          the same options. The parts are <code>search</code>, <code>palette</code> and the eight
+          providers. A copy keeps the Joinery components and its harness. The CLI installs the
+          packages that the copy imports, for example <code>@scribe-ts/core</code> and
+          <code>@switchyard-ts/ember</code>. To update a copy, run <code>add</code> again. It shows
+          the changes, and it updates the copies that you did not change. It does not overwrite a
+          change of yours without a question.
+        </p>
+        <div class="grid">
+          <pre><code class="language-bash"># Copy in, see the changes, take the new version
+npx @scribe-ts/cli add search palette
+npx @scribe-ts/cli add search --diff
+npx @scribe-ts/cli add search --overwrite</code></pre>
+          <pre><code class="language-javascript">// scribe.json: the copies and their hashes
+{
+  "path": "app/scribe",
+  "files": { "search/components/search.gts": "9a0e…" }
+}</code></pre>
+        </div>
+        <p>
+          The guide page <a href="guide/getting-started/copy.md">Copy the source</a> has the options
+          and the update steps.
+        </p>
         <p class="more"><a href="guide/">Guide: installation</a></p>
       </section>
 
       <section id="more">
         <p class="eyebrow">More</p>
-        <h2>Part of the Ember Workbench</h2>
+        <h2>
+          Part of the Ember Workbench<a
+            class="section-link"
+            href="#more"
+            aria-label="Link to “Part of the Ember Workbench”"
+            >#</a
+          >
+        </h2>
         <p>
           Scribe is the search and command library of the
           <a href="https://ember-workbench.dev/">Ember Workbench</a>. Its components use
-          <a href="https://joegaudet.com/joinery/">Joinery</a>, its palette runs on a
-          <a href="https://joegaudet.com/switchyard/">Switchyard</a> statechart, and its tests use
-          <a href="https://joegaudet.com/harnessed/">Harnessed</a>.
+          <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a>, its palette runs on a
+          <a href="https://ember-workbench.dev/switchyard/">Switchyard</a> statechart, and its tests
+          use <a href="https://ember-workbench.dev/harnessed/">Harnessed</a>.
         </p>
         <ul>
           <li><a href="guide/">Guide</a>: each package, each provider and each server.</li>
           <li>
             <a href="stories/">Stories</a>: each component has a story, made with
-            <a href="https://joegaudet.com/jig/">Jig</a>.
+            <a href="https://ember-workbench.dev/jig/">Jig</a>.
           </li>
-          <li><a href="https://github.com/joegaudet/scribe">Source on GitHub</a>.</li>
+          <li><a href="https://github.com/ember-workbench/scribe">Source on GitHub</a>.</li>
           <li><a href="llms.txt">llms.txt</a>, the rules for AI coding agents.</li>
         </ul>
       </section>
     </main>
 
-    <footer class="container">
-      <small>
-        MIT © Joe Gaudet · <a href="guide/">Guide</a> · <a href="stories/">Stories</a> ·
-        <a href="https://github.com/joegaudet/scribe#readme">README</a>
-      </small>
-    </footer>
+    <!-- workbench-footer: written by scripts/workbench-footer/footer.mjs; do not edit -->
+    <!-- prettier-ignore -->
+    <footer class="wb-footer">
+<div class="wb-inner">
+<div class="wb-row">
+<p class="wb-brand"><a class="wb-name" href="./"><img src="https://ember-workbench.dev/images/logos/scribe.svg" alt="" width="24" height="24">Scribe</a> <span>MIT © <a class="wb-holder" href="https://joegaudet.com/"><img src="https://ember-workbench.dev/images/joe.webp" alt="" width="22" height="22">Joe Gaudet</a></span></p>
+<ul class="wb-links">
+<li><a href="guide/">Guide</a></li>
+<li><a href="stories/">Stories</a></li>
+<li><a href="https://github.com/ember-workbench/scribe">GitHub</a></li>
+<li><a href="llms.txt">llms.txt</a></li>
+</ul>
+</div>
+<div class="wb-family">
+<a href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a>
+<div class="wb-kinds">
+<div class="wb-kind"><span>Libraries</span>
+<ul class="wb-tools" data-kind="library">
+<li><a href="https://ember-workbench.dev/joinery/"><img src="https://ember-workbench.dev/images/logos/ember-joinery.svg" alt="" width="16" height="16">Joinery</a></li>
+<li><a href="https://ember-workbench.dev/formwright/"><img src="https://ember-workbench.dev/images/logos/ember-formwright.svg" alt="" width="16" height="16">Formwright</a></li>
+<li><a href="https://ember-workbench.dev/lattice/"><img src="https://ember-workbench.dev/images/logos/ember-lattice.svg" alt="" width="16" height="16">Lattice</a></li>
+<li><a href="https://ember-workbench.dev/switchyard/"><img src="https://ember-workbench.dev/images/logos/switchyard.svg" alt="" width="16" height="16">Switchyard</a></li>
+<li><a href="https://ember-workbench.dev/truss/"><img src="https://ember-workbench.dev/images/logos/truss.svg" alt="" width="16" height="16">Truss</a></li>
+<li><a href="https://ember-workbench.dev/dovetail/"><img src="https://ember-workbench.dev/images/logos/dovetail.svg" alt="" width="16" height="16">Dovetail</a></li>
+<li><a href="https://ember-workbench.dev/real-enums/"><img src="https://ember-workbench.dev/images/logos/real-enums.svg" alt="" width="16" height="16">Real Enums</a></li>
+<li><a href="https://ember-workbench.dev/millwork/"><img src="https://ember-workbench.dev/images/logos/millwork.svg" alt="" width="16" height="16">Millwork</a></li>
+<li><a href="https://ember-workbench.dev/veneer/"><img src="https://ember-workbench.dev/images/logos/veneer.svg" alt="" width="16" height="16">Veneer</a></li>
+<li><a href="https://ember-workbench.dev/marquetry/"><img src="https://ember-workbench.dev/images/logos/ember-marquetry.svg" alt="" width="16" height="16">Marquetry</a></li>
+<li><a href="https://ember-workbench.dev/meridian/"><img src="https://ember-workbench.dev/images/logos/meridian.svg" alt="" width="16" height="16">Meridian</a></li>
+<li><a href="https://ember-workbench.dev/spline/"><img src="https://ember-workbench.dev/images/logos/spline.svg" alt="" width="16" height="16">Spline</a></li>
+<li><a href="https://ember-workbench.dev/scribe/" aria-current="page"><img src="https://ember-workbench.dev/images/logos/scribe.svg" alt="" width="16" height="16">Scribe</a></li>
+<li><a href="https://ember-workbench.dev/harnessed/"><img src="https://ember-workbench.dev/images/logos/harnessed.svg" alt="" width="16" height="16">Harnessed</a></li>
+</ul>
+</div>
+<div class="wb-kind"><span>Apps</span>
+<ul class="wb-tools" data-kind="app">
+<li><a href="https://ember-workbench.dev/benchdog/"><img src="https://ember-workbench.dev/images/logos/benchdog.svg" alt="" width="16" height="16">Benchdog</a></li>
+<li><a href="https://ember-workbench.dev/kiln/"><img src="https://ember-workbench.dev/images/logos/kiln.svg" alt="" width="16" height="16">Kiln</a></li>
+<li><a href="https://ember-workbench.dev/lumberyard/"><img src="https://ember-workbench.dev/images/logos/lumberyard.svg" alt="" width="16" height="16">Lumberyard</a></li>
+</ul>
+</div>
+<div class="wb-kind"><span>Tooling</span>
+<ul class="wb-tools" data-kind="tooling">
+<li><a href="https://ember-workbench.dev/jig/"><img src="https://ember-workbench.dev/images/logos/jig.svg" alt="" width="16" height="16">Jig</a></li>
+<li><a href="https://ember-workbench.dev/skillsaw/"><img src="https://ember-workbench.dev/images/logos/skillsaw.svg" alt="" width="16" height="16">Skillsaw</a></li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+</footer>
+    <!-- /workbench-footer -->
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-typescript.min.js"></script>
@@ -315,5 +740,7 @@ pnpm add @scribe-ts/server @scribe-ts/hono # Node (or express, fastify, next)</c
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-markup-templating.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-handlebars.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-php.min.js"></script>
+    <script src="workbench-works-on.js" defer></script>
   </body>
 </html>

@@ -1,0 +1,53 @@
+{
+  "command": "scribe",
+  "config": "scribe.json",
+  "path": "app/scribe",
+  "noun": "part",
+  "sources": [
+    { "package": "packages/ember", "as": "search", "items": { "search": "index.ts" } },
+    { "package": "packages/palette", "as": "palette", "items": { "palette": "index.ts" } },
+    {
+      "package": "packages/typesense",
+      "as": "providers/typesense",
+      "items": { "typesense": "index.ts" }
+    },
+    {
+      "package": "packages/meilisearch",
+      "as": "providers/meilisearch",
+      "items": { "meilisearch": "index.ts" }
+    },
+    {
+      "package": "packages/algolia",
+      "as": "providers/algolia",
+      "items": { "algolia": "index.ts" }
+    },
+    {
+      "package": "packages/elasticsearch",
+      "as": "providers/elasticsearch",
+      "items": { "elasticsearch": "index.ts" }
+    },
+    {
+      "package": "packages/postgres",
+      "as": "providers/postgres",
+      "items": { "postgres": "index.ts" }
+    },
+    {
+      "package": "packages/postgrest",
+      "as": "providers/postgrest",
+      "items": { "postgrest": "index.ts" }
+    },
+    { "package": "packages/local", "as": "providers/local", "items": { "local": "index.ts" } },
+    {
+      "package": "packages/pinecone",
+      "as": "providers/pinecone",
+      "items": { "pinecone": "index.ts" }
+    }
+  ],
+  "notes": [
+    {
+      "unless": "@ember-joinery/ember",
+      "items": ["search", "palette"],
+      "text": "The copies of the search and the palette use the components and the CSS of Joinery. Import @ember-joinery/ember/tokens.css and @ember-joinery/ember/joinery.css in app/app.ts."
+    }
+  ]
+}

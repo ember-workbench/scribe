@@ -3,7 +3,7 @@
   "description": "Scribe for Laravel: the command server, the command log with undo, the search route, scoped search keys and indexers.",
   "type": "library",
   "license": "MIT",
-  "homepage": "https://joegaudet.com/scribe/",
+  "homepage": "https://ember-workbench.dev/scribe/",
   "authors": [
     {
       "name": "Joe Gaudet",

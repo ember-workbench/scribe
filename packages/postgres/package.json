@@ -1,16 +1,16 @@
 {
   "name": "@scribe-ts/postgres",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The Postgres adapter for Scribe: it calls the Scribe server search endpoint.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/scribe.git",
+    "url": "git+https://github.com/ember-workbench/scribe.git",
     "directory": "packages/postgres"
   },
-  "homepage": "https://joegaudet.com/scribe/",
-  "bugs": "https://github.com/joegaudet/scribe/issues",
+  "homepage": "https://ember-workbench.dev/scribe/",
+  "bugs": "https://github.com/ember-workbench/scribe/issues",
   "keywords": [
     "search",
     "command-palette",

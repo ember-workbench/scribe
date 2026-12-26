@@ -7,16 +7,27 @@ allowBuilds:
   core-js: false
   esbuild: true
 
+# Switchyard 0.8.0 was less than one day old at the move to it. Remove these lines when the
+# install accepts it without them.
+minimumReleaseAgeExclude:
+  - '@switchyard-ts/core@0.8.0'
+  - '@switchyard-ts/ember@0.8.0'
+  - '@switchyard-ts/graph@0.8.0'
+  - '@till-ts/core@0.1.0'
+  - '@till-ts/dovetail@0.1.0'
+  - '@till-ts/node@0.1.0'
+
 # The ember-source pin for an Ember version run goes directly under `overrides:`. Keep
 # `overrides:` a top-level key with nothing on its line.
 overrides:
   '@glint/template': ^1.9.0
   ember-repl: 8.2.3
-  # Jig 0.2.0 asks for Switchyard ^0.5.0. One copy serves Jig, Joinery and Scribe, as in
-  # Lattice.
-  '@switchyard-ts/core': 0.5.0
-  '@switchyard-ts/ember': 0.5.0
-  '@switchyard-ts/graph': 0.5.0
+  # Jig 0.2.0 asks for Switchyard ^0.5.0, and Joinery 1.0.1 asks for ^0.3.0. The Switchyard
+  # changelogs show no change from 0.5.0 to 0.8.0, so one copy of 0.8.0 serves Jig, Joinery and
+  # Scribe.
+  '@switchyard-ts/core': 0.8.0
+  '@switchyard-ts/ember': 0.8.0
+  '@switchyard-ts/graph': 0.8.0
 
 # ember-repl (a Kolay dependency, used by docs-app) is a v2 addon with no addon-main file,
 # which the classic-compat build requires. The patch adds the standard shim.

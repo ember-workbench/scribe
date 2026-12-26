@@ -1,16 +1,16 @@
 {
   "name": "@scribe-ts/palette",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The Scribe command palette for Ember: commands, key bindings, steps, the preview pane, the cheatsheet, undo and history.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/scribe.git",
+    "url": "git+https://github.com/ember-workbench/scribe.git",
     "directory": "packages/palette"
   },
-  "homepage": "https://joegaudet.com/scribe/",
-  "bugs": "https://github.com/joegaudet/scribe/issues",
+  "homepage": "https://ember-workbench.dev/scribe/",
+  "bugs": "https://github.com/ember-workbench/scribe/issues",
   "keywords": [
     "ember-addon",
     "ember",
@@ -21,6 +21,16 @@
     ".": {
       "types": "./declarations/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./standalone": "./dist/standalone/palette.js",
+    "./standalone.css": "./dist/standalone/palette.css",
+    "./build-index": {
+      "types": "./declarations/build-index.d.ts",
+      "default": "./dist/standalone/build-index.mjs"
+    },
+    "./messages": {
+      "types": "./declarations/messages.d.ts",
+      "default": "./dist/messages.js"
     },
     "./addon-main.js": "./addon-main.cjs"
   },
@@ -40,10 +50,10 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "rm -rf declarations && rollup --config",
+    "build": "rm -rf declarations && rollup --config && vite build -c vite.standalone.config.mjs",
     "start": "rm -rf declarations && rollup --config --watch",
     "typecheck": "ember-tsc --noEmit && ember-tsc --noEmit -p tests/tsconfig.json",
-    "prepack": "node ../../scripts/legal-files.mjs . && rm -rf declarations && rollup --config"
+    "prepack": "node ../../scripts/legal-files.mjs . && rm -rf declarations && rollup --config && vite build -c vite.standalone.config.mjs"
   },
   "dependencies": {
     "@scribe-ts/core": "workspace:*",
@@ -51,8 +61,8 @@
     "@scribe-ts/commands-client": "workspace:*",
     "@ember-joinery/ember": "^1.0.1",
     "@ember/test-waiters": "^4.1.2",
-    "@switchyard-ts/core": "0.5.0",
-    "@switchyard-ts/ember": "0.5.0",
+    "@switchyard-ts/core": ">=0.5.0 <0.9.0",
+    "@switchyard-ts/ember": ">=0.5.0 <0.9.0",
     "ember-modifier": "^4.3.0",
     "@embroider/addon-shim": "^1.10.3",
     "decorator-transforms": "^2.4.0"
@@ -67,15 +77,23 @@
     "@babel/runtime": "^7.29.7",
     "@ember/library-tsconfig": "^3.0.0",
     "@embroider/addon-dev": "^8.4.2",
+    "@embroider/macros": "^1.21.4",
     "@glimmer/component": "^2.2.1",
     "@glimmer/tracking": "^1.1.2",
     "@glint/ember-tsc": "^1.14.2",
     "@glint/template": "^1.9.0",
+    "@harnessed-ts/core": "^0.11.0",
+    "@harnessed-ts/dom": "^0.11.0",
+    "@harnessed-ts/should": "^0.11.0",
     "@rollup/plugin-babel": "^7.1.0",
+    "@scribe-ts/local": "workspace:*",
+    "@testing-library/user-event": "^14.6.1",
     "babel-plugin-ember-template-compilation": "^4.0.1",
     "ember-source": "~7.3.0",
+    "msgid": "^1.0.0",
     "rollup": "^4.64.6",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vite": "^8.3.4"
   },
   "publishConfig": {
     "access": "public"

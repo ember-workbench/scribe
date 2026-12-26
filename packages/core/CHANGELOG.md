@@ -1,5 +1,12 @@
 # @scribe-ts/core
 
+## 1.1.0
+
+### Patch Changes
+
+- f035e34: The homepage and the docs links are now on https://ember-workbench.dev/.
+- f26889d: Publish through OIDC trusted publishing only, with the Ember Workbench release kit. Each version from this release on has npm provenance.
+
 ## 1.0.0
 
 ### Major Changes

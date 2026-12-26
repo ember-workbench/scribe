@@ -1,5 +1,7 @@
 import Component from '@glimmer/component'
 import type { Doc, Hit } from '@scribe-ts/core'
+import { t } from '../i18n.ts'
+import { messages } from '../messages.ts'
 import type { SearchStatus } from '../search-state.ts'
 
 export interface SearchResultsSignature<T extends Doc> {
@@ -23,7 +25,7 @@ export default class SearchResults<T extends Doc> extends Component<SearchResult
 
   <template>
     <ul
-      aria-label={{if @label @label 'Search results'}}
+      aria-label={{if @label @label (t messages.resultsLabel)}}
       aria-busy={{if this.isLoading 'true' 'false'}}
       data-test-scribe-search-results
       data-state={{@state.status}}

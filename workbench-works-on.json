@@ -1,0 +1,223 @@
+{
+  "tool": "scribe",
+  "name": "Scribe",
+  "repo": "https://github.com/ember-workbench/scribe",
+  "branch": "main",
+  "accent": [
+    "#4338ca",
+    "#818cf8"
+  ],
+  "shelves": [
+    {
+      "label": "Command servers",
+      "entries": [
+        {
+          "host": "rails",
+          "package": "scribe-rails",
+          "registry": "rubygems",
+          "version": "1.0.0",
+          "path": "ruby/scribe-rails",
+          "install": "bundle add scribe-rails",
+          "note": "The command server for Rails, with the command log and undo, the search endpoint, scoped search keys and indexers.",
+          "guide": "guide/servers/rails.md",
+          "snippet": {
+            "language": "ruby",
+            "code": "class RenameNote < Scribe::Command\n  id \"note.rename\"\n  title \"Rename the note\"\n  needs :note\n  arguments type: \"object\", properties: { title: { type: \"string\", maxLength: 80 } }, required: [\"title\"]\n  undoable\n  policy NotePolicy, :update?\n\n  def call\n    note = Note.find(context[\"note\"])\n    check_version!(note) # If-Match\n    before = note.attributes\n    note.update!(title: arguments[\"title\"])\n    record(note, before, note.attributes)\n    nil\n  end\nend"
+          }
+        },
+        {
+          "host": "django",
+          "package": "scribe-django",
+          "registry": "pypi",
+          "version": "1.0.0",
+          "path": "python/scribe-django",
+          "install": "pip install scribe-django",
+          "note": "The command server for Django, with the command log and undo, the search view, scoped search keys and indexers.",
+          "guide": "guide/servers/django.md",
+          "snippet": {
+            "language": "python",
+            "code": "@registry.register\nclass RenameNote(Command):\n    id = \"note.rename\"\n    title = \"Rename the note\"\n    needs = [\"note\"]\n    arguments = {\"type\": \"object\", \"properties\": {\"title\": TITLE}, \"required\": [\"title\"]}\n    undoable = True\n\n    def run(self, ctx: RunContext) -> None:\n        note = Note.objects.get(pk=ctx.context[\"note\"])\n        check_version(note)\n        before = snapshot(note)\n        note.title = ctx.args[\"title\"]\n        note.version += 1\n        note.save()\n        record(note, before, snapshot(note))"
+          }
+        },
+        {
+          "host": "fastapi",
+          "package": "scribe-fastapi",
+          "registry": "pypi",
+          "version": "1.0.0",
+          "path": "python/scribe-fastapi",
+          "install": "pip install scribe-fastapi",
+          "note": "The command router for FastAPI, with the command log and undo, the search route, scoped search keys and indexers.",
+          "guide": "guide/servers/fastapi.md",
+          "snippet": {
+            "language": "python",
+            "code": "from scribe_fastapi import Scribe\nfrom scribe_fastapi.models import metadata\n\nmetadata.create_all(engine)  # or add `metadata` to the target metadata of Alembic\n\nscribe = Scribe(session_factory=SessionLocal, get_user=current_user)\nscribe.mount(app, prefix=\"/scribe\")"
+          }
+        },
+        {
+          "host": "laravel",
+          "package": "joegaudet/scribe-laravel",
+          "registry": "packagist",
+          "version": "v1.0.0",
+          "path": "php/scribe-laravel",
+          "install": "composer require joegaudet/scribe-laravel",
+          "note": "The command server for Laravel, with the command log and undo, the search route, scoped search keys and indexers.",
+          "guide": "guide/servers/laravel.md",
+          "snippet": {
+            "language": "php",
+            "code": "final class RenameNote extends Command\n{\n    public string $id = 'note.rename';\n    public string $title = 'Rename the note';\n    public array $needs = ['note'];\n    public bool $undoable = true;\n\n    public function handle(Invocation $run): mixed\n    {\n        $note = Note::findOrFail($run->context['note']);\n        Scribe::ifMatch($note);\n        $before = $note->getAttributes();\n        $note->update(['title' => $run->arguments['title']]);\n        Scribe::record($note, $before, $note->getAttributes());\n\n        return null;\n    }\n}\n\nScribe::commands([RenameNote::class]);"
+          }
+        },
+        {
+          "host": "express",
+          "package": "@scribe-ts/express",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/express",
+          "install": "npm install @scribe-ts/server @scribe-ts/express",
+          "note": "Mounts the Node command server, @scribe-ts/server, in an Express app.",
+          "guide": "guide/servers/node.md",
+          "snippet": {
+            "language": "typescript",
+            "code": "import express from 'express'\nimport { scribe, scribeErrors, scribeWrites } from '@scribe-ts/express'\n\napp.use('/scribe', scribe(server))\napp.patch('/notes/:id', express.json(), scribeWrites(server), updateNote)\napp.use(scribeErrors(server))"
+          }
+        },
+        {
+          "host": "fastify",
+          "package": "@scribe-ts/fastify",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/fastify",
+          "install": "npm install @scribe-ts/server @scribe-ts/fastify",
+          "note": "Registers the Node command server, @scribe-ts/server, in a Fastify app.",
+          "guide": "guide/servers/node.md",
+          "snippet": {
+            "language": "typescript",
+            "code": "import Fastify from 'fastify'\nimport { scribe, scribeWrites } from '@scribe-ts/fastify'\n\nconst app = Fastify()\nawait app.register(scribe, { server })\nawait app.register(async scope => {\n  await scope.register(scribeWrites, { server })\n  scope.patch('/notes/:id', updateNote)\n})"
+          }
+        },
+        {
+          "host": "hono",
+          "package": "@scribe-ts/hono",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/hono",
+          "install": "npm install @scribe-ts/server @scribe-ts/hono",
+          "note": "Mounts the Node command server, @scribe-ts/server, in a Hono app.",
+          "guide": "guide/servers/node.md",
+          "snippet": {
+            "language": "typescript",
+            "code": "import { Hono } from 'hono'\nimport { scribe, scribeWrites } from '@scribe-ts/hono'\n\nconst app = new Hono()\napp.all('/scribe/*', scribe(server))\napp.patch('/notes/:id', scribeWrites(server), updateNote)"
+          }
+        },
+        {
+          "host": "nextjs",
+          "package": "@scribe-ts/next",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/next",
+          "install": "npm install @scribe-ts/server @scribe-ts/next",
+          "note": "Serves the Node command server, @scribe-ts/server, from Next.js route handlers.",
+          "guide": "guide/servers/node.md",
+          "snippet": {
+            "language": "typescript",
+            "code": "// app/scribe/[...path]/route.ts\nimport { scribeRoutes } from '@scribe-ts/next'\nexport const { GET, POST } = scribeRoutes(server)\n\n// app/notes/[id]/route.ts\nimport { logged } from '@scribe-ts/next'\nexport const PATCH = logged(server, async request => updateNote(request))"
+          }
+        }
+      ]
+    },
+    {
+      "label": "Search engines",
+      "entries": [
+        {
+          "host": "postgres",
+          "package": "@scribe-ts/postgres",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/postgres",
+          "install": "npm install @scribe-ts/postgres",
+          "note": "Searches Postgres through the search endpoint of each Scribe server.",
+          "guide": "guide/search/postgres.md"
+        },
+        {
+          "host": "postgrest",
+          "package": "@scribe-ts/postgrest",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/postgrest",
+          "install": "npm install @scribe-ts/postgrest",
+          "note": "Searches Postgres through PostgREST (the Neon Data API or Supabase), with the SQL search functions.",
+          "guide": "guide/search/postgres.md"
+        },
+        {
+          "host": "meilisearch",
+          "package": "@scribe-ts/meilisearch",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/meilisearch",
+          "install": "npm install @scribe-ts/meilisearch",
+          "note": "Searches a Meilisearch index from the palette.",
+          "guide": "guide/search/providers.md"
+        },
+        {
+          "host": "typesense",
+          "package": "@scribe-ts/typesense",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/typesense",
+          "install": "npm install @scribe-ts/typesense",
+          "note": "Searches a Typesense collection from the palette.",
+          "guide": "guide/search/providers.md"
+        },
+        {
+          "host": "elasticsearch",
+          "package": "@scribe-ts/elasticsearch",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/elasticsearch",
+          "install": "npm install @scribe-ts/elasticsearch",
+          "note": "Searches an Elasticsearch or OpenSearch index from the palette.",
+          "guide": "guide/search/providers.md"
+        },
+        {
+          "host": "algolia",
+          "package": "@scribe-ts/algolia",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/algolia",
+          "install": "npm install @scribe-ts/algolia",
+          "note": "Searches an Algolia index from the palette.",
+          "guide": "guide/search/providers.md"
+        },
+        {
+          "host": "pinecone",
+          "package": "@scribe-ts/pinecone",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/pinecone",
+          "install": "npm install @scribe-ts/pinecone",
+          "note": "Searches a Pinecone vector index from the palette.",
+          "guide": "guide/search/providers.md"
+        },
+        {
+          "host": "browser",
+          "package": "@scribe-ts/local",
+          "registry": "npm",
+          "version": "1.1.0",
+          "path": "packages/local",
+          "install": "npm install @scribe-ts/local",
+          "note": "Searches an index in the browser, on Orama or MiniSearch, with no server.",
+          "guide": "guide/search/in-browser-index.md"
+        }
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "type": "html",
+      "root": "docs/site",
+      "pages": [
+        "index.html"
+      ]
+    }
+  ]
+}

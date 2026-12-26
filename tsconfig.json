@@ -54,6 +54,9 @@
     },
     {
       "path": "./packages/typesense"
+    },
+    {
+      "path": "./packages/skills"
     }
   ]
 }

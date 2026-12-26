@@ -123,7 +123,7 @@ class GoToGitHub extends Command {
   static title = 'Go to the GitHub repo'
   static section = 'go-to'
   run() {
-    return { href: 'https://github.com/joegaudet/scribe' }
+    return { href: 'https://github.com/ember-workbench/scribe' }
   }
 }
 

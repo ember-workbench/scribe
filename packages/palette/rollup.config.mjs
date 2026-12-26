@@ -6,7 +6,7 @@ const addon = new Addon({ srcDir: 'src', destDir: 'dist' })
 export default {
   output: addon.output(),
   plugins: [
-    addon.publicEntrypoints(['index.js']),
+    addon.publicEntrypoints(['index.js', 'messages.js', 'standalone.js']),
     addon.dependencies(),
     // The palette styles: the component imports the CSS file, and the app bundles it.
     addon.keepAssets(['**/*.css']),

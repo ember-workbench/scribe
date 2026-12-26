@@ -103,6 +103,109 @@ interface EsResponse {
   aggregations?: Record<string, { buckets: { key: string | number; doc_count: number }[] }>
 }
 
+type Vector = NonNullable<NonNullable<SearchQuery['semantic']>['vector']>
+
+interface VectorPlan {
+  vectorField: string
+  vector: Vector
+  k: number
+  ratio: number
+  text: Query
+  filter: Query[]
+  q: string
+}
+
+// `bool_prefix` matches the prefix of the last word. Its fuzziness has no effect on that
+// word, so a second `multi_match` allows the typos.
+function textQuery(query: SearchQuery, fields: string[]): Query {
+  if (query.q === '') return { match_all: {} }
+  const typos =
+    query.typo === false
+      ? []
+      : [{ multi_match: { query: query.q, fields, fuzziness: 'AUTO', lenient: true } }]
+  return {
+    bool: {
+      should: [
+        { multi_match: { query: query.q, type: 'bool_prefix', fields, lenient: true } },
+        ...typos,
+      ],
+      minimum_should_match: 1,
+    },
+  }
+}
+
+function openSearchKnn(plan: VectorPlan, boost?: number): Query {
+  const { vectorField, vector, k, filter } = plan
+  return {
+    knn: {
+      [vectorField]: {
+        vector,
+        k,
+        ...(filter[0] ? { filter: filter[0] } : {}),
+        ...(boost === undefined ? {} : { boost }),
+      },
+    },
+  }
+}
+
+function openSearchVector(plan: VectorPlan): Query {
+  const { q, text, filter, ratio } = plan
+  // A `bool` adds the score of the text query and of the k-NN query, each times its boost.
+  return {
+    query:
+      q === ''
+        ? openSearchKnn(plan)
+        : {
+            bool: {
+              should: [
+                { bool: { must: [text], filter, boost: 1 - ratio } },
+                openSearchKnn(plan, ratio),
+              ],
+            },
+          },
+  }
+}
+
+function elasticVector(plan: VectorPlan): Query {
+  const { vectorField, vector, k, q, text, filter, ratio } = plan
+  const knn = {
+    field: vectorField,
+    query_vector: vector,
+    k,
+    num_candidates: Math.max(100, k),
+    ...(filter[0] ? { filter: filter[0] } : {}),
+  }
+  // Elasticsearch adds the score of the query and of the knn, each times its boost.
+  if (q === '') return { knn }
+  return {
+    query: { bool: { must: [text], filter, boost: 1 - ratio } },
+    knn: { ...knn, boost: ratio },
+  }
+}
+
+function sortPart(query: SearchQuery, keyword: (field: string) => string): Query {
+  if (!query.sort?.length) return {}
+  return { sort: query.sort.map(s => ({ [keyword(s.field)]: s.direction })) }
+}
+
+function facetPart(query: SearchQuery, keyword: (field: string) => string): Query {
+  if (!query.facets?.length) return {}
+  return {
+    aggs: Object.fromEntries(query.facets.map(f => [f, { terms: { field: keyword(f) } }])),
+  }
+}
+
+function highlightPart(query: SearchQuery, highlight: string[]): Query {
+  if (!highlight.length || query.q === '') return {}
+  return {
+    highlight: {
+      pre_tags: [PRE],
+      post_tags: [POST],
+      fields: Object.fromEntries(highlight.map(f => [f, { number_of_fragments: 0 }])),
+    },
+  }
+}
+
 export function elasticsearch(options: ElasticsearchOptions): SearchProvider {
   const name = options.flavor ?? 'elasticsearch'
   const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args))
@@ -110,100 +213,42 @@ export function elasticsearch(options: ElasticsearchOptions): SearchProvider {
   const vectorField = options.vectorField ?? 'embedding'
   const keyword = (field: string) => options.keywordFields?.[field] ?? field
 
-  async function body(index: string, query: SearchQuery) {
-    let vector = query.semantic?.vector
-    if (query.semantic && !vector) {
-      if (!options.embed) throw SearchError.unsupported(name, 'vector')
-      vector = await options.embed(query.q)
-    }
-    const page = query.page ?? 1
-    const perPage = query.perPage ?? 20
+  async function resolveVector(query: SearchQuery) {
+    const given = query.semantic?.vector
+    if (given || !query.semantic) return given
+    if (!options.embed) throw SearchError.unsupported(name, 'vector')
+    return options.embed(query.q)
+  }
+
+  function settings(index: string, query: SearchQuery) {
     const fields = query.fields ?? options.fields?.[index] ?? ['*']
-    const highlight = query.highlight === false ? [] : (query.highlight ?? query.fields ?? fields)
-    const filter = query.filter ? [filterQuery(query.filter, keyword)] : []
-    // `bool_prefix` matches the prefix of the last word. Its fuzziness has no effect on that
-    // word, so a second `multi_match` allows the typos.
-    const text =
-      query.q === ''
-        ? { match_all: {} }
-        : {
-            bool: {
-              should: [
-                { multi_match: { query: query.q, type: 'bool_prefix', fields, lenient: true } },
-                ...(query.typo === false
-                  ? []
-                  : [
-                      { multi_match: { query: query.q, fields, fuzziness: 'AUTO', lenient: true } },
-                    ]),
-              ],
-              minimum_should_match: 1,
-            },
-          }
-    const ratio = query.semantic?.ratio ?? options.semanticRatio ?? 0.5
-    const k = page * perPage
-    let search: Query = { query: { bool: { must: [text], filter } } }
-    if (vector && name === 'opensearch') {
-      const knn = (boost?: number) => ({
-        knn: {
-          [vectorField]: {
-            vector,
-            k,
-            ...(filter[0] ? { filter: filter[0] } : {}),
-            ...(boost === undefined ? {} : { boost }),
-          },
-        },
-      })
-      // A `bool` adds the score of the text query and of the k-NN query, each times its boost.
-      search = {
-        query:
-          query.q === ''
-            ? knn()
-            : {
-                bool: {
-                  should: [{ bool: { must: [text], filter, boost: 1 - ratio } }, knn(ratio)],
-                },
-              },
-      }
-    } else if (vector) {
-      const knn = {
-        field: vectorField,
-        query_vector: vector,
-        k,
-        num_candidates: Math.max(100, k),
-        ...(filter[0] ? { filter: filter[0] } : {}),
-      }
-      // Elasticsearch adds the score of the query and of the knn, each times its boost.
-      search =
-        query.q === ''
-          ? { knn }
-          : {
-              query: { bool: { must: [text], filter, boost: 1 - ratio } },
-              knn: { ...knn, boost: ratio },
-            }
+    return {
+      page: query.page ?? 1,
+      perPage: query.perPage ?? 20,
+      fields,
+      highlight: query.highlight === false ? [] : (query.highlight ?? query.fields ?? fields),
+      ratio: query.semantic?.ratio ?? options.semanticRatio ?? 0.5,
     }
+  }
+
+  async function body(index: string, query: SearchQuery) {
+    const vector = await resolveVector(query)
+    const { page, perPage, fields, highlight, ratio } = settings(index, query)
+    const filter = query.filter ? [filterQuery(query.filter, keyword)] : []
+    const text = textQuery(query, fields)
+    const plan = { vectorField, k: page * perPage, ratio, text, filter, q: query.q }
+    let search: Query = { query: { bool: { must: [text], filter } } }
+    if (vector && name === 'opensearch') search = openSearchVector({ ...plan, vector })
+    else if (vector) search = elasticVector({ ...plan, vector })
     return {
       ...search,
       from: (page - 1) * perPage,
       size: perPage,
       track_total_hits: true,
       _source: { excludes: [vectorField] },
-      ...(query.sort?.length
-        ? { sort: query.sort.map(s => ({ [keyword(s.field)]: s.direction })) }
-        : {}),
-      ...(query.facets?.length
-        ? {
-            aggs: Object.fromEntries(query.facets.map(f => [f, { terms: { field: keyword(f) } }])),
-          }
-        : {}),
-      ...(highlight.length && query.q !== ''
-        ? {
-            highlight: {
-              pre_tags: [PRE],
-              post_tags: [POST],
-              fields: Object.fromEntries(highlight.map(f => [f, { number_of_fragments: 0 }])),
-            },
-          }
-        : {}),
+      ...sortPart(query, keyword),
+      ...facetPart(query, keyword),
+      ...highlightPart(query, highlight),
     }
   }
 

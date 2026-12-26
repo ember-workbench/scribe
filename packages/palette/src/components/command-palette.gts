@@ -7,6 +7,7 @@ import { waitForPromise } from '@ember/test-waiters'
 import { setOwner } from '@ember/owner'
 import type Owner from '@ember/owner'
 import { modifier } from 'ember-modifier'
+import type { Message } from '../message.ts'
 // The Ember package wires Switchyard into Ember (tracking and test waiters) when it loads.
 import { matches } from '@switchyard-ts/ember'
 import { Alert, Badge, Button, Kbd, Progress, Spinner } from '@ember-joinery/ember'
@@ -14,6 +15,8 @@ import { contexts as pageContexts, type ContextRegistry } from '../context.ts'
 import { comboOf, isField, keyLabels, normalize, resolveKey } from '../keys.ts'
 import { PaletteState, type PaletteItem, type PaletteMachine } from '../machine.ts'
 import '../palette.css'
+import { sectionTitle, translate } from '../i18n.ts'
+import { messages } from '../messages.ts'
 
 export interface CommandPaletteSignature {
   Args: {
@@ -22,7 +25,10 @@ export interface CommandPaletteSignature {
     contexts?: ContextRegistry
     /** The key that opens and closes the palette. The default is `Mod+K`. */
     openKey?: string
-    /** The name of the dialog for screen readers. The default is "Command palette". */
+    /**
+     * The name of the dialog and of its input for screen readers. The defaults are "Command
+     * palette" and "Search commands".
+     */
     label?: string
     placeholder?: string
     /** True: the palette shows in the page flow, with no backdrop (for stories and docs). */
@@ -42,6 +48,13 @@ const show = (value: unknown) =>
       : JSON.stringify(value)
 
 const percent = (value: number | null) => (value === null ? null : Math.round(value * 100))
+
+/** The element that has the focus, also inside a shadow root. */
+function focused(): HTMLElement | null {
+  let active = document.activeElement
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+  return active instanceof HTMLElement ? active : null
+}
 
 /**
  * The command palette (ADR 0007): a dialog with a combobox and a list of sections. It shows the
@@ -112,10 +125,12 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
 
   isActive = (item: PaletteItem) => (item.key === this.palette.activeItem?.key ? 'true' : 'false')
 
+  t = (message: Message, values?: Record<string, unknown>) => translate(this, message, values)
+  sectionTitle = (section: { id: string; title: string }) => sectionTitle(this, section)
+
   labelsOf = (item: PaletteItem) => (item.keys?.[0] ? keyLabels(item.keys[0], this.args.mac) : [])
 
   open(): void {
-    this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     this.palette.open(this.contexts.contextFor(document.activeElement))
   }
 
@@ -181,7 +196,10 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
 
   more = () => this.palette.more()
 
+  /** Takes the focus. It keeps the element that had it, also when the host opened the palette. */
   focus = modifier((element: HTMLInputElement) => {
+    const before = focused()
+    if (before && !element.closest('[role="dialog"]')?.contains(before)) this.returnFocus = before
     element.focus()
   })
 
@@ -199,7 +217,7 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
         class='scribe-palette {{if @inline "scribe-palette-inline"}}'
         role='dialog'
         aria-modal={{if @inline 'false' 'true'}}
-        aria-label={{if @label @label 'Command palette'}}
+        aria-label={{if @label @label (this.t messages.paletteLabel)}}
         data-test-scribe-palette
         data-state={{this.stateName}}
         ...attributes
@@ -220,8 +238,12 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
             aria-controls={{if this.palette.items.length (concat this.id '-list')}}
             aria-autocomplete='list'
             aria-activedescendant={{this.activeId}}
-            aria-label={{if this.palette.step this.palette.step.title 'Search commands'}}
-            placeholder={{if @placeholder @placeholder 'Type a command or search…'}}
+            aria-label={{if
+              this.palette.step
+              this.palette.step.title
+              (if @label @label (this.t messages.searchLabel))
+            }}
+            placeholder={{if @placeholder @placeholder (this.t messages.placeholder)}}
             autocomplete='off'
             spellcheck='false'
             readonly={{this.isRunning}}
@@ -231,7 +253,7 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
             {{this.focus}}
           />
           {{#if this.isLoading}}
-            <Spinner @label='Loading' class='scribe-palette-spinner' />
+            <Spinner @label={{this.t messages.loading}} class='scribe-palette-spinner' />
           {{/if}}
         </div>
 
@@ -243,13 +265,13 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
 
         {{#if this.isRunning}}
           <div class='scribe-palette-running' role='status' data-test-scribe-palette-running>
-            <Spinner @label='Running' />
+            <Spinner @label={{this.t messages.running}} />
             <span>{{this.palette.command.title}}</span>
             {{#if this.palette.progress}}
               <span>{{this.progress}}%</span>
               <Progress
                 @value={{this.progress}}
-                aria-label='Progress'
+                aria-label={{this.t messages.progress}}
                 class='scribe-palette-progress'
               />
             {{/if}}
@@ -262,7 +284,11 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
               <div
                 id='{{this.id}}-list'
                 role='listbox'
-                aria-label={{if this.palette.step this.palette.step.title 'Commands'}}
+                aria-label={{if
+                  this.palette.step
+                  this.palette.step.title
+                  (this.t messages.listLabel)
+                }}
               >
                 {{#each this.palette.sections as |section|}}
                   <div role='group' aria-labelledby='{{this.id}}-section-{{section.id}}'>
@@ -271,7 +297,7 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
                       class='scribe-palette-heading'
                       role='presentation'
                       data-test-scribe-section-title
-                    >{{section.title}}</div>
+                    >{{this.sectionTitle section}}</div>
                     {{#each section.items as |item|}}
                       <div
                         id={{this.itemId item}}
@@ -305,20 +331,28 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
               </div>
             {{/if}}
             {{#if this.showsEmpty}}
-              <p class='scribe-palette-empty' data-test-scribe-palette-empty>No results</p>
+              <p class='scribe-palette-empty' data-test-scribe-palette-empty>{{this.t
+                  messages.noResults
+                }}</p>
             {{/if}}
             {{#if this.palette.next}}
               <div class='scribe-palette-more'>
                 {{#if this.isLoadingMore}}
-                  <Spinner @label='Loading more' />
+                  <Spinner @label={{this.t messages.loadingMore}} />
                 {{else}}
-                  <Button @variant='ghost' @size='sm' {{on 'click' this.more}}>Show more</Button>
+                  <Button @variant='ghost' @size='sm' {{on 'click' this.more}}>{{this.t
+                      messages.showMore
+                    }}</Button>
                 {{/if}}
               </div>
             {{/if}}
           </div>
           {{#if this.palette.preview}}
-            <aside class='scribe-palette-preview' aria-label='Preview' data-test-scribe-preview>
+            <aside
+              class='scribe-palette-preview'
+              aria-label={{this.t messages.preview}}
+              data-test-scribe-preview
+            >
               <dl>
                 {{#each this.previewFields as |field|}}
                   <dt>{{field.name}}</dt>

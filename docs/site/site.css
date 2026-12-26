@@ -261,6 +261,11 @@
   font-size: inherit;
 }
 
+/* The copy command goes under the install command. */
+.install + .install {
+  margin-top: 0.5rem;
+}
+
 .install-note {
   margin-top: 0.5rem;
   font-size: 0.85rem;
@@ -387,6 +392,7 @@ main > section p {
 }
 
 .grid > article,
+.grid > figure,
 .grid > pre,
 .features article {
   margin: 0;
@@ -397,6 +403,7 @@ main > section p {
 }
 
 .grid > article > pre:last-child,
+.grid > figure > pre:last-child,
 .grid > pre {
   margin-bottom: 0;
 }
@@ -496,25 +503,15 @@ main > section p {
   color: var(--pico-primary);
 }
 
-/* Footer */
-body > footer {
-  border-top: 1px solid var(--pico-muted-border-color);
-  padding-block: 2.5rem;
-  color: var(--pico-muted-color);
+/* The shared Ember Workbench footer (workbench-footer.css): the site accent and width. */
+.wb-footer {
+  --wb-accent: var(--pico-primary);
+  --wb-max: 1200px;
 }
 
-body > footer a {
-  color: inherit;
-}
-
-/* The row of sibling projects under the footer's own links. */
-body > footer .family {
-  margin: 0.5rem 0 0;
-}
-
-body > footer [aria-current='page'] {
-  font-weight: 600;
-  text-decoration: none;
+/* Pico gives each `ul li` a square bullet; the footer's lists have none. */
+.wb-footer li {
+  list-style: none;
 }
 
 /* Code blocks: one editor-style surface in both schemes. Pico pads the inner
@@ -555,7 +552,7 @@ pre .token.comment {
 
 /* Side-by-side code pairs only once each half is wide enough to read. */
 @media (max-width: 1099px) {
-  .grid:has(> article > pre, > pre) {
+  .grid:has(> article > pre, > figure > pre, > pre) {
     grid-template-columns: 1fr;
   }
 }
@@ -695,4 +692,25 @@ pre .token.comment {
   padding: 0;
   font-size: 0.85rem;
   color: var(--pico-muted-color);
+}
+
+/* The "#" link of a section heading, to share it. It shows on hover or focus. */
+.section-link {
+  margin-inline-start: 0.4rem;
+  color: var(--pico-muted-color);
+  font-weight: 400;
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+h2:hover > .section-link,
+.section-link:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .section-link {
+    opacity: 0.6;
+  }
 }

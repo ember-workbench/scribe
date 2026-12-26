@@ -1,0 +1,200 @@
+/* The Ember Workbench footer. Written by the footer kit (ember-workbench/footer/ in
+   joegaudet.github.io). Do not edit this copy.
+   It has its own tokens. A site can set --wb-accent (the link colour), --wb-max (the width of
+   the content) and --wb-gutter (the space at the sides) on .wb-footer or on :root. */
+
+.wb-footer {
+  --wb-ink: light-dark(#1a1217, #f6f1f4);
+  --wb-muted: light-dark(#6a5d64, #a99ea6);
+  --wb-line: light-dark(#ece5e8, #2b232f);
+  --wb-bg: light-dark(#faf7f8, #141017);
+  padding: 2.25rem var(--wb-gutter, max(4vw, 1rem)) 2rem;
+  border-top: 1px solid var(--wb-line);
+  background: var(--wb-bg);
+  color: var(--wb-muted);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  text-align: left;
+}
+
+:root[data-theme='light'] .wb-footer,
+.light .wb-footer {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] .wb-footer,
+.dark .wb-footer {
+  color-scheme: dark;
+}
+
+.wb-footer * {
+  box-sizing: border-box;
+}
+
+.wb-inner {
+  max-width: var(--wb-max, 1200px);
+  margin: 0 auto;
+}
+
+.wb-footer a {
+  color: var(--wb-accent, light-dark(#be123c, #fb7185));
+  text-underline-offset: 3px;
+}
+
+.wb-footer img {
+  display: inline-block;
+  flex: none;
+  margin: 0;
+}
+
+.wb-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem 2rem;
+}
+
+.wb-brand,
+.wb-brand > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.wb-footer a.wb-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--wb-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.wb-brand > span {
+  gap: 0.4rem;
+}
+
+.wb-footer a.wb-holder {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--wb-muted);
+  text-decoration: none;
+}
+
+.wb-footer a.wb-holder:hover {
+  color: var(--wb-accent, light-dark(#be123c, #fb7185));
+}
+
+.wb-holder img {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--wb-line);
+}
+
+.wb-links,
+.wb-tools {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wb-links {
+  gap: 0.4rem 1.25rem;
+}
+
+.wb-links li,
+.wb-tools li {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wb-notice {
+  max-width: 80ch;
+  margin: 1rem 0 0;
+  font-size: 0.82rem;
+}
+
+.wb-family {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.25rem;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--wb-line);
+  font-size: 0.82rem;
+}
+
+.wb-family a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  text-decoration: none;
+}
+
+.wb-family > a,
+.wb-family > strong {
+  color: var(--wb-ink);
+  font-weight: 600;
+}
+
+.wb-tools {
+  gap: 0.3rem 0.9rem;
+}
+
+/* The tools in three rows, one for each section of the Workbench page: a label, then the gems. */
+.wb-kinds {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem 1rem;
+  width: 100%;
+}
+
+.wb-kind {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+
+.wb-kind > span {
+  color: var(--wb-ink);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.wb-footer .wb-tools a {
+  color: var(--wb-muted);
+}
+
+.wb-footer .wb-tools a:hover {
+  color: var(--wb-accent, light-dark(#be123c, #fb7185));
+  text-decoration: underline;
+}
+
+.wb-footer .wb-tools a[aria-current] {
+  color: var(--wb-ink);
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .wb-kind {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+
+  .wb-tools {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
+    gap: 0.45rem 0.6rem;
+    width: 100%;
+  }
+}

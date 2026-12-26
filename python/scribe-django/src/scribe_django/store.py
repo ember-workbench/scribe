@@ -50,7 +50,6 @@ class ModelReverter:
     def _delete(self, object_id: str) -> None:
         for instance in self.model._default_manager.filter(pk=object_id):
             instance.delete()
-        return None
 
     def _write(self, object_id: str, values: dict[str, Any], version: int | None) -> int:
         instance = self.model._default_manager.filter(pk=object_id).first()
@@ -91,6 +90,19 @@ def _change(row: CommandChange) -> Change:
         version_after=row.version_after,
         undo_version=row.undo_version,
         key=row.pk,
+    )
+
+
+def _logged(log: CommandLog) -> LoggedCommand:
+    return LoggedCommand(
+        seq=log.seq,
+        command=log.command,
+        scope=log.scope,
+        group=log.group,
+        actor=log.actor,
+        created_at=log.created_at,
+        undone=log.undone,
+        changes=[_change(row) for row in sorted(log.changes.all(), key=lambda r: r.pk)],
     )
 
 
@@ -170,20 +182,14 @@ class DjangoStore:
         return [row["group_key"] for row in rows]
 
     def group(self, key: str) -> list[LoggedCommand]:
-        logs = CommandLog.objects.filter(group_key=key).order_by("id").prefetch_related("changes")
-        return [
-            LoggedCommand(
-                seq=log.seq,
-                command=log.command,
-                scope=log.scope,
-                group=log.group,
-                actor=log.actor,
-                created_at=log.created_at,
-                undone=log.undone,
-                changes=[_change(row) for row in sorted(log.changes.all(), key=lambda r: r.pk)],
-            )
-            for log in logs
-        ]
+        return self.groups([key]).get(key, [])
+
+    def groups(self, keys: list[str]) -> dict[str, list[LoggedCommand]]:
+        logs = CommandLog.objects.filter(group_key__in=keys)
+        found: dict[str, list[LoggedCommand]] = {}
+        for log in logs.order_by("id").prefetch_related("changes"):
+            found.setdefault(log.group_key, []).append(_logged(log))
+        return found
 
     def save_group(self, key: str, undone: bool, changes: list[Change]) -> None:
         CommandLog.objects.filter(group_key=key).update(undone=undone)

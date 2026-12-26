@@ -16,10 +16,18 @@ The npm packages need Ember 6.12 or later and `@glimmer/component` 2 or later.
 | `@scribe-ts/protocol`        | The types and the header names of the protocol.                              |
 | `@scribe-ts/test-support`    | The harnesses, `FakeSearchProvider` and `FakeCommandServer`.                 |
 | `@scribe-ts/conformance`     | The test suites for new adapters and servers. Most apps do not need it.      |
+| `@scribe-ts/cli`             | The `scribe` CLI. It copies the source into your app. Use it with `npx`.     |
 
 ```bash
 pnpm add @scribe-ts/core @scribe-ts/ember @scribe-ts/palette
 pnpm add -D @scribe-ts/test-support
+```
+
+Or copy the source into your app, so that you can change it
+([Copy the source](copy.md)):
+
+```bash
+npx @scribe-ts/cli add search palette
 ```
 
 `@warp-drive/core` 5.9 or later is an optional peer dependency of `@scribe-ts/ember`.
@@ -27,16 +35,22 @@ pnpm add -D @scribe-ts/test-support
 
 Add one package for each search provider:
 
-| Provider                  | Package                    |
-| ------------------------- | -------------------------- |
-| Typesense                 | `@scribe-ts/typesense`     |
-| Meilisearch               | `@scribe-ts/meilisearch`   |
-| Algolia                   | `@scribe-ts/algolia`       |
-| Elasticsearch, OpenSearch | `@scribe-ts/elasticsearch` |
-| Postgres (server route)   | `@scribe-ts/postgres`      |
-| Postgres (PostgREST)      | `@scribe-ts/postgrest`     |
-| In-browser index          | `@scribe-ts/local`         |
-| Pinecone                  | `@scribe-ts/pinecone`      |
+| Provider                  | Package                    | Part to copy    |
+| ------------------------- | -------------------------- | --------------- |
+| Typesense                 | `@scribe-ts/typesense`     | `typesense`     |
+| Meilisearch               | `@scribe-ts/meilisearch`   | `meilisearch`   |
+| Algolia                   | `@scribe-ts/algolia`       | `algolia`       |
+| Elasticsearch, OpenSearch | `@scribe-ts/elasticsearch` | `elasticsearch` |
+| Postgres (server route)   | `@scribe-ts/postgres`      | `postgres`      |
+| Postgres (PostgREST)      | `@scribe-ts/postgrest`     | `postgrest`     |
+| In-browser index          | `@scribe-ts/local`         | `local`         |
+| Pinecone                  | `@scribe-ts/pinecone`      | `pinecone`      |
+
+To copy a provider instead, give its part to the CLI:
+
+```bash
+npx @scribe-ts/cli add typesense
+```
 
 ## The Node server
 

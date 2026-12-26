@@ -1,16 +1,16 @@
 {
   "name": "@scribe-ts/protocol",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The command protocol: JSON:API resource types, the X-Command headers and the errors. No runtime dependency.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/scribe.git",
+    "url": "git+https://github.com/ember-workbench/scribe.git",
     "directory": "packages/protocol"
   },
-  "homepage": "https://joegaudet.com/scribe/",
-  "bugs": "https://github.com/joegaudet/scribe/issues",
+  "homepage": "https://ember-workbench.dev/scribe/",
+  "bugs": "https://github.com/ember-workbench/scribe/issues",
   "keywords": [
     "search",
     "command-palette",

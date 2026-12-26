@@ -6,6 +6,8 @@ import { available, type CommandInstance } from '../command.ts'
 import { contexts as pageContexts, type ContextRegistry } from '../context.ts'
 import { keyLabels } from '../keys.ts'
 import { SECTIONS, type PaletteMachine, type Section } from '../machine.ts'
+import { sectionTitle, translate } from '../i18n.ts'
+import { messages } from '../messages.ts'
 
 export interface CheatsheetSignature {
   Args: {
@@ -44,7 +46,7 @@ export default class Cheatsheet extends Component<CheatsheetSignature> {
     return [...known.values()]
       .sort((a, b) => a.rank - b.rank)
       .map(section => ({
-        title: section.title,
+        title: sectionTitle(this, section),
         rows: commands
           .filter(command => sectionOf(command) === section.id)
           .map(command => ({
@@ -60,7 +62,7 @@ export default class Cheatsheet extends Component<CheatsheetSignature> {
   <template>
     <section
       class='scribe-cheatsheet'
-      aria-label='Keyboard shortcuts'
+      aria-label={{translate this messages.cheatsheetLabel}}
       data-test-scribe-cheatsheet
       ...attributes
     >
@@ -82,7 +84,7 @@ export default class Cheatsheet extends Component<CheatsheetSignature> {
           {{/each}}
         </ul>
       {{else}}
-        <p class='scribe-cheatsheet-empty'>No shortcuts on this page</p>
+        <p class='scribe-cheatsheet-empty'>{{translate this messages.cheatsheetEmpty}}</p>
       {{/each}}
     </section>
   </template>

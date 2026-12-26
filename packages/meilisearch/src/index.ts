@@ -85,117 +85,191 @@ interface MeiliResult {
   processingTimeMs?: number
 }
 
+type Sender = typeof fetch
+
+interface Settings {
+  send: Sender
+  base: string
+  embedder: string
+  options: MeilisearchOptions
+}
+
+async function resolveVector(query: SearchQuery, options: MeilisearchOptions) {
+  if (query.typo === false) throw SearchError.unsupported(NAME, 'typo')
+  const vector = query.semantic?.vector
+  if (!query.semantic || vector) return vector
+  if (!options.embed) throw SearchError.unsupported(NAME, 'vector')
+  return options.embed(query.q)
+}
+
+function highlightAttributes(query: SearchQuery): string[] {
+  return query.highlight === false ? [] : (query.highlight ?? query.fields ?? ['*'])
+}
+
+function semanticRatio(query: SearchQuery, options: MeilisearchOptions): number {
+  return query.q === '' ? 1 : (query.semantic?.ratio ?? options.semanticRatio ?? 0.5)
+}
+
+function queryParts(query: SearchQuery) {
+  return {
+    ...(query.fields ? { attributesToSearchOn: query.fields } : {}),
+    ...(query.filter ? { filter: filterExpression(query.filter) } : {}),
+    ...(query.facets?.length ? { facets: query.facets } : {}),
+    ...(query.sort?.length ? { sort: query.sort.map(s => `${s.field}:${s.direction}`) } : {}),
+  }
+}
+
+function highlightParams(highlight: string[]) {
+  return highlight.length
+    ? { attributesToHighlight: highlight, highlightPreTag: PRE, highlightPostTag: POST }
+    : {}
+}
+
+async function searchBody(query: SearchQuery, settings: Settings) {
+  const { options, embedder } = settings
+  const vector = await resolveVector(query, options)
+  const ratio = semanticRatio(query, options)
+  return {
+    q: query.q,
+    ...queryParts(query),
+    ...(vector ? { vector, hybrid: { embedder, semanticRatio: ratio } } : {}),
+    ...highlightParams(highlightAttributes(query)),
+    showRankingScore: true,
+    page: query.page ?? 1,
+    hitsPerPage: query.perPage ?? 20,
+  }
+}
+
+async function authHeaders(options: MeilisearchOptions): Promise<Record<string, string>> {
+  const key = typeof options.apiKey === 'function' ? await options.apiKey() : options.apiKey
+  return {
+    'Content-Type': 'application/json',
+    ...(key ? { Authorization: `Bearer ${key}` } : {}),
+  }
+}
+
+async function sendRequest(
+  settings: Settings,
+  path: string,
+  payload: unknown,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const headers = await authHeaders(settings.options)
+  // A plain call, with no receiver: the `fetch` of a browser refuses another `this`.
+  const { send } = settings
+  try {
+    return await send(`${settings.base}${path}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      ...(signal ? { signal } : {}),
+    })
+  } catch (cause) {
+    if (signal?.aborted) throw cause
+    throw new SearchError('network', 'meilisearch: the request failed.', {
+      provider: NAME,
+      cause,
+    })
+  }
+}
+
+async function post(
+  settings: Settings,
+  path: string,
+  payload: unknown,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const response = await sendRequest(settings, path, payload, signal)
+  const json = (await response.json().catch(() => undefined)) as { message?: string } | undefined
+  if (!response.ok)
+    throw new SearchError(
+      SearchError.kindOf(response.status),
+      `meilisearch: ${json?.message ?? `HTTP ${response.status}`}`,
+      { provider: NAME, status: response.status, raw: json },
+    )
+  return json
+}
+
+function highlightsOf(hit: MeiliHit, document: Doc, highlight: string[]) {
+  const fields = highlight.includes('*') ? Object.keys(document) : highlight
+  return Object.fromEntries(
+    fields.flatMap(field => {
+      const value = hit._formatted?.[field]
+      // A `*` highlight also formats the numbers. Only text fields have highlights.
+      return typeof value === 'string' && typeof hit[field as keyof MeiliHit] === 'string'
+        ? [[field, highlightParts(value)]]
+        : []
+    }),
+  )
+}
+
+function toHit<T extends Doc>(hit: MeiliHit, highlight: string[]) {
+  const { _formatted, _rankingScore, ...document } = hit
+  return {
+    id: String(hit.id),
+    document: document as unknown as T,
+    score: _rankingScore ?? null,
+    highlights: highlightsOf(
+      hit,
+      document,
+      highlight,
+    ) as SearchResult<T>['hits'][number]['highlights'],
+    raw: hit,
+  }
+}
+
+function facetsOf(distribution: Record<string, Record<string, number>>) {
+  return Object.fromEntries(
+    Object.entries(distribution).map(([field, counts]) => [
+      field,
+      Object.entries(counts).map(([value, count]) => ({ value, count })),
+    ]),
+  )
+}
+
+function toResult<T extends Doc>(raw: MeiliResult, highlight: string[]): SearchResult<T> {
+  return {
+    hits: raw.hits.map(hit => toHit<T>(hit, highlight)),
+    total: raw.totalHits,
+    totalExact: true,
+    page: raw.page,
+    perPage: raw.hitsPerPage,
+    facets: facetsOf(raw.facetDistribution ?? {}),
+    tookMs: raw.processingTimeMs ?? null,
+    raw,
+  }
+}
+
 export function meilisearch(options: MeilisearchOptions): SearchProvider {
-  const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args))
-  const base = options.baseUrl.replace(/\/$/, '')
-  const embedder = options.embedder ?? 'default'
-
-  async function body(query: SearchQuery) {
-    if (query.typo === false) throw SearchError.unsupported(NAME, 'typo')
-    let vector = query.semantic?.vector
-    if (query.semantic && !vector) {
-      if (!options.embed) throw SearchError.unsupported(NAME, 'vector')
-      vector = await options.embed(query.q)
-    }
-    const highlight = query.highlight === false ? [] : (query.highlight ?? query.fields ?? ['*'])
-    const ratio = query.q === '' ? 1 : (query.semantic?.ratio ?? options.semanticRatio ?? 0.5)
-    return {
-      q: query.q,
-      ...(query.fields ? { attributesToSearchOn: query.fields } : {}),
-      ...(query.filter ? { filter: filterExpression(query.filter) } : {}),
-      ...(query.facets?.length ? { facets: query.facets } : {}),
-      ...(query.sort?.length ? { sort: query.sort.map(s => `${s.field}:${s.direction}`) } : {}),
-      ...(vector ? { vector, hybrid: { embedder, semanticRatio: ratio } } : {}),
-      ...(highlight.length
-        ? { attributesToHighlight: highlight, highlightPreTag: PRE, highlightPostTag: POST }
-        : {}),
-      showRankingScore: true,
-      page: query.page ?? 1,
-      hitsPerPage: query.perPage ?? 20,
-    }
-  }
-
-  async function post(path: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
-    const key = typeof options.apiKey === 'function' ? await options.apiKey() : options.apiKey
-    let response: Response
-    try {
-      response = await send(`${base}${path}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(key ? { Authorization: `Bearer ${key}` } : {}),
-        },
-        body: JSON.stringify(payload),
-        ...(signal ? { signal } : {}),
-      })
-    } catch (cause) {
-      if (signal?.aborted) throw cause
-      throw new SearchError('network', 'meilisearch: the request failed.', {
-        provider: NAME,
-        cause,
-      })
-    }
-    const json = (await response.json().catch(() => undefined)) as { message?: string } | undefined
-    if (!response.ok)
-      throw new SearchError(
-        SearchError.kindOf(response.status),
-        `meilisearch: ${json?.message ?? `HTTP ${response.status}`}`,
-        { provider: NAME, status: response.status, raw: json },
-      )
-    return json
-  }
-
-  function result<T extends Doc>(raw: MeiliResult, highlight: string[]): SearchResult<T> {
-    return {
-      hits: raw.hits.map(hit => {
-        const { _formatted, _rankingScore, ...document } = hit
-        const fields = highlight.includes('*') ? Object.keys(document) : highlight
-        return {
-          id: String(hit.id),
-          document: document as unknown as T,
-          score: _rankingScore ?? null,
-          highlights: Object.fromEntries(
-            fields.flatMap(field => {
-              const value = _formatted?.[field]
-              // A `*` highlight also formats the numbers. Only text fields have highlights.
-              return typeof value === 'string' && typeof hit[field as keyof MeiliHit] === 'string'
-                ? [[field, highlightParts(value)]]
-                : []
-            }),
-          ) as SearchResult<T>['hits'][number]['highlights'],
-          raw: hit,
-        }
-      }),
-      total: raw.totalHits,
-      totalExact: true,
-      page: raw.page,
-      perPage: raw.hitsPerPage,
-      facets: Object.fromEntries(
-        Object.entries(raw.facetDistribution ?? {}).map(([field, counts]) => [
-          field,
-          Object.entries(counts).map(([value, count]) => ({ value, count })),
-        ]),
-      ),
-      tookMs: raw.processingTimeMs ?? null,
-      raw,
-    }
+  const settings: Settings = {
+    send: options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args)),
+    base: options.baseUrl.replace(/\/$/, ''),
+    embedder: options.embedder ?? 'default',
+    options,
   }
 
   return {
     name: NAME,
     supports: SUPPORTS,
     async search<T extends Doc = Doc>(index: string, query: SearchQuery) {
-      const payload = await body(query)
-      const raw = await post(`/indexes/${encodeURIComponent(index)}/search`, payload, query.signal)
-      return result<T>(raw as MeiliResult, payload.attributesToHighlight ?? [])
+      const payload = await searchBody(query, settings)
+      const raw = await post(
+        settings,
+        `/indexes/${encodeURIComponent(index)}/search`,
+        payload,
+        query.signal,
+      )
+      return toResult<T>(raw as MeiliResult, payload.attributesToHighlight ?? [])
     },
     async multiSearch(requests: SearchRequest[]) {
       const queries = await Promise.all(
-        requests.map(async r => ({ indexUid: r.index, ...(await body(r.query)) })),
+        requests.map(async r => ({ indexUid: r.index, ...(await searchBody(r.query, settings)) })),
       )
       const signal = requests.find(r => r.query.signal)?.query.signal
-      const raw = (await post('/multi-search', { queries }, signal)) as { results: MeiliResult[] }
-      return raw.results.map((r, i) => result(r, queries[i]?.attributesToHighlight ?? []))
+      const raw = (await post(settings, '/multi-search', { queries }, signal)) as {
+        results: MeiliResult[]
+      }
+      return raw.results.map((r, k) => toResult(r, queries[k]?.attributesToHighlight ?? []))
     },
   }
 }

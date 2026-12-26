@@ -1,0 +1,18 @@
+/* The search button of the standalone palette (standalone.gts). */
+
+.scribe-standalone-search {
+  gap: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.scribe-standalone-keys {
+  display: inline-flex;
+  gap: 0.15rem;
+}
+
+/* A phone has no keyboard shortcut to show. */
+@media (max-width: 760px) {
+  .scribe-standalone-keys {
+    display: none;
+  }
+}

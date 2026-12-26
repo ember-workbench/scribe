@@ -40,6 +40,14 @@
 - Laravel: `joegaudet/scribe-laravel` (not `knuckleswtf/scribe`), a `Command` class.
 - Each write of a command calls `record(model, before, after)`, so undo can revert it.
 
+## Copy the source
+
+- `npx @scribe-ts/cli add search` copies the source of `@scribe-ts/ember` into `app/scribe/search/`.
+  The parts are `search`, `palette` and the providers (`typesense`, `meilisearch`, `algolia`,
+  `elasticsearch`, `postgres`, `postgrest`, `local`, `pinecone`). `scribe.json` records the copies.
+- Import all the names from the copy (`my-app/scribe/palette`), not from the package.
+- `add` again updates the copies. `--dry-run` and `--diff` show the changes first.
+
 ## Tests
 
 - Use the harnesses of `@scribe-ts/test-support` with `@harnessed-ts/should` matchers.
@@ -47,6 +55,6 @@
 
 ## Links
 
-- Guide: https://joegaudet.com/scribe/guide/
-- Stories: https://joegaudet.com/scribe/stories/
-- Protocol: https://github.com/joegaudet/scribe/blob/main/docs/protocol.md
+- Guide: https://ember-workbench.dev/scribe/guide/
+- Stories: https://ember-workbench.dev/scribe/stories/
+- Protocol: https://github.com/ember-workbench/scribe/blob/main/docs/protocol.md

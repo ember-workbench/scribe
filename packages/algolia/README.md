@@ -3,7 +3,7 @@
 The Algolia adapter for Scribe. It calls the Algolia Search REST API with `fetch`. It does not
 use the Algolia client.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.
 
 ```ts
 import { defineScribe } from '@scribe-ts/core'

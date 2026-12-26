@@ -25,7 +25,10 @@ node demo/neon/smoke.mjs <function URL> [<Data API URL>]
 ```
 
 The Function needs one environment variable, `DEMO_JWK`: the private ES256 key of the tokens,
-as a JWK with a `kid`. Neon gives `DATABASE_URL`.
+as a JWK with a `kid`. Neon gives `DATABASE_URL`. [Till](https://joegaudet.com/till/) reads the
+env vars (`src/env.ts`) and stops with the names of the keys that are missing or bad.
+`till.yml` lists the keys. After you change it, run `npx @till-ts/cli gen` in `demo/neon` to
+write `src/till.gen.ts` again.
 
 ## Limits
 

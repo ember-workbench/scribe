@@ -9,12 +9,12 @@ Gem::Specification.new do |spec|
   spec.email = ["joe@joegaudet.com"]
 
   spec.summary = "Scribe for Rails: the command server, the command log with undo, the search endpoint, scoped search keys and indexers."
-  spec.homepage = "https://joegaudet.com/scribe/"
+  spec.homepage = "https://ember-workbench.dev/scribe/"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.3"
 
-  spec.metadata["source_code_uri"] = "https://github.com/joegaudet/scribe/tree/main/ruby/scribe-rails"
-  spec.metadata["bug_tracker_uri"] = "https://github.com/joegaudet/scribe/issues"
+  spec.metadata["source_code_uri"] = "https://github.com/ember-workbench/scribe/tree/main/ruby/scribe-rails"
+  spec.metadata["bug_tracker_uri"] = "https://github.com/ember-workbench/scribe/issues"
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.files = Dir["lib/**/*.{rb,tt,rake}", "app/**/*.rb", "config/**/*.rb", "db/**/*.rb", "LICENSE", "README.md"]

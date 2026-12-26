@@ -1,0 +1,51 @@
+{
+  "name": "@scribe-ts/skills",
+  "version": "1.1.0",
+  "description": "Installs the Scribe agent skill into the .claude/ directory of a repo.",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "agent",
+    "skill",
+    "scribe"
+  ],
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ember-workbench/scribe.git",
+    "directory": "packages/skills"
+  },
+  "homepage": "https://joegaudet.com/scribe/",
+  "bugs": "https://github.com/ember-workbench/scribe/issues",
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "scribe-skills": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "assets",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc --build && tsup",
+    "prepack": "node ../../scripts/legal-files.mjs . && tsup"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

@@ -105,6 +105,55 @@ html {
   color: var(--g-fg);
 }
 
+.guide-header nav {
+  align-items: center;
+}
+
+/* ---- the Scribe palette (guide-palette.gts) ------------------------------------------- */
+
+/* Joinery's tokens take the guide's colours, so the palette follows the light and dark guide. */
+:root {
+  --background: var(--g-bg);
+  --foreground: var(--g-fg);
+  --popover: var(--g-bg);
+  --popover-foreground: var(--g-fg);
+  --muted: var(--g-surface);
+  --muted-foreground: var(--g-muted);
+  --accent: var(--g-accent-soft);
+  --accent-foreground: var(--g-fg);
+  --primary: var(--g-accent);
+  --border: var(--g-border);
+  --input: var(--g-border);
+  --ring: var(--g-accent);
+}
+
+/* The header's backdrop-filter holds fixed children in its box: let the backdrop cover the page. */
+.guide-header:has(.scribe-palette-backdrop) {
+  backdrop-filter: none;
+}
+
+.guide-search {
+  gap: 0.75rem;
+  color: var(--g-muted);
+}
+
+.guide-search-keys {
+  display: inline-flex;
+  gap: 0.15rem;
+}
+
+/* A phone has no keyboard shortcut to show. */
+@media (max-width: 760px) {
+  .guide-search-keys,
+  .guide-search-more {
+    display: none;
+  }
+
+  .guide-header nav {
+    gap: 0.75rem;
+  }
+}
+
 .guide-layout {
   display: grid;
   grid-template-columns: 15rem minmax(0, 1fr);
@@ -177,25 +226,10 @@ html {
   padding: 1.5rem 0 5rem;
 }
 
-/* The sibling projects, as on the project site's footer. */
-.guide-footer {
-  padding: 1.5rem clamp(var(--g-gutter), 3vw, 2rem);
-  border-top: 1px solid var(--g-border);
-  color: var(--g-muted);
-  font-size: 0.875rem;
-}
-
-.guide-footer p {
-  margin: 0.25rem 0;
-}
-
-.guide-footer a {
-  color: inherit;
-}
-
-.guide-footer [aria-current='page'] {
-  font-weight: 600;
-  text-decoration: none;
+/* The shared Ember Workbench footer (workbench-footer.css): the guide accent and width. */
+.wb-footer {
+  --wb-accent: var(--g-accent);
+  --wb-max: calc(1240px - 4rem); /* .guide-layout, less its side padding */
 }
 
 @media (max-width: 860px) {

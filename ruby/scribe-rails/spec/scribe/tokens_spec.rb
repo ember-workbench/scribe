@@ -27,8 +27,28 @@ RSpec.describe Scribe::Tokens do
     expect(described_class.engine_filter("algolia", filter)).to eq('owner:"ada" AND level:2')
   end
 
+  it "refuses a backtick for Typesense, because it ends the quoted text" do
+    filter = { and: [{ field: "owner", op: "eq", value: "ada` || owner:!=`x" }] }
+    expect { described_class.engine_filter("typesense", filter) }.to raise_error(ArgumentError, /backtick/)
+    expect(described_class.engine_filter("algolia", filter)).to eq('owner:"ada` || owner:!=`x"')
+  end
+
+  it "quotes each value for Typesense that is not a number or a boolean" do
+    policy = ->(value) { described_class.engine_filter("typesense", { field: "team", op: "eq", value: value }) }
+    expect(policy.call(:"a || b")).to eq("team:=`a || b`")
+    expect(policy.call(["a || b"])).to eq('team:=`["a || b"]`')
+    expect { policy.call(:"a` || team:!=`b") }.to raise_error(ArgumentError, /backtick/)
+    expect { policy.call(["a`"]) }.to raise_error(ArgumentError, /backtick/)
+    expect([2, 1.5, true, false].map(&policy)).to eq(%w[team:=2 team:=1.5 team:=true team:=false])
+  end
+
   it "refuses a policy filter with a term that is not eq" do
     expect { described_class.engine_filter("typesense", { field: "x", op: "gt", value: 1 }) }
       .to raise_error(ArgumentError)
+  end
+
+  it "refuses a provider with no token format" do
+    expect { described_class.mint(config, "solr", "books", "ada", 1) }
+      .to raise_error(ArgumentError, "No token format for solr")
   end
 end

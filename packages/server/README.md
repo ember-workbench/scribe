@@ -86,4 +86,4 @@ so on a failed write the server reverts the recorded changes through the reverte
 package does not export it, and `X-Test-User` and `POST /test/reset` exist only there.
 `tests/conformance/start.ts` starts it on one host for `pnpm conformance`.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.

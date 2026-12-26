@@ -23,4 +23,4 @@ The adapter puts each hit object of the answer in `Hit.raw`, and each result obj
 `SearchResult.raw`. An answer with the error code `unsupported` gives a `SearchError` of the
 kind `unsupported`.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.

@@ -14,6 +14,7 @@ import {
   type Step,
 } from './command.ts'
 import type { Recents } from './recents.ts'
+import { messages } from './messages.ts'
 import { rank } from './scorer.ts'
 import { serverCommand, type ServerConfig } from './server-commands.ts'
 import type { UndoStack } from './undo-stack.ts'
@@ -43,11 +44,11 @@ export interface Section {
 
 /** The built-in sections, in rank order. */
 export const SECTIONS: readonly Section[] = [
-  { id: 'recent', title: 'Recent', rank: 0 },
-  { id: 'page', title: 'Page', rank: 10 },
-  { id: 'go-to', title: 'Go to', rank: 20 },
-  { id: 'search', title: 'Search', rank: 30 },
-  { id: 'app', title: 'App', rank: 40 },
+  { id: 'recent', title: messages.sectionRecent.message, rank: 0 },
+  { id: 'page', title: messages.sectionPage.message, rank: 10 },
+  { id: 'go-to', title: messages.sectionGoTo.message, rank: 20 },
+  { id: 'search', title: messages.sectionSearch.message, rank: 30 },
+  { id: 'app', title: messages.sectionApp.message, rank: 40 },
 ]
 
 /** The Search section: hits of a search provider for the typed text. */

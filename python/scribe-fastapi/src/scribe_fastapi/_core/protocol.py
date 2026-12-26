@@ -74,20 +74,31 @@ def _blank(value: str | None) -> bool:
     return value is None or value.strip() == ""
 
 
+_COMMAND_FORM = "Expected <command.id> or <command.id>; scope=<kind>:<id>."
+
+
+def _scope_of(param: str) -> str:
+    match = re.match(r"^scope=(.*)$", param)
+    if not match or not _SCOPE.match(match.group(1)):
+        raise ValueError(_COMMAND_FORM)
+    return match.group(1)
+
+
 def parse_command_header(value: str | None) -> CommandHeader | None:
     """Reads `X-Command`. An empty or absent header gives None. Malformed: ValueError."""
     if value is None or _blank(value):
         return None
     id_part, *params = [part.strip() for part in value.split(";")]
     if not _ID.match(id_part) or len(params) > 1:
-        raise ValueError("Expected <command.id> or <command.id>; scope=<kind>:<id>.")
-    scope = None
-    if params:
-        match = re.match(r"^scope=(.*)$", params[0])
-        if not match or not _SCOPE.match(match.group(1)):
-            raise ValueError("Expected <command.id> or <command.id>; scope=<kind>:<id>.")
-        scope = match.group(1)
-    return CommandHeader(id_part, scope)
+        raise ValueError(_COMMAND_FORM)
+    return CommandHeader(id_part, _scope_of(params[0]) if params else None)
+
+
+def _malformed_version(value: str) -> bool:
+    text = value.removeprefix("W/")
+    quoted = len(text) > 1 and text.startswith('"') and text.endswith('"')
+    # A quote on one side only is malformed. A weak tag must have quotes.
+    return text.startswith('"') != text.endswith('"') or (value.startswith("W/") and not quoted)
 
 
 def parse_if_match(value: str | None) -> int | None:
@@ -96,11 +107,7 @@ def parse_if_match(value: str | None) -> int | None:
         return None
     value = value.strip()
     match = _VERSION.match(value)
-    weak = value.startswith("W/")
-    text = value.removeprefix("W/")
-    quoted = len(text) > 1 and text.startswith('"') and text.endswith('"')
-    # A quote on one side only is malformed. A weak tag must have quotes.
-    if not match or text.startswith('"') != text.endswith('"') or (weak and not quoted):
+    if not match or _malformed_version(value):
         raise ValueError('Expected a version: 2, "2" or W/"2".')
     return int(match.group(1))
 

@@ -3,7 +3,7 @@
 Scribe for Ember: the `<Search>` component and its parts, the search resource, the URL helper
 and the WarpDrive helper.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.
 
 ```gts
 import { defineIndex } from '@scribe-ts/core'
@@ -34,3 +34,14 @@ const books = defineIndex<Book>()({ name: 'books', searchable: ['title'], facets
 - The harnesses of the parts are in `@scribe-ts/test-support` (`SearchHarness` and the others).
 
 ADR 0006 and ADR 0041 give the decisions.
+
+## Translate the strings
+
+Each string that the components show is in `messages` (also at `@scribe-ts/ember/messages`), in the
+[msgid](https://github.com/joegaudet/msgid) shape. Register a msgid translator as
+`translator:main` to show the strings in the language of the app. Without a translator, the
+components show English. An argument such as `@label` has priority over the translator.
+
+```ts
+owner.register('translator:main', translator, { instantiate: false })
+```

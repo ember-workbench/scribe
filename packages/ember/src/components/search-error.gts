@@ -2,7 +2,9 @@ import Component from '@glimmer/component'
 import { on } from '@ember/modifier'
 import { Alert, Button } from '@ember-joinery/ember'
 import type { SearchState } from '../search-state.ts'
-import { ERROR_MESSAGES } from './messages.ts'
+import type { Message } from '../message.ts'
+import { t } from '../i18n.ts'
+import { errorMessages, messages } from '../messages.ts'
 
 export interface SearchErrorSignature {
   Args: { state: Pick<SearchState, 'error' | 'retry'> }
@@ -16,9 +18,9 @@ export interface SearchErrorSignature {
  * and a button that runs the search again.
  */
 export default class SearchError extends Component<SearchErrorSignature> {
-  get message(): string {
+  get message(): Message | undefined {
     const kind = this.args.state.error?.kind
-    return kind ? ERROR_MESSAGES[kind] : ''
+    return kind ? errorMessages[kind] : undefined
   }
 
   <template>
@@ -32,11 +34,11 @@ export default class SearchError extends Component<SearchErrorSignature> {
         {{#if (has-block)}}
           {{yield @state.error}}
         {{else}}
-          <a.Title>{{this.message}}</a.Title>
+          {{#if this.message}}<a.Title>{{t this.message}}</a.Title>{{/if}}
         {{/if}}
         <a.Action>
           <Button @size='sm' @variant='outline' type='button' {{on 'click' @state.retry}}>
-            Try again
+            {{t messages.retry}}
           </Button>
         </a.Action>
       </Alert>

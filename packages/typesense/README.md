@@ -3,7 +3,7 @@
 The Typesense adapter for Scribe. It calls the Typesense REST API with `fetch`. It does not use
 the Typesense SDK.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.
 
 ```ts
 import { defineScribe } from '@scribe-ts/core'
@@ -39,6 +39,8 @@ export const scribe = defineScribe({
   the `alpha` of the vector rank.
 - `typo: false` sends `num_typos: 0`.
 - `filter_by` cannot negate a group. The adapter moves each `not` down to the fields.
+- A text value in a filter cannot have a backtick, because the adapter quotes the text with
+  backticks. The search rejects with a `bad-query` error.
 - The adapter does not get the vector field back (`exclude_fields`).
 - `hit.score` is `vector_distance` for a vector search (lower is nearer), and `text_match` for
   the other searches.

@@ -12,8 +12,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://joegaudet.com/scribe/"
-Source = "https://github.com/joegaudet/scribe/tree/main/python/scribe-django"
+Homepage = "https://ember-workbench.dev/scribe/"
+Source = "https://github.com/ember-workbench/scribe/tree/main/python/scribe-django"
 
 [dependency-groups]
 dev = [

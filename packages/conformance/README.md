@@ -10,4 +10,4 @@ The Scribe conformance suites: one for search adapters, one for command servers 
 - `fixtures/books.json`: the data set and the schema of the search suite, for the servers in
   other languages.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.

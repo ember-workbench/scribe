@@ -1,0 +1,47 @@
+{
+  "name": "@scribe-ts/cli",
+  "version": "1.1.0",
+  "description": "Copy the source of the Scribe search, palette and providers into your Ember app, and update it: shadcn's `add`, for Ember.",
+  "license": "MIT",
+  "author": "Joe Gaudet <joe@joegaudet.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ember-workbench/scribe.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://ember-workbench.dev/scribe/guide/getting-started/copy.md",
+  "bugs": "https://github.com/ember-workbench/scribe/issues",
+  "keywords": [
+    "ember",
+    "search",
+    "command-palette",
+    "shadcn",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "scribe": "./bin/scribe.mjs"
+  },
+  "exports": {
+    ".": "./lib/copy.mjs"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "registry",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node lib/build-registry.mjs",
+    "prepack": "node ../../scripts/legal-files.mjs . && node lib/build-registry.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

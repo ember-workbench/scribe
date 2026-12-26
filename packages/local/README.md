@@ -3,7 +3,7 @@
 An in-browser search index for Scribe, on Orama or MiniSearch. It is the reference adapter of
 the search suite of `@scribe-ts/conformance`.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.
 
 ```ts
 import { defineIndex, defineScribe } from '@scribe-ts/core'

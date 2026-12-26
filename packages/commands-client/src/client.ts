@@ -9,6 +9,9 @@ import {
   type HistoryEntryResource,
   type StaleMeta,
 } from '@scribe-ts/protocol'
+import { ifMatchHeader, withHeaders } from './headers'
+
+export { ifMatchValue } from './headers'
 
 /** A `fetch` that takes one `Request`, as the fake command server and a WarpDrive fetch do. */
 export type RequestFetch = (request: Request) => Promise<Response>
@@ -91,17 +94,30 @@ export type CommandsClient = ReturnType<typeof createCommandsClient>
 
 const sleeper = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(resolve, ms)
-    signal?.addEventListener('abort', () => (clearTimeout(timer), reject(signal.reason)), {
-      once: true,
-    })
+    const stop = () => {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    const timer = setTimeout(() => {
+      // A job can poll many times on one signal, so each sleep takes its listener away.
+      signal?.removeEventListener('abort', stop)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', stop, { once: true })
   })
 
 const finished = (run: CommandRunResource) =>
   run.attributes.status === 'done' || run.attributes.status === 'failed'
 
-/** Writes the `If-Match` value of a version. */
-export const ifMatchValue = (version: number) => `"${version}"`
+function runHeaders(input: RunInput): Record<string, string> {
+  const headers: Record<string, string> = {
+    [HEADERS.clientId]: input.clientId ?? crypto.randomUUID(),
+  }
+  if (input.scope)
+    headers[HEADERS.command] = formatCommandHeader({ id: input.command, scope: input.scope })
+  if (input.group) headers[HEADERS.group] = input.group
+  return { ...headers, ...ifMatchHeader(input.ifMatch) }
+}
 
 /**
  * The client of the command protocol (docs/protocol.md): the catalog, step options with pages,
@@ -114,19 +130,19 @@ export function createCommandsClient(options: CommandsClientOptions) {
   // A relative base (`/scribe`) resolves against the page, as `fetch` does in a browser.
   const origin = globalThis.location?.href ?? 'http://localhost/'
   const url = (path: string) => new URL(path, new URL(`${base}/`, origin)).href
-  const route = (path: string) => url(`${base}${path}`)
+  const route = (path: string) => new URL(`${base}${path}`, origin).href
 
   async function request<T>(
     href: string,
     init: RequestInit = {},
   ): Promise<{ body: T; response: Response }> {
-    const headers = new Headers(init.headers)
-    headers.set('accept', MEDIA_TYPE)
-    if (init.body) headers.set('content-type', MEDIA_TYPE)
-    for (const [name, value] of Object.entries(options.headers?.() ?? {})) headers.set(name, value)
+    const own = withHeaders(init.headers, [['accept', MEDIA_TYPE]])
+    if (init.body) own.set('content-type', MEDIA_TYPE)
+    const headers = withHeaders(own, Object.entries(options.headers?.() ?? {}))
     const response = await send(new Request(href, { ...init, headers }))
     const body = (await response.json().catch(() => null)) as T & { errors?: ErrorObject[] }
-    if (!response.ok) throw new CommandError(response.status, body?.errors ?? [])
+    // Each answer of the protocol is a document, so a 200 with no JSON is also an error.
+    if (!response.ok || !body) throw new CommandError(response.status, body?.errors ?? [])
     return { body, response }
   }
 
@@ -171,14 +187,7 @@ export function createCommandsClient(options: CommandsClientOptions) {
 
     /** Runs a command. A job answers 202: give its run to `wait()`. */
     async run(input: RunInput): Promise<RunOutcome> {
-      const headers: Record<string, string> = {
-        [HEADERS.clientId]: input.clientId ?? crypto.randomUUID(),
-      }
-      if (input.scope)
-        headers[HEADERS.command] = formatCommandHeader({ id: input.command, scope: input.scope })
-      if (input.group) headers[HEADERS.group] = input.group
-      if (input.ifMatch !== undefined && input.ifMatch !== null)
-        headers[HEADERS.ifMatch] = ifMatchValue(input.ifMatch)
+      const headers = runHeaders(input)
       const { body, response } = await post<{ data: CommandRunResource }>(
         '/command-runs',
         {
@@ -241,6 +250,7 @@ export function createCommandsClient(options: CommandsClientOptions) {
       scope: string,
       { group, seq }: { group?: string | null; seq?: number | null },
     ): Promise<HistoryEntryResource | null> {
+      if (!group && typeof seq !== 'number') return null
       // A run with a group is in the entry of its group. A run with no group has its own entry.
       const matches = (entry: HistoryEntryResource) =>
         group ? entry.attributes.group === group : entry.attributes.seq === seq

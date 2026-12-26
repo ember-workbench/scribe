@@ -3,7 +3,7 @@
 The client of the Scribe command protocol ([docs/protocol.md](../../docs/protocol.md)): the
 catalog, step options in pages, runs and jobs, history, undo and redo.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.
 
 ## The client
 

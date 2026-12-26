@@ -3,7 +3,7 @@
 The Meilisearch adapter for Scribe. It calls the Meilisearch REST API with `fetch`. It does not
 use the Meilisearch SDK.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.
 
 ```ts
 import { defineScribe } from '@scribe-ts/core'

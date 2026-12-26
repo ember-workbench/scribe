@@ -1,5 +1,6 @@
 import { tracked } from '@glimmer/tracking'
 import { associateDestroyableChild, isDestroying, registerDestructor } from '@ember/destroyable'
+import { Machine, State, transition } from '@switchyard-ts/core'
 import {
   SearchError,
   type Doc,
@@ -52,6 +53,34 @@ export interface SearchOptions<T extends Doc = Doc, F extends keyof T & string =
 
 export type SearchStatus = 'loading' | 'ready' | 'error'
 
+/** The states of a search: a request runs, the last request is done, or it failed. */
+export class SearchPhase extends State {
+  declare private readonly brand: never
+  static Loading = SearchPhase.of('loading')
+  static Ready = SearchPhase.of('ready')
+  static Error = SearchPhase.of('error')
+}
+
+const STATUS = new Map<SearchPhase, SearchStatus>([
+  [SearchPhase.Loading, 'loading'],
+  [SearchPhase.Ready, 'ready'],
+  [SearchPhase.Error, 'error'],
+])
+
+/** The status machine of a `SearchState`. The first state is Loading: the first search starts at once. */
+export class SearchMachine extends Machine<SearchPhase> {
+  /** A request starts. A new request replaces the old one. */
+  @transition({ to: SearchPhase.Loading })
+  request() {}
+
+  /** The current request is done (or stopped), and the state has no error. */
+  @transition({ from: SearchPhase.Loading, to: SearchPhase.Ready })
+  settle() {}
+
+  @transition({ from: SearchPhase.Loading, to: SearchPhase.Error })
+  fail() {}
+}
+
 /**
  * The state of one search box: the query, the page, the facet refinements and the last result.
  * It debounces typed text, aborts the old request when a new one starts, and keeps the last
@@ -63,7 +92,9 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
   @tracked refinements: Refinements<F>
   @tracked result: SearchResult<T> | null = null
   @tracked error: SearchError | null = null
-  @tracked isLoading = false
+
+  /** The status machine: Loading, Ready or Error. */
+  readonly machine = new SearchMachine()
 
   private controller: AbortController | null = null
   private timer: { id: ReturnType<typeof setTimeout>; token: unknown } | null = null
@@ -81,8 +112,11 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
   }
 
   get status(): SearchStatus {
-    if (this.isLoading) return 'loading'
-    return this.error ? 'error' : 'ready'
+    return STATUS.get(this.machine.state)!
+  }
+
+  get isLoading(): boolean {
+    return this.machine.matches(SearchPhase.Loading)
   }
 
   get hits(): Hit<T>[] {
@@ -194,7 +228,7 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
     this.controller?.abort()
     const controller = new AbortController()
     this.controller = controller
-    this.isLoading = true
+    this.machine.request()
     this.options.provider
       .search<T>(this.options.index.name, { ...this.query, signal: controller.signal })
       .then(
@@ -220,7 +254,10 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
         },
       )
       .finally(() => {
-        if (this.controller === controller && !isDestroying(this)) this.isLoading = false
+        if (this.controller === controller && !isDestroying(this)) {
+          if (this.error) this.machine.fail()
+          else this.machine.settle()
+        }
         this.options.hooks?.end(token)
       })
   }

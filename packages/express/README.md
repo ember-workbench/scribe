@@ -14,4 +14,4 @@ app.use(scribeErrors(server)) // a StaleError of a route gives 409 stale
 `scribeWrites` writes the log row before the answer goes out. So the route must send its
 answer with one `res.end()`. `res.json()` and `res.send()` do this.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.

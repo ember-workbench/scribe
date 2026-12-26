@@ -3,7 +3,7 @@
 Scribe for FastAPI: the command router, the command log with undo, the search route, scoped
 search keys and indexers.
 
-Part of [Scribe](https://joegaudet.com/scribe/). Not released yet. This version has the command
+Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet. This version has the command
 router and scoped search keys. The search route and the indexers come in a later version.
 
 ## Install

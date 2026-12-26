@@ -41,11 +41,32 @@ final class Scribe
 
     public function __construct(private readonly Container $container, private readonly Journal $journal) {}
 
-    /** @param  list<class-string<Command>|Command>  $commands */
+    /**
+     * Adds the commands (ADR 0018). It refuses an id that the protocol does not allow, a second
+     * command with the same id and a command with no title.
+     *
+     * @param  list<class-string<Command>|Command>  $commands
+     */
     public function commands(array $commands): void
     {
         foreach ($commands as $command) {
-            $id = is_string($command) ? $this->container->make($command)->id : $command->id;
+            $instance = is_string($command) ? $this->container->make($command) : $command;
+            $id = $instance->id ?? '';
+            if (preg_match('/^[a-z][A-Za-z0-9_.]{0,199}$/', $id) !== 1) {
+                throw new InvalidArgumentException(sprintf('Scribe: %s has a bad id "%s".', class_basename($instance), $id));
+            }
+            if (isset($this->commands[$id])) {
+                $other = $this->commands[$id];
+                throw new InvalidArgumentException(sprintf(
+                    'Scribe: %s and %s have the same id "%s".',
+                    class_basename($instance),
+                    class_basename($other),
+                    $id,
+                ));
+            }
+            if (($instance->title ?? '') === '') {
+                throw new InvalidArgumentException(sprintf('Scribe: "%s" has no title.', $id));
+            }
             $this->commands[$id] = $command;
         }
     }

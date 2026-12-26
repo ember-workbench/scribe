@@ -5,7 +5,6 @@ import { books, notesServer } from 'test-app/tests/palette/fixtures'
 
 const { client } = notesServer()
 const palette = new PaletteMachine({
-  commands: [],
   server: { client, scope: () => 'notes:1' },
   undo: new UndoStack({ client }),
   search: { provider: books, index: 'books', onSelect: () => undefined },

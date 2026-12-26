@@ -1,5 +1,5 @@
 import type { Filter, SearchProvider } from '@scribe-ts/core'
-import type { CommandDefinition } from './command'
+import type { CommandClass, CommandRegistry } from './command'
 import type { CommandStore } from './store'
 import type { TokenConfig } from './tokens'
 import type { Actor, Replay, Reverter } from './types'
@@ -30,14 +30,15 @@ export interface SearchIndexConfig {
 }
 
 export interface ScribeServerConfig {
-  commands: CommandDefinition[]
+  /** The command classes (ADR 0018). The server makes a new instance for each call. */
+  commands: CommandRegistry
   store: CommandStore
   /** The user of a request. The host gives it (ADR 0012). */
   user(request: Request): Actor | null | Promise<Actor | null>
   /** The reverter of each logged model, for undo and redo. */
   reverters?: Record<string, Reverter>
   /** The scope of a logged run without an `X-Command` scope. */
-  scope?(command: CommandDefinition, context: Record<string, string>): string | null
+  scope?(command: CommandClass, context: Record<string, string>): string | null
   /** The mount path of the routes. The default is `/scribe`. */
   mount?: string
   /** The default is `background`. */

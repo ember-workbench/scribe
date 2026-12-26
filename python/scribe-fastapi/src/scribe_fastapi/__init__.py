@@ -2,7 +2,7 @@
 search keys and indexers. The README has the details.
 """
 
-from ._core.commands import Command, Registry, RunContext, command, registry
+from ._core.commands import Command, Registry, RunContext, registry
 from ._core.indexers import (
     AlgoliaEngine,
     ElasticsearchEngine,
@@ -37,7 +37,6 @@ __all__ = [
     "TokenConfig",
     "TypesenseEngine",
     "Write",
-    "command",
     "current_command",
     "registry",
     "tsvector_column_sql",

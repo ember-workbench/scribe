@@ -7,7 +7,7 @@ from typing import Any
 
 from django.db.models import Max
 
-from scribe_django import RunContext, TokenConfig, command
+from scribe_django import Command, RunContext, TokenConfig, registry
 from scribe_django._core.jobs import start, step
 from scribe_django._core.service import Jobs
 from scribe_django.store import DjangoStore
@@ -61,86 +61,105 @@ def _note(ctx: RunContext) -> Note:
     return Note.objects.get(pk=ctx.context["note"])
 
 
-@command("nav.home", "Go to the home page", section="go-to")
-def nav_home(ctx: RunContext) -> dict[str, str]:
-    return {"href": "/"}
+@registry.register
+class NavHome(Command):
+    id = "nav.home"
+    title = "Go to the home page"
+    section = "go-to"
+
+    def run(self, ctx: RunContext) -> dict[str, str]:
+        return {"href": "/"}
 
 
-@command(
-    "note.create",
-    "Create a note",
-    arguments={"type": "object", "properties": {"title": TITLE}, "required": ["title"]},
-    undoable=True,
-    scope=SCOPE,
-)
-def note_create(ctx: RunContext) -> dict[str, str]:
-    top = Note.objects.aggregate(top=Max("id"))["top"] or 0
-    note = Note.objects.create(id=top + 1, title=ctx.args["title"], body="")
-    record(note, None, snapshot(note))
-    return {"id": str(note.id)}
+class NoteCommand(Command):
+    """The settings that the commands which write notes share."""
+
+    undoable = True
+    scope = SCOPE
 
 
-@command(
-    "note.rename",
-    "Rename the note",
-    needs=["note"],
-    arguments={"type": "object", "properties": {"title": TITLE}, "required": ["title"]},
-    undoable=True,
-    scope=SCOPE,
-)
-def note_rename(ctx: RunContext) -> None:
-    note = _note(ctx)
-    check_version(note)
-    before = snapshot(note)
-    note.title = ctx.args["title"]
-    note.version += 1
-    note.save()
-    record(note, before, snapshot(note))
+@registry.register
+class CreateNote(NoteCommand):
+    id = "note.create"
+    title = "Create a note"
+    arguments = {"type": "object", "properties": {"title": TITLE}, "required": ["title"]}
+
+    def run(self, ctx: RunContext) -> dict[str, str]:
+        top = Note.objects.aggregate(top=Max("id"))["top"] or 0
+        note = Note.objects.create(id=top + 1, title=ctx.args["title"], body="")
+        record(note, None, snapshot(note))
+        return {"id": str(note.id)}
 
 
-@command("note.delete", "Delete the note", needs=["note"], undoable=True, scope=SCOPE)
-def note_delete(ctx: RunContext) -> None:
-    note = _note(ctx)
-    check_version(note)
-    before = snapshot(note)
-    note.delete()
-    record(note, before, None)
+@registry.register
+class RenameNote(NoteCommand):
+    id = "note.rename"
+    title = "Rename the note"
+    needs = ["note"]
+    arguments = {"type": "object", "properties": {"title": TITLE}, "required": ["title"]}
+
+    def run(self, ctx: RunContext) -> None:
+        note = _note(ctx)
+        check_version(note)
+        before = snapshot(note)
+        note.title = ctx.args["title"]
+        note.version += 1
+        note.save()
+        record(note, before, snapshot(note))
 
 
-def _open_options(ctx: RunContext, step: str, q: str) -> list[dict[str, Any]]:
-    notes = Note.objects.filter(title__icontains=q).order_by("id")
-    return [
-        {"label": n.title, "value": str(n.id), "kind": "Note", "preview": {"body": n.body}}
-        for n in notes
-    ]
+@registry.register
+class DeleteNote(NoteCommand):
+    id = "note.delete"
+    title = "Delete the note"
+    needs = ["note"]
 
-
-@command(
-    "note.open",
-    "Open a note",
-    arguments={"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]},
-    steps=[{"name": "note", "title": "Choose a note", "source": "server", "preview": True}],
-    options=_open_options,
-)
-def note_open(ctx: RunContext) -> dict[str, str]:
-    return {"href": f"/notes/{ctx.args['note']}"}
-
-
-@command("note.export", "Export the notes")
-def note_export(ctx: RunContext) -> Generator[float, None, dict[str, int]]:
-    yield 0.5
-    return {"count": Note.objects.count()}
-
-
-@command(
-    "admin.purge",
-    "Delete all notes",
-    undoable=True,
-    scope=SCOPE,
-    allowed=lambda user, context: user.pk == "ada",
-)
-def admin_purge(ctx: RunContext) -> None:
-    for note in Note.objects.order_by("id"):
+    def run(self, ctx: RunContext) -> None:
+        note = _note(ctx)
+        check_version(note)
         before = snapshot(note)
         note.delete()
         record(note, before, None)
+
+
+@registry.register
+class OpenNote(Command):
+    id = "note.open"
+    title = "Open a note"
+    arguments = {"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]}
+    steps = [{"name": "note", "title": "Choose a note", "source": "server", "preview": True}]
+
+    def options(self, ctx: RunContext, step: str, q: str) -> list[dict[str, Any]]:
+        notes = Note.objects.filter(title__icontains=q).order_by("id")
+        return [
+            {"label": n.title, "value": str(n.id), "kind": "Note", "preview": {"body": n.body}}
+            for n in notes
+        ]
+
+    def run(self, ctx: RunContext) -> dict[str, str]:
+        return {"href": f"/notes/{ctx.args['note']}"}
+
+
+@registry.register
+class ExportNotes(Command):
+    id = "note.export"
+    title = "Export the notes"
+
+    def run(self, ctx: RunContext) -> Generator[float, None, dict[str, int]]:
+        yield 0.5
+        return {"count": Note.objects.count()}
+
+
+@registry.register
+class PurgeNotes(NoteCommand):
+    id = "admin.purge"
+    title = "Delete all notes"
+
+    def allowed(self, user: Any, context: dict[str, str]) -> bool:
+        return user.pk == "ada"
+
+    def run(self, ctx: RunContext) -> None:
+        for note in Note.objects.order_by("id"):
+            before = snapshot(note)
+            note.delete()
+            record(note, before, None)

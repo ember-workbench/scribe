@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 
-def permissions(*perms: str) -> Callable[[Any, dict[str, str]], bool]:
-    """A hook that allows a user with each of the Django permissions, for example
-    `@command("admin.purge", "Delete all notes", allowed=permissions("notes.delete_note"))`.
+class permissions:
+    """A hook that allows a user with each of the Django permissions:
+
+        class PurgeNotes(Command):
+            allowed = permissions("notes.delete_note")
+
+    It is a callable object, not a function, so a class attribute does not bind it to the
+    command instance.
     """
 
-    def allowed(user: Any, context: dict[str, str]) -> bool:
-        return bool(user is not None and user.has_perms(perms))
+    def __init__(self, *perms: str) -> None:
+        self.perms = perms
 
-    return allowed
+    def __call__(self, user: Any, context: dict[str, str]) -> bool:
+        return bool(user is not None and user.has_perms(self.perms))

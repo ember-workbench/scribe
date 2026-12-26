@@ -15,15 +15,22 @@ A binding joins key names with `+`, for example `Mod+Shift+K`.
 - With `Alt`, Scribe reads the letter from the key code, so `Alt+K` works on macOS.
 
 ```ts
-import { defineCommand } from '@scribe-ts/palette'
+import { service } from '@ember/service'
+import type RouterService from '@ember/routing/router-service'
+import { Command } from '@scribe-ts/palette'
 
-export const settings = defineCommand({
-  id: 'go.settings',
-  title: 'Go to settings',
-  section: 'go-to',
-  keys: ['Mod+Shift+S'],
-  run: () => router.transitionTo('settings'),
-})
+export class GoSettings extends Command {
+  static id = 'go.settings'
+  static title = 'Go to settings'
+  static section = 'go-to'
+  static keys = ['Mod+Shift+S']
+
+  @service declare router: RouterService
+
+  run() {
+    return this.router.transitionTo('settings')
+  }
+}
 ```
 
 `CommandPalette` listens to `keydown` on the document. A press that matches a command opens the
@@ -66,15 +73,15 @@ systems. The `@mac` argument forces one of the two. `keyLabels('Mod+K', true)` g
 ```gts
 import { Cheatsheet } from '@scribe-ts/palette'
 
-<template><Cheatsheet @commands={{commands}} /></template>
+<template><Cheatsheet @palette={{palette}} /></template>
 ```
 
-| Argument    | Meaning                                                        |
-| ----------- | -------------------------------------------------------------- |
-| `@commands` | The commands to list. Required.                                |
-| `@contexts` | The context registry. The default is the registry of the page. |
-| `@sections` | More sections, as for the palette.                             |
-| `@mac`      | `true` for ⌘ labels, `false` for Ctrl labels.                  |
+| Argument    | Meaning                                                                 |
+| ----------- | ----------------------------------------------------------------------- |
+| `@palette`  | The palette. The cheatsheet lists the same command instances. Required. |
+| `@contexts` | The context registry. The default is the registry of the page.          |
+| `@sections` | More sections, as for the palette.                                      |
+| `@mac`      | `true` for ⌘ labels, `false` for Ctrl labels.                           |
 
 With no keyed commands, the cheatsheet shows "No shortcuts on this page".
 
@@ -87,19 +94,19 @@ import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { render } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
-import { Cheatsheet, commandContext } from '@scribe-ts/palette'
+import { Cheatsheet, CommandRegistry, PaletteMachine, commandContext } from '@scribe-ts/palette'
 import { CheatsheetHarness } from '@scribe-ts/test-support'
-import { pin, settings } from './commands.ts'
+import { GoSettings, PinNote } from './commands.ts'
 
 module('Cheatsheet', function (hooks) {
   setupRenderingTest(hooks)
 
   test('shows the keys of the commands that the page allows', async function () {
-    const commands = [pin, settings]
+    const palette = new PaletteMachine({ commands: new CommandRegistry([PinNote, GoSettings]) })
     await render(
       <template>
         <div {{commandContext note='1'}}></div>
-        <Cheatsheet @commands={{commands}} @mac={{false}} />
+        <Cheatsheet @palette={{palette}} @mac={{false}} />
       </template>,
     )
     const h = new CheatsheetHarness(ember())

@@ -8,7 +8,7 @@ import {
   type RunStatus,
 } from '@scribe-ts/protocol'
 import { allowed, commandById } from './catalog'
-import type { CommandDefinition, Job, RunContext } from './command'
+import type { CommandClass, CommandInstance, Job, RunContext } from './command'
 import type { ScribeServerConfig } from './config'
 import { HttpError, StaleError, errorObject, forbidden, invalid, notFound } from './errors'
 import { staleError } from './history'
@@ -37,7 +37,7 @@ interface Run {
 const scopeOf = (
   config: ScribeServerConfig,
   headers: CommandHeaders,
-  run: { command: CommandDefinition; context: Record<string, string> },
+  run: { command: CommandClass; context: Record<string, string> },
 ) => headers.command?.scope ?? config.scope?.(run.command, run.context) ?? ''
 
 /** The handlers of the run routes. The runs are in the memory of this process. */
@@ -48,7 +48,7 @@ export function runRoutes(config: ScribeServerConfig) {
 
   /** Writes the log row and the reply of a run. Gives the answer. */
   async function logRun(tx: StoreTransaction, run: Run, call: RunCall, changes: Change[]) {
-    const { command, context, user, headers } = call
+    const { command, instance, context, user, headers } = call
     run.seq = await append(tx, changes, {
       command: command.id,
       scope: scopeOf(config, headers, { command, context }),
@@ -56,7 +56,7 @@ export function runRoutes(config: ScribeServerConfig) {
       actor: user,
       clientId: headers.clientId,
     })
-    const status = command.job ? 202 : 201
+    const status = instance.job ? 202 : 201
     const body = JSON.stringify({ data: runResource(run) })
     if (headers.clientId)
       await tx.saveReplay(user?.id ?? '', headers.clientId, replayOf(status, body, run.seq))
@@ -65,7 +65,7 @@ export function runRoutes(config: ScribeServerConfig) {
 
   /** Runs the command and writes the log row and the reply, in one transaction. */
   async function commitRun(run: Run, call: RunCall): Promise<Response> {
-    const { command, context, user, headers } = call
+    const { instance, context, user, headers } = call
     const { tx, command: open, fail } = await openCommand(config, store, headers.ifMatch)
     const runContext = contextOf({
       args: run.args,
@@ -76,9 +76,9 @@ export function runRoutes(config: ScribeServerConfig) {
     })
     try {
       // A job writes outside the command, so `record()` does nothing in it.
-      const job = command.job?.({ ...runContext, client: null })
+      const job = instance.job?.({ ...runContext, client: null })
       if (job) run.status = 'queued'
-      else run.result = (await withCommand(open, () => command.run?.(runContext))) ?? null
+      else run.result = (await withCommand(open, () => instance.run?.(runContext))) ?? null
       const answer = await logRun(tx, run, call, open.changes ?? [])
       await tx.commit()
       runs.set(run.id, run)
@@ -91,14 +91,14 @@ export function runRoutes(config: ScribeServerConfig) {
   }
 
   async function runCommand(request: Request, user: Actor | null): Promise<Response> {
-    const { command, context, args } = await prepareRun(config, request, user)
+    const { command, instance, context, args } = await prepareRun(config, request, user)
     const headers = headersOf(request)
     const earlier = () => earlierReply(store, user?.id ?? '', headers.clientId)
     const reply = await earlier()
     if (reply) return reply
     const run = newRun(`r${++runCount}`, command, args, context)
     try {
-      return await commitRun(run, { command, context, user, headers })
+      return await commitRun(run, { command, instance, context, user, headers })
     } catch (caught) {
       // Another request with the client id was first: its answer is also the answer of this one.
       const first = await earlier()
@@ -121,7 +121,9 @@ export function runRoutes(config: ScribeServerConfig) {
 
 /** The input of one run. */
 interface RunCall {
-  command: CommandDefinition
+  command: CommandClass
+  /** The instance of the command for this call. */
+  instance: CommandInstance
   context: Record<string, string>
   user: Actor | null
   headers: CommandHeaders
@@ -179,9 +181,10 @@ function startJob(run: Run, job: JobSteps, mode: ScribeServerConfig['jobs']): vo
 async function prepareRun(config: ScribeServerConfig, request: Request, user: Actor | null) {
   const attributes = attributesOf(await readJson(request))
   const command = commandById(config, String(attributes['command'] ?? ''))
+  const instance = config.commands.create(command)
   const context = recordOf(attributes['context']) as Record<string, string>
   const args = (attributes['arguments'] ?? {}) as Record<string, unknown>
-  if (!(await allowed(command, user, context))) throw forbidden()
+  if (!(await allowed(instance, user, context))) throw forbidden()
   const missing = (command.needs ?? []).filter(k => !context[k])
   if (missing.length > 0)
     throw invalid(
@@ -189,9 +192,9 @@ async function prepareRun(config: ScribeServerConfig, request: Request, user: Ac
       `The command needs ${missing.join(', ')}.`,
       'Missing context',
     )
-  const problems = checkArguments(command.arguments ?? { type: 'object' }, args)
+  const problems = checkArguments(command.schema ?? { type: 'object' }, args)
   if (problems.length > 0) throw new HttpError(422, problems)
-  return { command, context, args }
+  return { command, instance, context, args }
 }
 
 /** The answer of an earlier run with the same client id, or null. */
@@ -206,7 +209,7 @@ async function earlierReply(
 
 function newRun(
   id: string,
-  command: CommandDefinition,
+  command: CommandClass,
   args: Record<string, unknown>,
   context: Record<string, string>,
 ): Run {

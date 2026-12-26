@@ -48,7 +48,7 @@ export interface Indexer<R> {
   delete(ids: string[]): Promise<void>
   /**
    * Sends all records of the source again. It yields the progress from 0 to 1, so it is also
-   * the job of a command: `job: () => indexer.reindex(source)` (ADR 0013).
+   * the job of a command: `job() { return indexer.reindex(source) }` (ADR 0013, ADR 0018).
    */
   reindex(source: IndexSource<R>): AsyncGenerator<number, { count: number }, void>
 }

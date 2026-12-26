@@ -4,7 +4,7 @@ import { setupRenderingTest } from 'ember-qunit'
 import { render } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { Search } from '@scribe-ts/ember'
-import { CommandPalette, PaletteMachine, defineCommand } from '@scribe-ts/palette'
+import { Command, CommandPalette, CommandRegistry, PaletteMachine } from '@scribe-ts/palette'
 import { FakeSearchProvider, PaletteHarness, SearchHarness } from '@scribe-ts/test-support'
 import { BOOKS, books } from './scribe.ts'
 
@@ -29,8 +29,14 @@ module('Quick start', function (hooks) {
   })
 
   test('the palette finds a command', async function () {
-    const hello = defineCommand({ id: 'hello', title: 'Say hello', run: () => 'hello' })
-    const palette = new PaletteMachine({ commands: [hello] })
+    class Hello extends Command {
+      static id = 'hello'
+      static title = 'Say hello'
+      run() {
+        return 'hello'
+      }
+    }
+    const palette = new PaletteMachine({ commands: new CommandRegistry([Hello]) })
     await render(<template><CommandPalette @palette={{palette}} /></template>)
     palette.open()
     const h = new PaletteHarness(ember())

@@ -36,8 +36,17 @@ module Scribe
     self.command_undoable = false
     self.command_job = false
 
+    # The id of the protocol (ADR 0009): a letter, then letters, digits, dots and underscores.
+    ID = /\A[a-z][A-Za-z0-9_.]{0,199}\z/
+
     class << self
-      def id(value) = self.command_id = value.to_s
+      def id(value)
+        value = value.to_s
+        raise ArgumentError, %(Scribe::Command: bad id "#{value}".) unless ID.match?(value)
+
+        self.command_id = value
+      end
+
       def title(value) = self.command_title = value
       def section(value) = self.command_section = value.to_s
       def aliases(*values) = self.command_aliases = values.flatten.map(&:to_s)

@@ -1,6 +1,6 @@
 from sqlalchemy.orm import sessionmaker
 
-from scribe_fastapi._core.commands import Registry
+from scribe_fastapi._core.commands import Command, Registry
 from scribe_fastapi._core.log import Run
 from scribe_fastapi.jobs import SessionJobs
 from scribe_fastapi.store import SqlStore
@@ -12,10 +12,14 @@ def test_session_jobs_run_a_job_to_the_end():
     sessions: sessionmaker = scribe.session_factory
     registry = Registry()
 
-    @registry.command("count", "Count")
-    def count(ctx):
-        yield 0.5
-        return {"count": ctx.args["n"], "session": ctx.session is not None}
+    @registry.register
+    class Count(Command):
+        id = "count"
+        title = "Count"
+
+        def run(self, ctx):
+            yield 0.5
+            return {"count": ctx.args["n"], "session": ctx.session is not None}
 
     with sessions.begin() as session:
         SqlStore(session).save_run(

@@ -17,69 +17,79 @@ scribe = Scribe(session_factory=SessionLocal, get_user=current_user)
 scribe.mount(app, prefix="/scribe")
 ```
 
-| Argument          | Meaning                                                                   |
-| ----------------- | ------------------------------------------------------------------------- |
-| `session_factory` | Makes a SQLAlchemy `Session`.                                             |
-| `get_user`        | A FastAPI dependency that gives the current user. Scribe ships no auth.   |
-| `actor`           | Gives the user id for the log. The default is `str(user.id)`.             |
-| `registry`        | The commands. The default is the registry that `@command` fills.          |
-| `tokens`          | A `TokenConfig`, for `POST /search-tokens`.                               |
-| `jobs`            | A job backend. The default runs each job in a background task of FastAPI. |
-| `search`          | The indexes of `POST /search-results`, by name.                           |
+| Argument          | Meaning                                                                    |
+| ----------------- | -------------------------------------------------------------------------- |
+| `session_factory` | Makes a SQLAlchemy `Session`.                                              |
+| `get_user`        | A FastAPI dependency that gives the current user. Scribe ships no auth.    |
+| `actor`           | Gives the user id for the log. The default is `str(user.id)`.              |
+| `registry`        | The commands. The default is the registry that `@registry.register` fills. |
+| `tokens`          | A `TokenConfig`, for `POST /search-tokens`.                                |
+| `jobs`            | A job backend. The default runs each job in a background task of FastAPI.  |
+| `search`          | The indexes of `POST /search-results`, by name.                            |
 
 `mount()` adds the routes of the [command protocol](protocol.md) and the error handlers of the
 write wrapper.
 
 ## Commands
 
-The `@command` decorator registers a function as a command. The arguments are a JSON Schema.
-The server checks them before the command runs. `ctx.session` is the session of the run.
+A command is a subclass of `Command`. Its class attributes give its catalog entry, and its `run`
+method does the work. `@registry.register` adds the class to the registry. The arguments are a
+JSON Schema. The server checks them before the command runs. `ctx.session` is the session of
+the run.
 
 ```python
-from scribe_fastapi import RunContext, command
+from scribe_fastapi import Command, RunContext, registry
 from scribe_fastapi.writes import check_version, record, snapshot
 
 TITLE = {"type": "string", "minLength": 1, "maxLength": 80}
 
 
-@command(
-    "note.rename",
-    "Rename the note",
-    needs=["note"],
-    arguments={"type": "object", "properties": {"title": TITLE}, "required": ["title"]},
-    undoable=True,
-    scope="notes:1",
-)
-def rename(ctx: RunContext) -> None:
-    note = ctx.session.get(Note, int(ctx.context["note"]))
-    check_version(note)
-    before = snapshot(note)
-    note.title = ctx.args["title"]
-    note.version += 1
-    ctx.session.flush()
-    record(note, before, snapshot(note))
+@registry.register
+class RenameNote(Command):
+    id = "note.rename"
+    title = "Rename the note"
+    needs = ["note"]
+    arguments = {"type": "object", "properties": {"title": TITLE}, "required": ["title"]}
+    undoable = True
+    scope = "notes:1"
+
+    def run(self, ctx: RunContext) -> None:
+        note = ctx.session.get(Note, int(ctx.context["note"]))
+        check_version(note)
+        before = snapshot(note)
+        note.title = ctx.args["title"]
+        note.version += 1
+        ctx.session.flush()
+        record(note, before, snapshot(note))
 ```
 
-The decorator takes the `id` and the `title`, and these keyword arguments: `needs`,
-`arguments`, `steps`, `undoable`, `section`, `aliases`, `keys`, `allowed`, `options` and
-`scope`. `scope` is a string or a function of the context.
+The class attributes are `id`, `title`, `needs`, `arguments`, `steps`, `undoable`, `section`,
+`aliases`, `keys` and `scope`. `id` and `title` are required. The methods are `run`, `allowed`,
+`options` and `scope_for`. Override `scope_for(ctx)` for a scope that comes from the context.
+A parent class can hold the attributes that its subclasses share.
 
-A step asks for one argument. `options=fn(ctx, step, q)` gives a list of dictionaries with
+The registry refuses an id that the protocol does not allow, a second class with the same id, a
+class with no title and a class with no `run`. The server makes a new instance for each call.
+
+A step asks for one argument. The `options(ctx, step, q)` method gives a list of dictionaries with
 `label` and `value`, and optional `kind` and `preview`. The server cuts the list into pages.
 
 ```python
-@command(
-    "note.open",
-    "Open a note",
-    arguments={"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]},
-    steps=[{"name": "note", "title": "Choose a note", "source": "server", "preview": True}],
-    options=lambda ctx, step, q: [
-        {"label": n.title, "value": str(n.id), "kind": "Note", "preview": {"body": n.body}}
-        for n in ctx.session.scalars(select(Note).where(Note.title.icontains(q)).order_by(Note.id))
-    ],
-)
-def open_note(ctx: RunContext) -> dict:
-    return {"href": f"/notes/{ctx.args['note']}"}
+@registry.register
+class OpenNote(Command):
+    id = "note.open"
+    title = "Open a note"
+    arguments = {"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]}
+    steps = [{"name": "note", "title": "Choose a note", "source": "server", "preview": True}]
+
+    def options(self, ctx: RunContext, step: str, q: str) -> list[dict]:
+        return [
+            {"label": n.title, "value": str(n.id), "kind": "Note", "preview": {"body": n.body}}
+            for n in ctx.session.scalars(select(Note).where(Note.title.icontains(q)).order_by(Note.id))
+        ]
+
+    def run(self, ctx: RunContext) -> dict:
+        return {"href": f"/notes/{ctx.args['note']}"}
 ```
 
 ## The write wrapper and `record()`
@@ -140,14 +150,18 @@ register_reverter(Note, MyNoteReverter())  # version(session, id), revert(sessio
 
 ## Jobs
 
-A command that is a generator function is a job. The run answers 202. The job yields its
+A command with a generator `run` method is a job. The run answers 202. The job yields its
 progress (0 to 1) and returns the result.
 
 ```python
-@command("note.export", "Export the notes")
-def export(ctx):
-    yield 0.5
-    return {"count": ctx.session.scalar(select(func.count()).select_from(Note))}
+@registry.register
+class ExportNotes(Command):
+    id = "note.export"
+    title = "Export the notes"
+
+    def run(self, ctx: RunContext):
+        yield 0.5
+        return {"count": ctx.session.scalar(select(func.count()).select_from(Note))}
 ```
 
 The job starts after the response. In a job, `ctx.user` is `None` and `ctx.actor` is the user
@@ -155,12 +169,19 @@ id.
 
 ## Policy hooks
 
-The [policy hook](protocol.md) of a command is `allowed=fn(user, context)`. The `user` is the
-result of your `get_user` dependency.
+The [policy hook](protocol.md) of a command is its `allowed(user, context)` method. The `user`
+is the result of your `get_user` dependency.
 
 ```python
-@command("admin.purge", "Delete all notes", allowed=lambda user, context: user.is_admin)
-def purge(ctx): ...
+@registry.register
+class PurgeNotes(Command):
+    id = "admin.purge"
+    title = "Delete all notes"
+
+    def allowed(self, user, context: dict[str, str]) -> bool:
+        return user.is_admin
+
+    def run(self, ctx: RunContext) -> None: ...
 ```
 
 ## The search endpoint

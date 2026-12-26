@@ -102,7 +102,6 @@ export function mountPalette(targets: Element[]): void {
   const label = first.getAttribute('data-label') ?? 'Search the guide'
   const placeholder = first.getAttribute('data-placeholder') ?? `${label}…`
   const palette = new PaletteMachine({
-    commands: [],
     search: {
       provider: indexAt(indexUrl),
       index: 'pages',

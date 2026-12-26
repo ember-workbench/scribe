@@ -65,7 +65,7 @@ Give `postgresSearch` to the `search` option of `createServer`. The table needs 
 
 ```ts
 import pg from 'pg'
-import { createServer, memoryStore, postgresSearch } from '@scribe-ts/server'
+import { CommandRegistry, createServer, memoryStore, postgresSearch } from '@scribe-ts/server'
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
 const schema = {
@@ -78,7 +78,7 @@ const schema = {
 export const server = createServer({
   store: memoryStore(),
   user: request => currentUser(request),
-  commands: [],
+  commands: new CommandRegistry(),
   search: {
     books: {
       provider: postgresSearch({

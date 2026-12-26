@@ -57,7 +57,7 @@ def test_stale_if_match(api):
 def test_a_failed_command_rolls_back(api, monkeypatch):
     from scribe_django import registry
 
-    def broken(ctx):
+    def broken(self, ctx):
         from tests.conformance.notes.models import Note
         from scribe_django.writes import record, snapshot
 

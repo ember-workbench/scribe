@@ -42,7 +42,7 @@ has an ADR in `docs/adr/`.
 | 15  | URL state         | An optional helper links query, filters and page to query params.                                                                 |
 | 16  | Types             | `search<Doc>()` and a `defineIndex()` schema that gives the hit type and facet names.                                             |
 | 17  | Palette features  | Steps with paged options and a preview pane, a cheatsheet, a context key registry, recents and ranking.                           |
-| 18  | Registry          | A `{{command-context}}` modifier gives context from the DOM. Commands are defined in modules with `defineCommand()`.              |
+| 18  | Registry          | A `{{command-context}}` modifier gives context from the DOM. A command is a class in a `CommandRegistry` (ADR 0018).              |
 | 19  | Matching          | A built-in fuzzy scorer, with recents and aliases. No dependency.                                                                 |
 | 20  | Undo              | In 1.0: a client undo stack, a server command log, a history panel and an undo refusal UI.                                        |
 | 21  | Command backend   | Catalog, step options, run, job and log.                                                                                          |
@@ -50,7 +50,7 @@ has an ADR in `docs/adr/`.
 | 23  | Servers           | Rails, Django, FastAPI, Next.js, Node (Express, Fastify, Hono) and Laravel.                                                       |
 | 24  | Auth              | Host policy hooks: `allowed(user, context)` for each command. Adapters for Pundit, Django permissions and a plain function.       |
 | 25  | Demo host         | A free Neon project: Postgres, the Data API and one Neon Function for the command server. The site is static on GitHub Pages.     |
-| 26  | Server DSL        | Idiomatic for each stack: a Rails class, a Python decorator, `defineCommand()` in Node and Next, a Laravel class.                 |
+| 26  | Server DSL        | A class and a registry in each stack (ADR 0018): Node and Next, Python, Rails and Laravel.                                        |
 | 27  | Arguments         | JSON Schema. The client builds steps from it. Each server checks it.                                                              |
 | 28  | Long runs         | Run returns a job resource, and the palette polls it. With Dovetail, the server pushes job and history updates.                   |
 | 29  | Dogfood           | The guide uses the Scribe palette (Cmd+K) and the in-browser index. The marketing page shows the Neon demo.                       |
@@ -91,7 +91,7 @@ it pass. No test calls a paid service. Live tests against hosted engines are opt
 | `@scribe-ts/local`                              | In-browser index: Orama or MiniSearch engine, chosen by an option.                            |
 | `@scribe-ts/pinecone`                           | Pinecone vector adapter, with a host `embed()`.                                               |
 | `@scribe-ts/ember`                              | `<Search>` and its parts, the search resource, the URL helper, the WarpDrive helper.          |
-| `@scribe-ts/palette`                            | The palette, the key registry, `defineCommand()`, the scorer, the undo stack, history panel.  |
+| `@scribe-ts/palette`                            | The palette, the key registry, `CommandRegistry`, the scorer, the undo stack, history panel.  |
 | `@scribe-ts/commands-client`                    | The JSON:API client for the command protocol: catalog, options, run, jobs, history, undo.     |
 | `@scribe-ts/test-support`                       | Harnesses, the fake search provider, the fake command server, fixtures.                       |
 | `@scribe-ts/conformance`                        | The search adapter suite and the command server suite (HTTP, any language).                   |
@@ -166,8 +166,9 @@ server, all checked by the conformance suites. The later milestones fan out.
 - The palette statechart on Switchyard: Closed, Commands, Loading, Ready, LoadingMore,
   Running (ADR 0007).
 - Sections and rank: Recent, Page, Go to, Search, App. The host can add sections.
-- `defineCommand()`, the `{{command-context}}` modifier, the key registry with the
-  Casefleet precedence rules (ADR 0008), the cheatsheet, the fuzzy scorer, recents.
+- Command classes in a `CommandRegistry` (ADR 0018), the `{{command-context}}` modifier, the
+  key registry with the Casefleet precedence rules (ADR 0008), the cheatsheet, the fuzzy
+  scorer, recents.
 - Steps with paged options from a search provider or from the server, and the preview pane.
 - Harnesses and Jig stories for the palette, the cheatsheet, the preview pane and a menu item.
 

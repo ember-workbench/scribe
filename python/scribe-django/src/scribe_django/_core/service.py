@@ -132,7 +132,7 @@ class Service:
             raise forbidden()
         step, text = params("filter[step]") or "", params("filter[q]") or ""
         size, start = _size(params("page[size]")), _start(params("page[cursor]"))
-        all_options = command.options(self._context(user), step, text) if command.options else []
+        all_options = command.options(self._context(user), step, text)
         rows = list(all_options[start : start + size + 1])
         next_link = None
         if len(rows) > size:
@@ -307,8 +307,9 @@ class Service:
         if not members:
             raise not_found(f"History entry {key}")
         for member in members:
-            command = self.config.registry.commands.get(member.command)
-            if command and not command.allows(user, {}):
+            if member.command not in self.config.registry:
+                continue
+            if not self.config.registry.get(member.command).allows(user, {}):
                 raise forbidden()
         if members[0].undone == undo:
             title = "The entry is already undone" if undo else "The entry is not undone"

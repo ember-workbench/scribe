@@ -245,21 +245,29 @@ await search.results.texts.should.eql(['A Wizard of Earthsea'])</code></pre>
           >
         </h2>
         <p>
-          Define a command in a module. The <code>{{commandContext}}</code> modifier gives it
+          A command is a class in a registry. Its static fields give its settings, and
+          <code>@service</code> works in it. The <code>{{commandContext}}</code> modifier gives it
           context from the DOM. ⌘K opens the palette. A command can ask for arguments in steps, with
           a preview pane. The options of a step come from a function, a search provider or the
           server.
         </p>
-        <pre><code class="language-javascript">import { defineCommand } from '@scribe-ts/palette'
+        <pre><code class="language-javascript">import { service } from '@ember/service'
+import { Command, CommandRegistry, type Run } from '@scribe-ts/palette'
 
-export const pin = defineCommand({
-  id: 'note.pin',
-  title: 'Pin the note',
-  keys: ['Mod+P'],   // ⌘P on macOS, Ctrl+P elsewhere
-  needs: ['note'],   // shows only when the context has a note
-  run: ({ context }) =&gt; notes.pin(context.note),
-  undo: (_result, { context }) =&gt; notes.unpin(context.note),
-})</code></pre>
+export class PinNote extends Command {
+  static id = 'note.pin'
+  static title = 'Pin the note'
+  static keys = ['Mod+P']            // ⌘P on macOS, Ctrl+P elsewhere
+  static needs = ['note'] as const   // shows only when the context has a note
+
+  @service declare notes: NotesService
+
+  run({ context }: Run&lt;typeof PinNote&gt;) {
+    return this.notes.pin(context.note)
+  }
+}
+
+export const commands = new CommandRegistry([PinNote])</code></pre>
         <ul>
           <li>
             <strong>Sections and ranking:</strong> recent commands first, then the commands of the
@@ -360,16 +368,22 @@ end</code></pre>
 <p>The command server for Django, with the command log and undo, the search view, scoped search keys and indexers.</p></div>
 <span class="wo-status is-ok">On PyPI · 1.0.0</span></div>
 <div class="wo-install"><code>pip install scribe-django</code><button type="button" class="wo-copy" data-copy="pip install scribe-django" hidden>Copy</button></div>
-<pre class="wo-snippet" tabindex="0"><code class="language-python">@command(&quot;note.rename&quot;, &quot;Rename the note&quot;, needs=[&quot;note&quot;], undoable=True,
-         arguments={&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;title&quot;: TITLE}, &quot;required&quot;: [&quot;title&quot;]})
-def rename(ctx: RunContext) -&gt; None:
-    note = Note.objects.get(pk=ctx.context[&quot;note&quot;])
-    check_version(note)
-    before = snapshot(note)
-    note.title = ctx.args[&quot;title&quot;]
-    note.version += 1
-    note.save()
-    record(note, before, snapshot(note))</code></pre>
+<pre class="wo-snippet" tabindex="0"><code class="language-python">@registry.register
+class RenameNote(Command):
+    id = &quot;note.rename&quot;
+    title = &quot;Rename the note&quot;
+    needs = [&quot;note&quot;]
+    arguments = {&quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {&quot;title&quot;: TITLE}, &quot;required&quot;: [&quot;title&quot;]}
+    undoable = True
+
+    def run(self, ctx: RunContext) -&gt; None:
+        note = Note.objects.get(pk=ctx.context[&quot;note&quot;])
+        check_version(note)
+        before = snapshot(note)
+        note.title = ctx.args[&quot;title&quot;]
+        note.version += 1
+        note.save()
+        record(note, before, snapshot(note))</code></pre>
 <ul class="wo-links">
 <li><a href="https://pypi.org/project/scribe-django/"><code>scribe-django</code> on PyPI</a></li>
 <li><a href="guide/servers/django.md">Guide: Django</a></li>
@@ -589,9 +603,11 @@ export const PATCH = logged(server, async request =&gt; updateNote(request))</co
 </div>
         <!-- /workbench-works-on -->
         <p>
-          Node has <code>defineCommand()</code> with adapters for Express, Fastify, Hono and
-          Next.js. Laravel has a command class and a service provider. Each server also has the
-          Postgres search endpoint, scoped search keys and an indexer for each engine.
+          Node has a <code>Command</code> class and a <code>CommandRegistry</code>, with adapters
+          for Express, Fastify, Hono and Next.js. Laravel has a command class and a service
+          provider. In each stack, the registry refuses a bad id and a second command with the same
+          id. Each server also has the Postgres search endpoint, scoped search keys and an indexer
+          for each engine.
         </p>
         <p class="more"><a href="guide/">Guide: servers</a></p>
       </section>

@@ -1,7 +1,7 @@
 import type { CommandResource, JsonSchema } from '@scribe-ts/protocol'
 import type { SearchProvider } from '@scribe-ts/core'
 import type { CommandsClient } from '@scribe-ts/commands-client'
-import type { Command, OptionLoader, Step } from './command.ts'
+import { Command, type CommandSpec, type OptionLoader, type RunApi, type Step } from './command.ts'
 
 export interface ServerConfig {
   client: CommandsClient
@@ -40,70 +40,94 @@ function coerce(value: string, property: Property | undefined): unknown {
 }
 
 /**
- * A palette command of a catalog resource. Its steps come from the server steps, and then from
- * the required arguments of the JSON Schema that no step gives.
+ * A command of the server catalog (ADR 0018). Its settings come from the catalog resource, not
+ * from static fields. Its steps come from the server steps, and then from the required
+ * arguments of the JSON Schema that no step gives. A run calls the server.
  */
-export function serverCommand(resource: CommandResource, config: ServerConfig): Command {
-  const { client } = config
-  const { attributes } = resource
-  const properties = propertiesOf(attributes.arguments)
-  const steps: Step[] = (attributes.steps ?? []).map(step => {
-    const base = { name: step.name, title: step.title, preview: step.preview ?? false }
-    if (step.source === 'server') {
-      const options: OptionLoader = async (q, { cursor }) => {
-        const page = cursor
-          ? await client.more(cursor)
-          : await client.options(resource.id, step.name, { q })
-        return { options: page.options.map(o => o.attributes), next: page.next }
-      }
-      return { ...base, options }
-    }
-    if (step.source === 'search') {
-      const provider = config.providers?.[step.index ?? '']
-      if (provider) return { ...base, options: { search: provider, index: step.index ?? '' } }
-      const missing: OptionLoader = () =>
-        Promise.reject(new Error(`No search provider for the index "${step.index ?? ''}".`))
-      return { ...base, options: missing }
-    }
-    return { ...schemaStep(step.name, properties[step.name]), ...base }
-  })
-  const required = (attributes.arguments['required'] ?? []) as string[]
-  for (const name of required)
-    if (!steps.some(step => step.name === name)) steps.push(schemaStep(name, properties[name]))
+export class ServerCommand extends Command {
+  readonly resource: CommandResource
+  readonly #spec: CommandSpec
+  readonly #config: ServerConfig
+  readonly #properties: Record<string, Property | undefined>
 
-  return {
-    id: resource.id,
-    title: attributes.title,
-    ...(attributes.section ? { section: attributes.section } : {}),
-    ...(attributes.aliases ? { aliases: attributes.aliases } : {}),
-    ...(attributes.keys ? { keys: attributes.keys } : {}),
-    ...(attributes.needs ? { needs: attributes.needs } : {}),
-    ...(steps.length ? { steps } : {}),
-    async run({ args, context, signal, group, progress, logged }) {
-      const scope = config.scope?.(context) ?? null
-      const values = Object.fromEntries(
-        Object.entries(args).map(([name, value]) => [name, coerce(value, properties[name])]),
-      )
-      const outcome = await client.run({
-        command: resource.id,
-        arguments: values,
-        context: Object.fromEntries((attributes.needs ?? []).map(key => [key, context[key] ?? ''])),
-        scope,
-        group,
-      })
-      let run = outcome.run
-      if (outcome.status === 202)
-        run = await client.wait(run, {
-          signal,
-          onProgress: r => progress(r.attributes.progress ?? 0),
-        })
-      if (run.attributes.status === 'failed')
-        throw new Error(
-          run.attributes.error?.detail ?? run.attributes.error?.title ?? 'The command failed.',
-        )
-      if (attributes.undoable && scope && outcome.seq !== null)
-        logged({ scope, group, seq: outcome.seq })
-      return run.attributes.result
-    },
+  constructor(resource: CommandResource, config: ServerConfig) {
+    super()
+    this.resource = resource
+    this.#config = config
+    const { client } = config
+    const { attributes } = resource
+    const properties = propertiesOf(attributes.arguments)
+    this.#properties = properties
+    const steps: Step[] = (attributes.steps ?? []).map(step => {
+      const base = { name: step.name, title: step.title, preview: step.preview ?? false }
+      if (step.source === 'server') {
+        const options: OptionLoader = async (q, { cursor }) => {
+          const page = cursor
+            ? await client.more(cursor)
+            : await client.options(resource.id, step.name, { q })
+          return { options: page.options.map(o => o.attributes), next: page.next }
+        }
+        return { ...base, options }
+      }
+      if (step.source === 'search') {
+        const provider = config.providers?.[step.index ?? '']
+        if (provider) return { ...base, options: { search: provider, index: step.index ?? '' } }
+        const missing: OptionLoader = () =>
+          Promise.reject(new Error(`No search provider for the index "${step.index ?? ''}".`))
+        return { ...base, options: missing }
+      }
+      return { ...schemaStep(step.name, properties[step.name]), ...base }
+    })
+    const required = (attributes.arguments['required'] ?? []) as string[]
+    for (const name of required)
+      if (!steps.some(step => step.name === name)) steps.push(schemaStep(name, properties[name]))
+
+    this.#spec = {
+      id: resource.id,
+      title: attributes.title,
+      ...(attributes.section ? { section: attributes.section } : {}),
+      ...(attributes.aliases ? { aliases: attributes.aliases } : {}),
+      ...(attributes.keys ? { keys: attributes.keys } : {}),
+      ...(attributes.needs ? { needs: attributes.needs } : {}),
+      ...(steps.length ? { steps } : {}),
+    }
   }
+
+  override get spec(): CommandSpec {
+    return this.#spec
+  }
+
+  async run({ args, context, signal, group, progress, logged }: RunApi): Promise<unknown> {
+    const { client } = this.#config
+    const { attributes } = this.resource
+    const scope = this.#config.scope?.(context) ?? null
+    const argumentValues = Object.fromEntries(
+      Object.entries(args).map(([name, value]) => [name, coerce(value, this.#properties[name])]),
+    )
+    const outcome = await client.run({
+      command: this.resource.id,
+      arguments: argumentValues,
+      context: Object.fromEntries((attributes.needs ?? []).map(key => [key, context[key] ?? ''])),
+      scope,
+      group,
+    })
+    let run = outcome.run
+    if (outcome.status === 202)
+      run = await client.wait(run, {
+        signal,
+        onProgress: r => progress(r.attributes.progress ?? 0),
+      })
+    if (run.attributes.status === 'failed')
+      throw new Error(
+        run.attributes.error?.detail ?? run.attributes.error?.title ?? 'The command failed.',
+      )
+    if (attributes.undoable && scope && outcome.seq !== null)
+      logged({ scope, group, seq: outcome.seq })
+    return run.attributes.result
+  }
+}
+
+/** The palette command of a catalog resource. */
+export function serverCommand(resource: CommandResource, config: ServerConfig): ServerCommand {
+  return new ServerCommand(resource, config)
 }

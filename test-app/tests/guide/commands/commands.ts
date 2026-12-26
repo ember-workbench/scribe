@@ -1,15 +1,38 @@
 // Copied from the guide page docs-app/app/templates/palette/commands.md so that the sample runs. Keep the two the same.
-import { defineCommand } from '@scribe-ts/palette'
+import Service, { service } from '@ember/service'
+import { tracked } from '@glimmer/tracking'
+import { Command, CommandRegistry, type Run, type Undo } from '@scribe-ts/palette'
 
 // The host objects that the guide sample calls. They are not part of the sample.
-const notes = { pin: (_id?: string) => undefined, unpin: (_id?: string) => undefined }
+export class NotesService extends Service {
+  @tracked pinned: string[] = []
+  get text() {
+    return this.pinned.join(', ')
+  }
+  pin(id: string) {
+    this.pinned = [...this.pinned, id]
+  }
+  unpin(id: string) {
+    this.pinned = this.pinned.filter(pinned => pinned !== id)
+  }
+}
 
-export const pin = defineCommand({
-  id: 'note.pin',
-  title: 'Pin the note',
-  aliases: ['favorite'],
-  keys: ['Mod+P'],
-  needs: ['note'],
-  run: ({ context }) => notes.pin(context['note']),
-  undo: (_result, { context }) => notes.unpin(context['note']),
-})
+export class PinNote extends Command {
+  static id = 'note.pin'
+  static title = 'Pin the note'
+  static aliases = ['favorite']
+  static keys = ['Mod+P']
+  static needs = ['note'] as const
+
+  @service declare notes: NotesService
+
+  run({ context }: Run<typeof PinNote>) {
+    return this.notes.pin(context.note)
+  }
+
+  undo(_result: unknown, { context }: Undo<typeof PinNote>) {
+    return this.notes.unpin(context.note)
+  }
+}
+
+export const commands = new CommandRegistry([PinNote])

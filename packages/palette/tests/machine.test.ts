@@ -3,7 +3,13 @@ import { waitFor } from '@switchyard-ts/core'
 import { createCommandsClient } from '@scribe-ts/commands-client'
 import { FakeCommandServer, FakeSearchProvider, conformanceApp } from '@scribe-ts/test-support'
 import { CommandSession } from '@scribe-ts/commands-client'
-import { defineCommand, type OptionLoader } from '../src/command.ts'
+import {
+  Command,
+  CommandRegistry,
+  type OptionLoader,
+  type OptionPage,
+  type Run,
+} from '../src/command.ts'
 import { PaletteMachine, PaletteState } from '../src/machine.ts'
 import { Recents } from '../src/recents.ts'
 import { UndoStack } from '../src/undo-stack.ts'
@@ -29,7 +35,8 @@ async function until(check: () => boolean) {
 const titles = (m: PaletteMachine) =>
   Object.fromEntries(m.sections.map(s => [s.title, s.items.map(i => i.label)]))
 
-let ran: { id: string; args: Record<string, string>; context: Record<string, string> }[]
+type Values = Readonly<Record<string, string | undefined>>
+let ran: { id: string; args: Values; context: Values }[]
 let undone: string[]
 const letters: OptionLoader = async (q, { cursor }) => {
   const all = ['Ant', 'Bee', 'Cat', 'Dog'].filter(l => l.toLowerCase().includes(q.toLowerCase()))
@@ -42,45 +49,58 @@ const letters: OptionLoader = async (q, { cursor }) => {
   }
 }
 
-function local() {
-  return [
-    defineCommand({
-      id: 'theme.toggle',
-      title: 'Toggle the theme',
-      keys: ['Mod+J'],
-      run: ({ args, context }) => void ran.push({ id: 'theme.toggle', args, context }),
-      undo: () => void undone.push('theme.toggle'),
-    }),
-    defineCommand({
-      id: 'go.settings',
-      title: 'Go to settings',
-      section: 'go-to',
-      run: ({ args, context }) => void ran.push({ id: 'go.settings', args, context }),
-    }),
-    defineCommand({
-      id: 'note.pin',
-      title: 'Pin the note',
-      needs: ['note'],
-      run: ({ args, context }) => void ran.push({ id: 'note.pin', args, context }),
-    }),
-    defineCommand({
-      id: 'pet.pick',
-      title: 'Pick a pet',
-      steps: [
-        { name: 'pet', title: 'Choose a pet', options: letters, preview: true },
-        { name: 'book', title: 'Choose a book', options: { search: books, index: 'books' } },
-      ],
-      run: ({ args, context }) => void ran.push({ id: 'pet.pick', args, context }),
-    }),
-    defineCommand({
-      id: 'broken',
-      title: 'Break things',
-      run: () => {
-        throw new Error('It broke')
-      },
-    }),
-  ]
+/** The local commands. Each run adds its id, arguments and context to `ran`. */
+class ThemeToggle extends Command {
+  static id = 'theme.toggle'
+  static title = 'Toggle the theme'
+  static keys = ['Mod+J']
+  run({ args, context }: Run) {
+    ran.push({ id: 'theme.toggle', args, context })
+  }
+  undo() {
+    undone.push('theme.toggle')
+  }
 }
+
+class GoSettings extends Command {
+  static id = 'go.settings'
+  static title = 'Go to settings'
+  static section = 'go-to'
+  run({ args, context }: Run) {
+    ran.push({ id: 'go.settings', args, context })
+  }
+}
+
+class PinNote extends Command {
+  static id = 'note.pin'
+  static title = 'Pin the note'
+  static needs = ['note'] as const
+  run({ args, context }: Run<typeof PinNote>) {
+    ran.push({ id: 'note.pin', args, context })
+  }
+}
+
+class PickPet extends Command {
+  static id = 'pet.pick'
+  static title = 'Pick a pet'
+  static steps = [
+    { name: 'pet', title: 'Choose a pet', options: letters, preview: true },
+    { name: 'book', title: 'Choose a book', options: { search: books, index: 'books' } },
+  ]
+  run({ args, context }: Run) {
+    ran.push({ id: 'pet.pick', args, context })
+  }
+}
+
+class Broken extends Command {
+  static id = 'broken'
+  static title = 'Break things'
+  run(): never {
+    throw new Error('It broke')
+  }
+}
+
+const local = () => new CommandRegistry([ThemeToggle, GoSettings, PinNote, PickPet, Broken])
 
 beforeEach(() => {
   ran = []
@@ -101,14 +121,16 @@ describe('the palette statechart', () => {
   })
 
   it('takes the sections of the host, by rank', () => {
-    const tools = defineCommand({
-      id: 'tools.x',
-      title: 'Tool',
-      section: 'tools',
-      run: () => undefined,
-    })
+    class Tool extends Command {
+      static id = 'tools.x'
+      static title = 'Tool'
+      static section = 'tools'
+      run() {
+        return undefined
+      }
+    }
     const m = new PaletteMachine({
-      commands: [...local(), tools],
+      commands: local().register(Tool),
       sections: [{ id: 'tools', title: 'Tools', rank: 5 }],
     })
     m.open()
@@ -206,12 +228,14 @@ describe('the palette statechart', () => {
 
   it('accepts only Escape while a command runs', async () => {
     let finish: () => void = () => undefined
-    const slow = defineCommand({
-      id: 'slow',
-      title: 'Slow',
-      run: () => new Promise<void>(resolve => (finish = resolve)),
-    })
-    const m = new PaletteMachine({ commands: [slow] })
+    class Slow extends Command {
+      static id = 'slow'
+      static title = 'Slow'
+      run() {
+        return new Promise<void>(resolve => (finish = resolve))
+      }
+    }
+    const m = new PaletteMachine({ commands: new CommandRegistry([Slow]) })
     m.open()
     m.choose(m.items[0]!)
     expect(m.matches(PaletteState.Running)).toBe(true)
@@ -242,17 +266,119 @@ describe('the palette statechart', () => {
   })
 })
 
+describe('the command instances', () => {
+  it('makes one instance of each class, and sets each one up once', () => {
+    const setUp: Command[] = []
+    const m = new PaletteMachine({ commands: local() })
+    m.adopt(command => void setUp.push(command))
+    m.open({ values: { note: '1' }, surfaces: [] })
+    const first = m.commands
+    expect(first.map(c => c.constructor)).toEqual([
+      ThemeToggle,
+      GoSettings,
+      PinNote,
+      PickPet,
+      Broken,
+    ])
+    expect(m.commands).toEqual(first)
+    expect(m.commands[0]).toBe(first[0])
+    expect(setUp).toEqual(first)
+  })
+
+  it('sets up the instances that it made before the setup came', () => {
+    const setUp: string[] = []
+    const m = new PaletteMachine({ commands: local() })
+    m.open()
+    expect(m.commands.length).toBeGreaterThan(0)
+    m.adopt(command => void setUp.push(command.id))
+    m.adopt(command => void setUp.push(`again ${command.id}`))
+    expect(setUp).toEqual(['theme.toggle', 'go.settings', 'note.pin', 'pet.pick', 'broken'])
+  })
+
+  it('shows a command that the host registers after the palette is made', () => {
+    class Late extends Command {
+      static id = 'late'
+      static title = 'Come late'
+      run() {
+        return undefined
+      }
+    }
+    const registry = local()
+    const m = new PaletteMachine({ commands: registry })
+    m.open()
+    expect(m.items.map(i => i.label)).not.toContain('Come late')
+    registry.register(Late)
+    expect(m.items.map(i => i.label)).toContain('Come late')
+  })
+
+  it('picks a command by its class', async () => {
+    const m = new PaletteMachine({ commands: local() })
+    m.open()
+    m.pick(PickPet)
+    await at(m, PaletteState.Ready)
+    expect(m.command).toBe(m.instanceOf(PickPet))
+    expect(m.step?.title).toBe('Choose a pet')
+  })
+
+  it('gives the instance and the result of a run to onResult', async () => {
+    const results: [Command, unknown][] = []
+    const m = new PaletteMachine({
+      commands: local(),
+      onResult: (command, result) => void results.push([command, result]),
+    })
+    m.open()
+    m.type('go to settings')
+    m.choose(m.items[0]!)
+    await at(m, PaletteState.Closed)
+    expect(results[0]?.[0]).toBeInstanceOf(GoSettings)
+  })
+
+  it('asks the options hook of the command for a step with no options', async () => {
+    class Shelve extends Command {
+      static id = 'book.shelve'
+      static title = 'Shelve a book'
+      static steps = [{ name: 'shelf', title: 'Choose a shelf' }] as const
+      shelves = ['Top', 'Middle', 'Bottom']
+      async options(step: string, q: string): Promise<OptionPage> {
+        const options = this.shelves
+          .filter(shelf => shelf.toLowerCase().startsWith(q.toLowerCase()))
+          .map(shelf => ({ label: `${step}: ${shelf}`, value: shelf.toLowerCase() }))
+        return { options, next: null }
+      }
+      run({ args, context }: Run<typeof Shelve>) {
+        ran.push({ id: 'book.shelve', args, context })
+      }
+    }
+    const m = new PaletteMachine({ commands: new CommandRegistry([Shelve]) })
+    m.open()
+    m.choose(m.items[0]!)
+    await at(m, PaletteState.Ready)
+    expect(m.items.map(i => i.label)).toEqual(['shelf: Top', 'shelf: Middle', 'shelf: Bottom'])
+    m.type('mi')
+    await at(m, PaletteState.Ready)
+    m.choose(m.items[0]!)
+    await at(m, PaletteState.Closed)
+    expect(ran[0]?.args).toEqual({ shelf: 'middle' })
+  })
+})
+
 describe('the command session', () => {
   it('adds the command headers to the host writes of a local run', async () => {
     const session = new CommandSession()
     const seen: Request[] = []
     const write = session.wrap(async request => (seen.push(request), new Response()))
-    const save = defineCommand({
-      id: 'note.save',
-      title: 'Save the note',
-      run: () => write(new Request('http://host/notes/1', { method: 'PATCH' })),
+    class SaveNote extends Command {
+      static id = 'note.save'
+      static title = 'Save the note'
+      run() {
+        return write(new Request('http://host/notes/1', { method: 'PATCH' }))
+      }
+    }
+    const m = new PaletteMachine({
+      commands: new CommandRegistry([SaveNote]),
+      session,
+      scope: () => 'notes:1',
     })
-    const m = new PaletteMachine({ commands: [save], session, scope: () => 'notes:1' })
     m.open()
     m.choose(m.items[0]!)
     await at(m, PaletteState.Closed)
@@ -274,7 +400,7 @@ describe('server commands', () => {
   })
 
   const serverPalette = (extra = {}) =>
-    new PaletteMachine({ commands: [], server: { client, scope: () => 'notes:1' }, ...extra })
+    new PaletteMachine({ server: { client, scope: () => 'notes:1' }, ...extra })
 
   it('loads the catalog for the context on open', async () => {
     const m = serverPalette()

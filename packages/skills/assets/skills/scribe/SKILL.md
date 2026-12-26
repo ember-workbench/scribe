@@ -58,19 +58,36 @@ import { Search } from '@scribe-ts/ember'
 ## Palette commands
 
 ```ts
-import { CommandPalette, PaletteMachine, commandContext, defineCommand } from '@scribe-ts/palette'
+import { service } from '@ember/service'
+import {
+  Command,
+  CommandPalette,
+  CommandRegistry,
+  PaletteMachine,
+  commandContext,
+  type Run,
+  type Undo,
+} from '@scribe-ts/palette'
 
-export const pin = defineCommand({
-  id: 'note.pin',
-  title: 'Pin the note',
-  keys: ['Mod+P'],
-  needs: ['note'],
-  run: ({ context }) => notes.pin(context['note']),
-  undo: (_result, { context }) => notes.unpin(context['note']),
-})
+export class PinNote extends Command {
+  static id = 'note.pin'
+  static title = 'Pin the note'
+  static keys = ['Mod+P']
+  static needs = ['note'] as const
+
+  @service declare notes: NotesService
+
+  run({ context }: Run<typeof PinNote>) {
+    return this.notes.pin(context.note)
+  }
+
+  undo(_result: unknown, { context }: Undo<typeof PinNote>) {
+    return this.notes.unpin(context.note)
+  }
+}
 
 const palette = new PaletteMachine({
-  commands: [pin],
+  commands: new CommandRegistry([PinNote]),
   search: { provider: scribe.books, index: 'books', onSelect: hit => open(hit.id) },
 })
 ```
@@ -89,8 +106,8 @@ const palette = new PaletteMachine({
 
 ## Command servers
 
-`@scribe-ts/server` has its own `defineCommand` (with `arguments` as JSON Schema and
-`undoable`), and `createServer`. Mount it with `@scribe-ts/express`, `fastify`, `hono` or
+`@scribe-ts/server` has its own `Command` class (with `static schema` as JSON Schema and
+`static undoable`), its own `CommandRegistry`, and `createServer`. Mount it with `@scribe-ts/express`, `fastify`, `hono` or
 `next`. There are also servers for Rails, Django, FastAPI and Laravel. See the servers pages of
 the guide.
 

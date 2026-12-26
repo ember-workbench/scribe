@@ -54,7 +54,9 @@ const palette = new PaletteMachine({
 When the palette opens, it loads the catalog one time. It sends the context keys of the page,
 so the server lists only the commands that match. A catalog error shows in the palette.
 
-The palette makes a command from each catalog entry:
+The palette makes a command from each catalog entry. It is an instance of `ServerCommand`, a
+built-in subclass of `Command`, so keys, ranking and the cheatsheet treat it as a local command.
+`localCommands` is the `CommandRegistry` of the local commands.
 
 - The steps come from the `steps` of the entry. A `server` step loads its options from the
   server in pages. A `search` step uses the provider in `server.providers` for its index name.
@@ -125,7 +127,6 @@ module('Server commands', function (hooks) {
     })
     const outcome = new Outcome()
     const palette = new PaletteMachine({
-      commands: [],
       server: { client, scope: () => 'notes:1' },
       onResult: (command, result) => {
         outcome.text = `${command.id} ${JSON.stringify(result)}`

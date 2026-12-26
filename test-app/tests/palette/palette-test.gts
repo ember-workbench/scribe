@@ -3,14 +3,16 @@ import { setupRenderingTest } from 'ember-qunit'
 import { render, settled, triggerKeyEvent } from '@ember/test-helpers'
 import { on } from '@ember/modifier'
 import { Button } from '@ember-joinery/ember'
+import Service, { service } from '@ember/service'
 import { ember } from '@harnessed-ts/ember'
 import {
+  Command,
   CommandPalette,
+  CommandRegistry,
   PaletteMachine,
   Recents,
   UndoStack,
   commandContext,
-  defineCommand,
   isMac,
 } from '@scribe-ts/palette'
 import { role, testId } from '@harnessed-ts/core'
@@ -160,14 +162,14 @@ module('Palette | CommandPalette', function (hooks) {
   })
 
   test('shows an empty state and the error of a run', async function () {
-    const broken = defineCommand({
-      id: 'broken',
-      title: 'Break things',
-      run: () => {
+    class Broken extends Command {
+      static id = 'broken'
+      static title = 'Break things'
+      run(): never {
         throw new Error('It broke')
-      },
-    })
-    const palette = new PaletteMachine({ commands: [broken] })
+      }
+    }
+    const palette = new PaletteMachine({ commands: new CommandRegistry([Broken]) })
     await render(<template><CommandPalette @palette={{palette}} /></template>)
     palette.open()
     const h = new PaletteHarness(ember())
@@ -211,12 +213,37 @@ module('Palette | CommandPalette', function (hooks) {
     await runsOf().text.should.equal('')
   })
 
+  test('gives each command the owner of the app, so @service works', async function () {
+    class Shelf extends Service {
+      books: string[] = []
+    }
+    this.owner.register('service:shelf', Shelf)
+    const runs = new RunLog()
+    class ShelveBook extends Command {
+      static id = 'book.shelve'
+      static title = 'Shelve the book'
+      static keys = ['Mod+Shift+B']
+      @service('shelf') declare shelf: Shelf
+      run() {
+        this.shelf.books.push('Dune')
+        runs.push(`shelf: ${this.shelf.books.join(', ')}`)
+      }
+    }
+    const palette = new PaletteMachine({ commands: new CommandRegistry([ShelveBook]) })
+    await render(
+      <template>
+        <CommandPalette @palette={{palette}} /><output data-test-runs>{{runs.text}}</output>
+      </template>,
+    )
+    await triggerKeyEvent(document.body, 'keydown', 'B', { ...mod(), shiftKey: true })
+    await runsOf().text.should.equal('shelf: Dune')
+  })
+
   test('lists the server commands, loads their options, and logs an undoable run', async function () {
     const { client } = notesServer()
     const undo = new UndoStack({ client })
     const runs = new RunLog()
     const palette = new PaletteMachine({
-      commands: [],
       server: { client, scope: () => 'notes:1' },
       undo,
       onResult: (command, result) => void runs.push(`${command.id} ${JSON.stringify(result)}`),

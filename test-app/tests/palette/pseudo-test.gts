@@ -35,12 +35,12 @@ module('Palette | pseudo-locale', function (hooks) {
   })
 
   test('the cheatsheet wraps each built-in string', async function () {
-    const commands = localCommands()
-    await render(<template><Cheatsheet @commands={{commands}} @mac={{true}} /></template>)
+    const palette = new PaletteMachine({ commands: localCommands() })
+    await render(<template><Cheatsheet @palette={{palette}} @mac={{true}} /></template>)
     const strings = StringsHarness.at(ember(), testId('scribe-cheatsheet'))
     await strings.untranslated(...TITLES, '⌘', '⇧', 'J', 'S').should.eql([])
-    const none: never[] = []
-    await render(<template><Cheatsheet @commands={{none}} /></template>)
+    const none = new PaletteMachine({})
+    await render(<template><Cheatsheet @palette={{none}} /></template>)
     await strings.untranslated().should.eql([])
   })
 

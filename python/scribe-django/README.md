@@ -23,55 +23,64 @@ The views keep the CSRF check of Django. A browser client must send the CSRF tok
 
 ## Commands
 
-The `@command` decorator registers a function as a command. The arguments are JSON Schema.
-The server checks them before the command runs.
+A command is a subclass of `Command`. Its class attributes give its catalog entry, and its `run`
+method does the work. `@registry.register` adds the class to the registry. The registry refuses
+a bad id, a second class with the same id, a class with no title and a class with no `run`. The
+arguments are JSON Schema. The server checks them before the command runs.
 
 ```python
-from scribe_django import RunContext, command
+from scribe_django import Command, RunContext, registry
 from scribe_django.writes import check_version, record, snapshot
 
 TITLE = {"type": "string", "minLength": 1, "maxLength": 80}
 
 
-@command(
-    "note.rename",
-    "Rename the note",
-    needs=["note"],
-    arguments={"type": "object", "properties": {"title": TITLE}, "required": ["title"]},
-    undoable=True,
-    scope="notes:1",
-)
-def rename(ctx: RunContext) -> None:
-    note = Note.objects.get(pk=ctx.context["note"])
-    check_version(note)  # 409 stale when If-Match names another version
-    before = snapshot(note)
-    note.title = ctx.args["title"]
-    note.version += 1
-    note.save()
-    record(note, before, snapshot(note))
+@registry.register
+class RenameNote(Command):
+    id = "note.rename"
+    title = "Rename the note"
+    needs = ["note"]
+    arguments = {"type": "object", "properties": {"title": TITLE}, "required": ["title"]}
+    undoable = True
+    scope = "notes:1"
+
+    def run(self, ctx: RunContext) -> None:
+        note = Note.objects.get(pk=ctx.context["note"])
+        check_version(note)  # 409 stale when If-Match names another version
+        before = snapshot(note)
+        note.title = ctx.args["title"]
+        note.version += 1
+        note.save()
+        record(note, before, snapshot(note))
 ```
 
 Import the module of your commands in the `ready()` method of an app.
 
 - `ctx.args`, `ctx.context`, `ctx.user` (the request user) and `ctx.actor` (the user id in the
   log).
-- `options=fn(ctx, step, q)` gives the options of a step: a list (or a sliceable query) of
+- `options(ctx, step, q)` gives the options of a step: a list (or a sliceable query) of
   `{"label", "value", "kind", "preview"}`. The server cuts it into pages.
-- `allowed=fn(user, context)` is the policy hook. The catalog lists only allowed commands,
-  and a run checks the hook again. `scribe_django.permissions.permissions("app.perm")` makes
-  a hook from Django permissions.
-- `scope` is a string or `fn(ctx)`. A scope in the `X-Command` header has priority.
+- `allowed(user, context)` is the policy hook. The catalog lists only allowed commands, and a
+  run checks the hook again. `allowed = permissions("app.perm")` (from
+  `scribe_django.permissions`) makes a hook from Django permissions.
+- `scope` is a class attribute. Override `scope_for(ctx)` for a scope that comes from the
+  context. A scope in the `X-Command` header has priority.
+- The server makes a new instance for each call.
 
 ### Jobs
 
-A command that is a generator function is a job. The run answers `202`, and the client polls
+A command with a generator `run` method is a job. The run answers `202`, and the client polls
 it. The job yields its progress (0 to 1) and returns the result:
 
 ```python
-@command("note.export", "Export the notes")
-def export(ctx):
-    yield 0.5
-    return {"count": Note.objects.count()}
+@registry.register
+class ExportNotes(Command):
+    id = "note.export"
+    title = "Export the notes"
+
+    def run(self, ctx: RunContext):
+        yield 0.5
+        return {"count": Note.objects.count()}
 ```
 
 A job starts after the transaction commits. By default, it runs in a thread of the server

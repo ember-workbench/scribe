@@ -36,7 +36,7 @@
           "guide": "guide/servers/django.md",
           "snippet": {
             "language": "python",
-            "code": "@command(\"note.rename\", \"Rename the note\", needs=[\"note\"], undoable=True,\n         arguments={\"type\": \"object\", \"properties\": {\"title\": TITLE}, \"required\": [\"title\"]})\ndef rename(ctx: RunContext) -> None:\n    note = Note.objects.get(pk=ctx.context[\"note\"])\n    check_version(note)\n    before = snapshot(note)\n    note.title = ctx.args[\"title\"]\n    note.version += 1\n    note.save()\n    record(note, before, snapshot(note))"
+            "code": "@registry.register\nclass RenameNote(Command):\n    id = \"note.rename\"\n    title = \"Rename the note\"\n    needs = [\"note\"]\n    arguments = {\"type\": \"object\", \"properties\": {\"title\": TITLE}, \"required\": [\"title\"]}\n    undoable = True\n\n    def run(self, ctx: RunContext) -> None:\n        note = Note.objects.get(pk=ctx.context[\"note\"])\n        check_version(note)\n        before = snapshot(note)\n        note.title = ctx.args[\"title\"]\n        note.version += 1\n        note.save()\n        record(note, before, snapshot(note))"
           }
         },
         {

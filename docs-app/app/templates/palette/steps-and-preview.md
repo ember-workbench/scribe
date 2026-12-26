@@ -6,10 +6,13 @@ option from a list. A step can also show a preview of the active option.
 ## Define a step
 
 A step has a `name`, a `title` and `options`. `run` gets the chosen value in `args`, under the
-`name`.
+`name`. Write `as const` after `steps`, so that `Run<typeof PaintLabel>` gives `args.color` the
+type `string`.
 
 ```ts
-import { defineCommand, type OptionLoader } from '@scribe-ts/palette'
+import { service } from '@ember/service'
+import { Command, type OptionLoader, type Run } from '@scribe-ts/palette'
+import type LabelsService from '../services/labels.ts'
 
 const COLORS = [
   { name: 'Amber', hex: '#ffbf00' },
@@ -33,13 +36,20 @@ const colors: OptionLoader = async (q, { cursor }) => {
   }
 }
 
-export const paint = defineCommand({
-  id: 'label.color',
-  title: 'Choose a label color',
-  aliases: ['paint'],
-  steps: [{ name: 'color', title: 'Choose a color', options: colors, preview: true }],
-  run: ({ args }) => labels.setColor(args['color']),
-})
+export class PaintLabel extends Command {
+  static id = 'label.color'
+  static title = 'Choose a label color'
+  static aliases = ['paint']
+  static steps = [
+    { name: 'color', title: 'Choose a color', options: colors, preview: true },
+  ] as const
+
+  @service declare labels: LabelsService
+
+  run({ args }: Run<typeof PaintLabel>) {
+    return this.labels.setColor(args.color)
+  }
+}
 ```
 
 A loader gets the typed text and a page object with `cursor` (`null` for the first page) and
@@ -54,23 +64,58 @@ Give a search provider in place of a function. The palette searches the index fo
 text.
 
 ```ts
-export const readBook = defineCommand({
-  id: 'book.read',
-  title: 'Read a book',
-  steps: [
+export class ReadBook extends Command {
+  static id = 'book.read'
+  static title = 'Read a book'
+  static steps = [
     {
       name: 'book',
       title: 'Choose a book',
       options: { search: scribe.books, index: 'books', perPage: 10 },
     },
-  ],
-  run: ({ args }) => router.transitionTo('book', args['book']),
-})
+  ] as const
+
+  @service declare router: RouterService
+
+  run({ args }: Run<typeof ReadBook>) {
+    return this.router.transitionTo('book', args.book)
+  }
+}
 ```
 
 By default, the option label is the `title` of the document, else its `name`, else its id. The
 value is the hit id, and the preview is a copy of the document. Use `toOption` to make options
 in another way. The default `perPage` is 20.
+
+## Take the options from a method
+
+A step can leave out `options`. Then the palette calls the `options(step, q, page)` method of
+the command. The method can use the services of the command. It gives one page of options, as a
+loader does. The registry refuses a step with no `options` when the command has no `options`
+method.
+
+```ts
+import { Command, type OptionPage, type Run } from '@scribe-ts/palette'
+import type FoldersService from '../services/folders.ts'
+
+export class MoveNote extends Command {
+  static id = 'note.move'
+  static title = 'Move the note'
+  static needs = ['note'] as const
+  static steps = [{ name: 'folder', title: 'Choose a folder' }] as const
+
+  @service declare folders: FoldersService
+
+  async options(_step: string, q: string): Promise<OptionPage> {
+    const found = await this.folders.search(q)
+    return { options: found.map(folder => ({ label: folder.name, value: folder.id })), next: null }
+  }
+
+  run({ args, context }: Run<typeof MoveNote>) {
+    return this.folders.move(context.note, args.folder)
+  }
+}
+```
 
 ## Several steps
 
@@ -99,15 +144,20 @@ import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { render } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
-import { CommandPalette, PaletteMachine } from '@scribe-ts/palette'
-import { PaletteHarness } from '@scribe-ts/test-support'
-import { paint } from './commands.ts'
+import { CommandPalette, CommandRegistry, PaletteMachine } from '@scribe-ts/palette'
+import { testId } from '@harnessed-ts/core'
+import { PaletteHarness, ScribeHarness } from '@scribe-ts/test-support'
+import { FoldersService, LabelsService, MoveNote, PaintLabel } from './commands.ts'
 
 module('Steps', function (hooks) {
   setupRenderingTest(hooks)
+  hooks.beforeEach(function () {
+    this.owner.register('service:labels', LabelsService)
+    this.owner.register('service:folders', FoldersService)
+  })
 
   test('a step shows pages of options and a preview', async function () {
-    const palette = new PaletteMachine({ commands: [paint] })
+    const palette = new PaletteMachine({ commands: new CommandRegistry([PaintLabel]) })
     await render(<template><CommandPalette @palette={{palette}} /></template>)
     palette.open()
     const h = new PaletteHarness(ember())
@@ -123,7 +173,7 @@ module('Steps', function (hooks) {
   })
 
   test('Escape goes back to the command list', async function () {
-    const palette = new PaletteMachine({ commands: [paint] })
+    const palette = new PaletteMachine({ commands: new CommandRegistry([PaintLabel]) })
     await render(<template><CommandPalette @palette={{palette}} /></template>)
     palette.open()
     const h = new PaletteHarness(ember())
@@ -132,6 +182,26 @@ module('Steps', function (hooks) {
     await h.state.should.equal('commands')
     await h.press('Escape')
     await h.should.be.absent()
+  })
+
+  test('the options hook of the command gives the options of a step', async function () {
+    const folders = this.owner.lookup('service:folders') as FoldersService
+    const palette = new PaletteMachine({ commands: new CommandRegistry([MoveNote]) })
+    await render(
+      <template>
+        <CommandPalette @palette={{palette}} />
+        <output data-test-moved>{{folders.text}}</output>
+      </template>,
+    )
+    palette.open({ values: { note: '7' }, surfaces: [] })
+    const h = new PaletteHarness(ember())
+    await h.choose('Move the note')
+    await h.labels.should.eql(['Inbox', 'Ideas', 'Archive'])
+    await h.type('ar')
+    await h.labels.should.eql(['Archive'])
+    await h.choose('Archive')
+    await h.should.be.absent()
+    await ScribeHarness.at(ember(), testId('moved')).text.should.equal('7 → f3')
   })
 })
 ```

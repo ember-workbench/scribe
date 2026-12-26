@@ -3,6 +3,8 @@
 import { describe, expect, it } from 'vitest'
 import { type Filter } from '@scribe-ts/core'
 import {
+  Command,
+  CommandRegistry,
   createServer,
   engineFilter,
   memoryStore,
@@ -10,6 +12,7 @@ import {
   record,
   type CommandStore,
   type Row,
+  type RunContext,
   type ScribeServerConfig,
 } from '../src/index.ts'
 import { conformanceServer } from './conformance/app.ts'
@@ -56,7 +59,7 @@ const app = (options: Parameters<typeof conformanceServer>[0] = {}) => {
 function host(store: CommandStore = memoryStore(), more: Partial<ScribeServerConfig> = {}) {
   const rows = new Map<string, Row>([['1', { id: '1', title: 'Alpha', version: 1 }]])
   const server = createServer({
-    commands: [],
+    commands: new CommandRegistry(),
     store,
     user: () => null,
     reverters: {
@@ -135,19 +138,16 @@ describe('a run', () => {
         return { ...tx, commit: () => Promise.reject(new Error('no commit')) }
       },
     }
-    const { server } = host(store, {
-      commands: [
-        {
-          id: 'a.job',
-          title: 'Job',
-          async *job() {
-            started++
-            yield 0.5
-            return 1
-          },
-        },
-      ],
-    })
+    class CountedJob extends Command {
+      static id = 'a.job'
+      static title = 'Job'
+      async *job() {
+        started++
+        yield 0.5
+        return 1
+      }
+    }
+    const { server } = host(store, { commands: new CommandRegistry([CountedJob]) })
     const request = () =>
       new Request('http://host/scribe/command-runs', {
         method: 'POST',
@@ -171,27 +171,24 @@ describe('a run', () => {
 describe('a job', () => {
   const jobs = (mode: 'background' | 'poll') => {
     const seen: unknown[] = []
-    const { server } = host(memoryStore(), {
-      jobs: mode,
-      commands: [
-        {
-          id: 'a.done',
-          title: 'Done',
-          async *job(this: unknown, context) {
-            seen.push((this as { id?: string }).id, context.client, record('note', null, null))
-            yield 0.5
-          },
-        },
-        {
-          id: 'a.failed',
-          title: 'Failed',
-          async *job() {
-            yield 0.1
-            throw new Error('no disk')
-          },
-        },
-      ],
-    })
+    class DoneJob extends Command {
+      static id = 'a.done'
+      static title = 'Done'
+      async *job(context: RunContext) {
+        seen.push(this.id, context.client, record('note', null, null))
+        yield 0.5
+      }
+    }
+    class FailedJob extends Command {
+      static id = 'a.failed'
+      static title = 'Failed'
+      async *job() {
+        yield 0.1
+        throw new Error('no disk')
+      }
+    }
+    const commands = new CommandRegistry([DoneJob, FailedJob])
+    const { server } = host(memoryStore(), { jobs: mode, commands })
     const call = async (path: string, command?: string) => {
       const init = command
         ? { method: 'POST', body: JSON.stringify({ data: { attributes: { command } } }) }

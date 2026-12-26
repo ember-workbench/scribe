@@ -6,7 +6,7 @@ const commands = localCommands()
 const palette = new PaletteMachine({ commands })
 palette.start()
 palette.open()
-const color = commands.find(command => command.id === 'label.color')
+const color = commands.get('label.color')
 if (color) palette.pick(color)
 
 export const story = { name: 'Palette/Steps and preview' }

@@ -133,7 +133,6 @@ export default class GuidePalette extends Component {
   keys = keyLabels('Mod+K')
 
   palette = new PaletteMachine({
-    commands: [],
     search: { provider: guideSearch, index: 'guide', label, onSelect: hit => this.go(hit.id) },
   })
 

@@ -39,6 +39,9 @@ end
 | `user_id`      | Gives the user id for the log. The default calls `id` of the user.  |
 | `commands`     | The command classes, or their names as strings.                     |
 
+`config.commands` is the registry. Scribe refuses a class with no id or no title, and a second
+class with the same id. The `id` macro refuses an id that the protocol does not allow.
+
 ## Commands
 
 A command is a subclass of `Scribe::Command`. The class macros give its catalog entry. The

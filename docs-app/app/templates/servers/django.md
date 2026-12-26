@@ -20,39 +20,45 @@ with the `headers` option of the commands client.
 
 ## Commands
 
-The `@command` decorator registers a function as a command. The arguments are a JSON Schema.
-The server checks them before the command runs.
+A command is a subclass of `Command`. Its class attributes give its catalog entry, and its `run`
+method does the work. `@registry.register` adds the class to the registry. The arguments are a
+JSON Schema. The server checks them before the command runs.
 
 ```python
-from scribe_django import RunContext, command
+from scribe_django import Command, RunContext, registry
 from scribe_django.writes import check_version, record, snapshot
 
 TITLE = {"type": "string", "minLength": 1, "maxLength": 80}
 
 
-@command(
-    "note.rename",
-    "Rename the note",
-    needs=["note"],
-    arguments={"type": "object", "properties": {"title": TITLE}, "required": ["title"]},
-    undoable=True,
-    scope="notes:1",
-)
-def rename(ctx: RunContext) -> None:
-    note = Note.objects.get(pk=ctx.context["note"])
-    check_version(note)
-    before = snapshot(note)
-    note.title = ctx.args["title"]
-    note.version += 1
-    note.save()
-    record(note, before, snapshot(note))
+@registry.register
+class RenameNote(Command):
+    id = "note.rename"
+    title = "Rename the note"
+    needs = ["note"]
+    arguments = {"type": "object", "properties": {"title": TITLE}, "required": ["title"]}
+    undoable = True
+    scope = "notes:1"
+
+    def run(self, ctx: RunContext) -> None:
+        note = Note.objects.get(pk=ctx.context["note"])
+        check_version(note)
+        before = snapshot(note)
+        note.title = ctx.args["title"]
+        note.version += 1
+        note.save()
+        record(note, before, snapshot(note))
 ```
 
 Import the module of your commands in the `ready()` method of an app.
 
-The decorator takes the `id` and the `title`, and these keyword arguments: `needs`,
-`arguments`, `steps`, `undoable`, `section`, `aliases`, `keys`, `allowed`, `options` and
-`scope`. `scope` is a string or a function of the context.
+The class attributes are `id`, `title`, `needs`, `arguments`, `steps`, `undoable`, `section`,
+`aliases`, `keys` and `scope`. `id` and `title` are required. The methods are `run`, `allowed`,
+`options` and `scope_for`. Override `scope_for(ctx)` for a scope that comes from the context.
+A parent class can hold the attributes that its subclasses share.
+
+The registry refuses an id that the protocol does not allow, a second class with the same id, a
+class with no title and a class with no `run`. The server makes a new instance for each call.
 
 | `RunContext` field        | Meaning                 |
 | ------------------------- | ----------------------- |
@@ -60,23 +66,26 @@ The decorator takes the `id` and the `title`, and these keyword arguments: `need
 | `ctx.user`                | The request user.       |
 | `ctx.actor`               | The user id in the log. |
 
-A step asks for one argument. `options=fn(ctx, step, q)` gives its options: a list, or a
+A step asks for one argument. The `options(ctx, step, q)` method gives its options: a list, or a
 sliceable query, of dictionaries with `label` and `value`, and optional `kind` and `preview`.
 The server cuts it into pages.
 
 ```python
-@command(
-    "note.open",
-    "Open a note",
-    arguments={"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]},
-    steps=[{"name": "note", "title": "Choose a note", "source": "server", "preview": True}],
-    options=lambda ctx, step, q: [
-        {"label": n.title, "value": str(n.pk), "kind": "Note", "preview": {"body": n.body}}
-        for n in Note.objects.filter(title__icontains=q).order_by("pk")
-    ],
-)
-def open_note(ctx: RunContext) -> dict:
-    return {"href": f"/notes/{ctx.args['note']}"}
+@registry.register
+class OpenNote(Command):
+    id = "note.open"
+    title = "Open a note"
+    arguments = {"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]}
+    steps = [{"name": "note", "title": "Choose a note", "source": "server", "preview": True}]
+
+    def options(self, ctx: RunContext, step: str, q: str) -> list[dict]:
+        return [
+            {"label": n.title, "value": str(n.pk), "kind": "Note", "preview": {"body": n.body}}
+            for n in Note.objects.filter(title__icontains=q).order_by("pk")
+        ]
+
+    def run(self, ctx: RunContext) -> dict:
+        return {"href": f"/notes/{ctx.args['note']}"}
 ```
 
 ## The write wrapper and `record()`
@@ -132,14 +141,18 @@ register_reverter(Note, MyNoteReverter())  # version(object_id), revert(change),
 
 ## Jobs
 
-A command that is a generator function is a job. The run answers 202. The job yields its
+A command with a generator `run` method is a job. The run answers 202. The job yields its
 progress (0 to 1) and returns the result.
 
 ```python
-@command("note.export", "Export the notes")
-def export(ctx):
-    yield 0.5
-    return {"count": Note.objects.count()}
+@registry.register
+class ExportNotes(Command):
+    id = "note.export"
+    title = "Export the notes"
+
+    def run(self, ctx: RunContext):
+        yield 0.5
+        return {"count": Note.objects.count()}
 ```
 
 A job starts after the transaction commits. By default, it runs in a thread of the server
@@ -148,16 +161,22 @@ dependency of this package. In a job, `ctx.user` is `None` and `ctx.actor` is th
 
 ## Policy hooks
 
-The [policy hook](protocol.md) of a command is `allowed=fn(user, context)`. The server also
-checks it on undo and redo. `scribe_django.permissions.permissions("app.perm")` makes a hook
-from Django permissions.
+The [policy hook](protocol.md) of a command is its `allowed(user, context)` method. The server
+also checks it on undo and redo. `scribe_django.permissions.permissions("app.perm")` makes a hook
+from Django permissions. Set it as a class attribute:
 
 ```python
 from scribe_django.permissions import permissions
 
 
-@command("note.delete", "Delete the note", needs=["note"], allowed=permissions("notes.delete_note"))
-def delete(ctx): ...
+@registry.register
+class DeleteNote(Command):
+    id = "note.delete"
+    title = "Delete the note"
+    needs = ["note"]
+    allowed = permissions("notes.delete_note")
+
+    def run(self, ctx: RunContext) -> None: ...
 ```
 
 ## Settings

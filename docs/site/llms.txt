@@ -21,7 +21,10 @@
 
 ## Command palette
 
-- `defineCommand({ id, title, keys, needs, steps, run, undo })` from `@scribe-ts/palette`.
+- A command is a class: `class PinNote extends Command` from `@scribe-ts/palette`, with static
+  `id`, `title`, `keys`, `needs`, `steps` and the methods `run`, `undo`, `allowed`, `options`.
+  `@service` works in it. Put the classes in `new CommandRegistry([PinNote])`. There is no
+  `defineCommand` (removed in 2.0).
 - `{{commandContext note=this.note.id}}` gives context values to the commands.
 - `new PaletteMachine({ commands, server: { client, scope }, undo, search })` and
   `<CommandPalette @palette={{palette}} />`. ⌘K opens it.
@@ -29,10 +32,11 @@
 
 ## Servers
 
-- Node: `@scribe-ts/server` (`createServer`, `defineCommand`, `record`), with
+- Node: `@scribe-ts/server` (`createServer`, `Command`, `CommandRegistry`, `record`), with
   `@scribe-ts/express`, `fastify`, `hono` and `next`.
 - Rails: the `scribe-rails` gem, `class X < Scribe::Command`.
-- Django and FastAPI: `scribe-django` and `scribe-fastapi`, the `@command` decorator.
+- Django and FastAPI: `scribe-django` and `scribe-fastapi`, `class X(Command)` with
+  `@registry.register`. There is no `@command` decorator.
 - Laravel: `joegaudet/scribe-laravel` (not `knuckleswtf/scribe`), a `Command` class.
 - Each write of a command calls `record(model, before, after)`, so undo can revert it.
 

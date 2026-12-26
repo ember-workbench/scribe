@@ -61,7 +61,7 @@ def test_a_failed_command_rolls_back(api, monkeypatch):
     from scribe_fastapi.writes import record, snapshot
     from tests.conformance.app import Note
 
-    def broken(ctx):
+    def broken(self, ctx):
         note = Note(id=9, title="x", body="", version=1)
         ctx.session.add(note)
         ctx.session.flush()

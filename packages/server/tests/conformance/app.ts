@@ -1,13 +1,17 @@
 // The conformance app of docs/protocol.md on `@scribe-ts/server`. It is a test app: the package
 // does not export it, and `X-Test-User` and `POST /test/reset` exist only here.
 import {
+  Command,
+  CommandRegistry,
   createServer,
-  defineCommand,
   memoryStore,
   record,
+  type Actor,
   type CommandStore,
   type JobMode,
+  type OptionsInput,
   type Row,
+  type RunContext,
   type ScribeServerConfig,
   type SearchIndexConfig,
 } from '../../src/index.ts'
@@ -24,6 +28,136 @@ const START = [
   { id: '3', title: 'Gamma', body: 'three' },
 ]
 
+/** The notes of the app. The `create` function of the registry gives them to each command. */
+class Notes {
+  readonly rows = new Map<string, Note>()
+
+  seed() {
+    this.rows.clear()
+    for (const row of START) this.rows.set(row.id, { ...row, version: 1 })
+  }
+
+  all() {
+    return [...this.rows.values()].sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }))
+  }
+
+  find(id: string) {
+    const note = this.rows.get(id)
+    if (!note) throw new Error(`No note ${id}`)
+    return note
+  }
+
+  save(before: Note | null, after: Note) {
+    this.rows.set(after.id, after)
+    record('note', before, after)
+  }
+
+  remove(note: Note) {
+    this.rows.delete(note.id)
+    record('note', note, null)
+  }
+}
+
+/** A command that uses the notes of the app. */
+abstract class NoteCommand extends Command {
+  declare notes: Notes
+}
+
+class NavHome extends Command {
+  static id = 'nav.home'
+  static title = 'Go to the home page'
+  static section = 'go-to'
+  run() {
+    return { href: '/' }
+  }
+}
+
+class CreateNote extends NoteCommand {
+  static id = 'note.create'
+  static title = 'Create a note'
+  static schema = { type: 'object', properties: { title: TITLE }, required: ['title'] }
+  static undoable = true
+  run({ args }: RunContext) {
+    const ids = [...this.notes.rows.keys()].map(Number)
+    const id = String(ids.length === 0 ? 1 : Math.max(...ids) + 1)
+    this.notes.save(null, { id, title: String(args['title']), body: '', version: 1 })
+    return { id }
+  }
+}
+
+class RenameNote extends NoteCommand {
+  static id = 'note.rename'
+  static title = 'Rename the note'
+  static needs = ['note'] as const
+  static schema = { type: 'object', properties: { title: TITLE }, required: ['title'] }
+  static undoable = true
+  run({ args, context, checkVersion }: RunContext<typeof RenameNote>) {
+    const note = this.notes.find(context.note)
+    checkVersion('note', note)
+    this.notes.save(note, { ...note, title: String(args['title']), version: note.version + 1 })
+  }
+}
+
+class DeleteNote extends NoteCommand {
+  static id = 'note.delete'
+  static title = 'Delete the note'
+  static needs = ['note'] as const
+  static undoable = true
+  run({ context, checkVersion }: RunContext<typeof DeleteNote>) {
+    const note = this.notes.find(context.note)
+    checkVersion('note', note)
+    this.notes.remove(note)
+  }
+}
+
+class OpenNote extends NoteCommand {
+  static id = 'note.open'
+  static title = 'Open a note'
+  static schema = {
+    type: 'object',
+    properties: { note: { type: 'string' } },
+    required: ['note'],
+  }
+  static steps = [
+    { name: 'note', title: 'Choose a note', source: 'server' as const, preview: true },
+  ]
+  options({ q }: OptionsInput) {
+    return this.notes
+      .all()
+      .filter(note => note.title.toLowerCase().includes(q.toLowerCase()))
+      .map(note => ({
+        label: note.title,
+        value: note.id,
+        kind: 'Note',
+        preview: { body: note.body },
+      }))
+  }
+  run({ args }: RunContext) {
+    return { href: `/notes/${String(args['note'])}` }
+  }
+}
+
+class ExportNotes extends NoteCommand {
+  static id = 'note.export'
+  static title = 'Export the notes'
+  async *job() {
+    yield 0.5
+    return { count: this.notes.rows.size }
+  }
+}
+
+class PurgeNotes extends NoteCommand {
+  static id = 'admin.purge'
+  static title = 'Delete all notes'
+  static undoable = true
+  allowed(user: Actor | null) {
+    return user?.id === 'ada'
+  }
+  run() {
+    for (const note of this.notes.all()) this.notes.remove(note)
+  }
+}
+
 export interface ConformanceOptions {
   /** The log store. The default is `memoryStore()`. */
   store?: CommandStore
@@ -35,27 +169,11 @@ export interface ConformanceOptions {
 
 /** The conformance app. `fetch` serves the Scribe routes below `/scribe` and `POST /test/reset`. */
 export function conformanceServer(options: ConformanceOptions = {}) {
-  const notes = new Map<string, Note>()
+  const notes = new Notes()
   const memory = memoryStore()
   const store = options.store ?? memory
   const resetLog = options.reset ?? (async () => memory.clear())
-  const seed = () => {
-    notes.clear()
-    for (const row of START) notes.set(row.id, { ...row, version: 1 })
-  }
-  seed()
-
-  const all = () =>
-    [...notes.values()].sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }))
-  const find = (id: string) => {
-    const note = notes.get(id)
-    if (!note) throw new Error(`No note ${id}`)
-    return note
-  }
-  const save = (before: Note | null, after: Note) => {
-    notes.set(after.id, after)
-    record('note', before, after)
-  }
+  notes.seed()
 
   const config: ScribeServerConfig = {
     mount: '/scribe',
@@ -65,9 +183,9 @@ export function conformanceServer(options: ConformanceOptions = {}) {
     scope: () => 'notes:1',
     reverters: {
       note: {
-        find: id => notes.get(id) ?? null,
-        put: row => void notes.set(row.id, row as Note),
-        remove: id => void notes.delete(id),
+        find: id => notes.rows.get(id) ?? null,
+        put: row => void notes.rows.set(row.id, row as Note),
+        remove: id => void notes.rows.delete(id),
       },
     },
     ...(options.search ? { search: options.search } : {}),
@@ -81,86 +199,10 @@ export function conformanceServer(options: ConformanceOptions = {}) {
       filter: user => ({ field: 'owner', op: 'eq', value: user?.id ?? '' }),
       allowed: (user, provider) => !(user?.id === 'bob' && provider === 'algolia'),
     },
-    commands: [
-      defineCommand({
-        id: 'nav.home',
-        title: 'Go to the home page',
-        section: 'go-to',
-        run: () => ({ href: '/' }),
-      }),
-      defineCommand({
-        id: 'note.create',
-        title: 'Create a note',
-        arguments: { type: 'object', properties: { title: TITLE }, required: ['title'] },
-        undoable: true,
-        run: ({ args }) => {
-          const ids = [...notes.keys()].map(Number)
-          const id = String(ids.length === 0 ? 1 : Math.max(...ids) + 1)
-          save(null, { id, title: String(args['title']), body: '', version: 1 })
-          return { id }
-        },
-      }),
-      defineCommand({
-        id: 'note.rename',
-        title: 'Rename the note',
-        needs: ['note'],
-        arguments: { type: 'object', properties: { title: TITLE }, required: ['title'] },
-        undoable: true,
-        run: ({ args, context, checkVersion }) => {
-          const note = find(String(context['note']))
-          checkVersion('note', note)
-          save(note, { ...note, title: String(args['title']), version: note.version + 1 })
-        },
-      }),
-      defineCommand({
-        id: 'note.delete',
-        title: 'Delete the note',
-        needs: ['note'],
-        undoable: true,
-        run: ({ context, checkVersion }) => {
-          const note = find(String(context['note']))
-          checkVersion('note', note)
-          notes.delete(note.id)
-          record('note', note, null)
-        },
-      }),
-      defineCommand({
-        id: 'note.open',
-        title: 'Open a note',
-        arguments: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
-        steps: [{ name: 'note', title: 'Choose a note', source: 'server', preview: true }],
-        options: ({ q }) =>
-          all()
-            .filter(note => note.title.toLowerCase().includes(q.toLowerCase()))
-            .map(note => ({
-              label: note.title,
-              value: note.id,
-              kind: 'Note',
-              preview: { body: note.body },
-            })),
-        run: ({ args }) => ({ href: `/notes/${String(args['note'])}` }),
-      }),
-      defineCommand({
-        id: 'note.export',
-        title: 'Export the notes',
-        async *job() {
-          yield 0.5
-          return { count: notes.size }
-        },
-      }),
-      defineCommand({
-        id: 'admin.purge',
-        title: 'Delete all notes',
-        undoable: true,
-        allowed: user => user?.id === 'ada',
-        run: () => {
-          for (const note of all()) {
-            notes.delete(note.id)
-            record('note', note, null)
-          }
-        },
-      }),
-    ],
+    commands: new CommandRegistry(
+      [NavHome, CreateNote, RenameNote, DeleteNote, OpenNote, ExportNotes, PurgeNotes],
+      { create: command => Object.assign(new command(), { notes }) },
+    ),
   }
   const server = createServer(config)
 
@@ -169,7 +211,7 @@ export function conformanceServer(options: ConformanceOptions = {}) {
     async fetch(request: Request): Promise<Response> {
       const url = new URL(request.url)
       if (request.method === 'POST' && url.pathname === '/scribe/test/reset') {
-        seed()
+        notes.seed()
         await resetLog()
         return new Response(null, { status: 204 })
       }

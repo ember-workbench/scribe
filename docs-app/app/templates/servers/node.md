@@ -272,7 +272,8 @@ The runs are in the memory of the process.
 ## Policy hooks
 
 The server has no authentication. The `user` function of the config gives the user. The
-command method `allowed(user, context)` is the [policy hook](protocol.md).
+command method `allowed(user, context)` is the [policy hook](protocol.md). The server also
+checks it on undo and redo.
 
 ```ts
 class PurgeNotes extends NoteCommand {

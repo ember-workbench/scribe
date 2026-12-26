@@ -1,4 +1,4 @@
-import type { Refinements, SearchParams } from './search-state.ts'
+import { refinedFacets, type Refinements, type SearchParams } from './search-state.ts'
 
 /** The values of the query params, as a controller keeps them. */
 export interface SearchUrlValues {
@@ -29,9 +29,7 @@ export function searchQueryParams<F extends string = string>() {
       page: number | null
       refine: string | null
     } {
-      const refined = Object.entries(state.refinements as Record<string, string[]>).filter(
-        ([, values]) => values.length > 0,
-      )
+      const refined = refinedFacets(state.refinements)
       return {
         q: state.q === '' ? null : state.q,
         page: state.page > 1 ? state.page : null,

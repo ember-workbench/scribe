@@ -42,7 +42,7 @@ export default class SearchFacets<F extends string> extends Component<SearchFace
       ...attributes
     >
       <legend style='font-weight: 600; margin-bottom: 0.5rem'>{{if @label @label @field}}</legend>
-      {{#each this.values as |facet|}}
+      {{#each this.values key='value' as |facet|}}
         <div style='display: flex; align-items: center; gap: 0.5rem' data-test-scribe-search-facet>
           <Checkbox
             id={{facet.id}}

@@ -33,11 +33,12 @@ Scribe.configure do |config|
 end
 ```
 
-| Setting        | Meaning                                                             |
-| -------------- | ------------------------------------------------------------------- |
-| `current_user` | Gives the user. The default calls `current_user` of the controller. |
-| `user_id`      | Gives the user id for the log. The default calls `id` of the user.  |
-| `commands`     | The command classes, or their names as strings.                     |
+| Setting             | Meaning                                                              |
+| ------------------- | -------------------------------------------------------------------- |
+| `current_user`      | Gives the user. The default calls `current_user` of the controller.  |
+| `user_id`           | Gives the user id for the log. The default calls `id` of the user.   |
+| `commands`          | The command classes, or their names as strings.                      |
+| `reads_all_history` | Who reads the history of a scope. See [Policy hooks](#policy-hooks). |
 
 `config.commands` is the registry. Scribe refuses a class with no id or no title, and a second
 class with the same id. The `id` macro refuses an id that the protocol does not allow.
@@ -171,6 +172,16 @@ A command has one [policy hook](protocol.md), in one of two forms:
   `NotePolicy.new(user, context).update?`. The Pundit gem is not necessary.
 
 The server also checks the hook on undo and redo.
+
+The setting `reads_all_history` decides who reads
+[the history of a scope](protocol.md#the-history-of-a-scope). It is a proc of the user and the
+scope. Without it, and when it does not give `true`, a user reads only the own entries.
+
+```ruby
+Scribe.configure do |config|
+  config.reads_all_history = ->(user, scope) { ProjectPolicy.new(user, scope).manage? }
+end
+```
 
 ## The search endpoint
 

@@ -47,17 +47,18 @@ This `Command` and this `CommandRegistry` come from `@scribe-ts/server`, not fro
 `@scribe-ts/palette`. The registry refuses a bad id, a second class with the same id, a class
 with no title, and a class with both `run` and `job` or with neither.
 
-| Config option | Meaning                                                                     |
-| ------------- | --------------------------------------------------------------------------- |
-| `commands`    | The `CommandRegistry` of the commands. Required.                            |
-| `store`       | The command log. `memoryStore()` or `postgresStore(pool)`. Required.        |
-| `user`        | A function of the `Request`. It gives the user (`{ id, name? }`) or `null`. |
-| `reverters`   | The reverter of each logged model, for undo and redo.                       |
-| `scope`       | The log scope of a write that has no scope in `X-Command`.                  |
-| `mount`       | The mount path. The default is `/scribe`.                                   |
-| `jobs`        | `background` (the default) or `poll`.                                       |
-| `search`      | The indexes of `POST /search-results`.                                      |
-| `tokens`      | The configuration of `POST /search-tokens`.                                 |
+| Config option     | Meaning                                                                     |
+| ----------------- | --------------------------------------------------------------------------- |
+| `commands`        | The `CommandRegistry` of the commands. Required.                            |
+| `store`           | The command log. `memoryStore()` or `postgresStore(pool)`. Required.        |
+| `user`            | A function of the `Request`. It gives the user (`{ id, name? }`) or `null`. |
+| `readsAllHistory` | Who reads the history of a scope. See [Policy hooks](#policy-hooks).        |
+| `reverters`       | The reverter of each logged model, for undo and redo.                       |
+| `scope`           | The log scope of a write that has no scope in `X-Command`.                  |
+| `mount`           | The mount path. The default is `/scribe`.                                   |
+| `jobs`            | `background` (the default) or `poll`.                                       |
+| `search`          | The indexes of `POST /search-results`.                                      |
+| `tokens`          | The configuration of `POST /search-tokens`.                                 |
 
 The static fields of a command are `id`, `title`, `section`, `aliases`, `keys`, `needs`,
 `schema`, `steps` and `undoable`. `schema` is the JSON Schema of the arguments, and the catalog
@@ -199,7 +200,8 @@ another version.
 
 For any host that uses the Web `Request` and `Response`, use `server.logged(request, handler)`.
 `server.open(request)` gives the parts: `replay`, `run(fn)` and
-`finish(status, body, contentType)`.
+`finish(status, body, contentType)`. `server.toResponse(error, request)` makes the answer of an
+error. With the request, a 409 `stale` answer can name the last writer.
 
 ## The log tables and the migration
 
@@ -288,6 +290,19 @@ class PurgeNotes extends NoteCommand {
     return this.notes.clear()
   }
 }
+```
+
+The option `readsAllHistory(user, scope)` decides who reads
+[the history of a scope](protocol.md#the-history-of-a-scope). Without it, and when it does not give
+`true`, a user reads only the own entries. It can give a promise.
+
+```ts
+createServer({
+  commands,
+  store,
+  user,
+  readsAllHistory: (user, scope) => projects.isManager(user?.id, scope),
+})
 ```
 
 ## The search endpoint

@@ -89,7 +89,9 @@ contract of the app. The app has:
 - The commands `nav.home`, `note.create`, `note.rename`, `note.delete`, `note.open`,
   `note.export` and `admin.purge`.
 - Two users. The header `X-Test-User` selects `ada` or `bob`. With no header, the user is
-  `ada`. `bob` may not run `admin.purge`.
+  `ada`. `bob` may not run `admin.purge`, and he may not run `note.delete` on the note `3`.
+- The hook of the history. `ada` reads the history of all users. `bob` reads it only in the scope
+  `team:1`.
 - The route `POST /test/reset`. It puts the store and the log back to the seed rows.
 
 `X-Test-User` and `POST /test/reset` must exist only in the conformance app, not in the package

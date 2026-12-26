@@ -112,6 +112,14 @@ A command is allowed when each of these allows the user (ADR 0012):
 2. Each closure of `Scribe::authorize(fn ($user, Command $command, array $context) => ...)`.
 3. The `allowed($user, $context)` method of the command.
 
+`Scribe::readsAllHistory()` decides who reads the history of a scope (ADR 0019). When the closure
+does not give `true`, and with no closure, a user reads only the own entries, and can undo and redo
+only these:
+
+```php
+Scribe::readsAllHistory(fn ($user, string $scope): bool => Gate::forUser($user)->allows('read-history', $scope));
+```
+
 ## Jobs
 
 `handle()` can give a queued job that uses `Scribe\Laravel\Jobs\TracksRun`. The run answers 202

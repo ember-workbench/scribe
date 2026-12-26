@@ -20,7 +20,7 @@ from ._core.search import SearchIndex, tsvector_column_sql
 from ._core.service import Jobs
 from ._core.tokens import TokenConfig
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 __all__ = [
     "AlgoliaEngine",

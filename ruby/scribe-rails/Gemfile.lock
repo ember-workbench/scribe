@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    scribe-rails (1.0.0)
+    scribe-rails (2.0.0)
       activejob (>= 7.1, < 9)
       activerecord (>= 7.1, < 9)
       json_schemer (~> 2.3)

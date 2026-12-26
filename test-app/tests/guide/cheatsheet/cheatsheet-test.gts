@@ -3,19 +3,19 @@ import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { render } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
-import { Cheatsheet, commandContext } from '@scribe-ts/palette'
+import { Cheatsheet, CommandRegistry, PaletteMachine, commandContext } from '@scribe-ts/palette'
 import { CheatsheetHarness } from '@scribe-ts/test-support'
-import { pin, settings } from './commands.ts'
+import { GoSettings, PinNote } from './commands.ts'
 
 module('Cheatsheet', function (hooks) {
   setupRenderingTest(hooks)
 
   test('shows the keys of the commands that the page allows', async function () {
-    const commands = [pin, settings]
+    const palette = new PaletteMachine({ commands: new CommandRegistry([PinNote, GoSettings]) })
     await render(
       <template>
         <div {{commandContext note="1"}}></div>
-        <Cheatsheet @commands={{commands}} @mac={{false}} />
+        <Cheatsheet @palette={{palette}} @mac={{false}} />
       </template>,
     )
     const h = new CheatsheetHarness(ember())

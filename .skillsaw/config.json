@@ -1,5 +1,18 @@
 {
   "polish": {
     "level": "high"
+  },
+  "quality": {
+    "gate": {
+      "min": 95,
+      "margin": 1,
+      "packages": {
+        "packages/protocol": 84,
+        "packages/conformance": 84,
+        "packages/test-support": 73,
+        "packages/palette": 79,
+        "test-app": 88
+      }
+    }
   }
 }

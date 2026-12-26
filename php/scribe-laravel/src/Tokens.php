@@ -11,7 +11,10 @@ declare(strict_types=1);
 
 namespace Scribe\Laravel;
 
+use BackedEnum;
 use Closure;
+use InvalidArgumentException;
+use Stringable;
 
 /** The token minting of `POST /search-tokens`: the keys, the indexes and the policy hooks. */
 final class Tokens
@@ -73,7 +76,7 @@ final class Tokens
         $parts = [];
         foreach ($terms as $field => $value) {
             $parts[] = match ($provider) {
-                'typesense' => "{$field}:=".(is_string($value) ? "`{$value}`" : json_encode($value)),
+                'typesense' => "{$field}:=".self::typesenseValue($value),
                 'meilisearch' => "{$field} = ".json_encode($value, self::JSON),
                 default => "{$field}:".json_encode($value, self::JSON),
             };
@@ -83,6 +86,21 @@ final class Tokens
             'typesense' => ' && ',
             default => ' AND ',
         }, $parts);
+    }
+
+    /** Typesense quotes a text with backticks. Each value but a number and a boolean is a text. */
+    private static function typesenseValue(mixed $value): string
+    {
+        $value = $value instanceof BackedEnum ? $value->value : $value;
+        $text = is_string($value) || $value instanceof Stringable ? (string) $value : json_encode($value, self::JSON);
+        if (is_int($value) || is_float($value) || is_bool($value)) {
+            return $text;
+        }
+        if (str_contains($text, '`')) {
+            throw new InvalidArgumentException('A policy filter for Typesense cannot have a backtick.');
+        }
+
+        return "`{$text}`";
     }
 
     private static function base64Url(string $bytes): string

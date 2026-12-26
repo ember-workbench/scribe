@@ -57,23 +57,33 @@ import { books, scribe } from './scribe.ts'
 
 ## Add the palette
 
-With `needs: ['book']`, the palette shows the command only when the page gives a `book`. The
-`commandContext` modifier gives that value.
+A command is a class. With `static needs = ['book']`, the palette shows the command only when the
+page gives a `book`. The `commandContext` modifier gives that value.
 
 ```gts
-import { CommandPalette, PaletteMachine, commandContext, defineCommand } from '@scribe-ts/palette'
+import {
+  Command,
+  CommandPalette,
+  CommandRegistry,
+  PaletteMachine,
+  commandContext,
+  type Run,
+} from '@scribe-ts/palette'
 import { books, scribe } from './scribe.ts'
 
-const pin = defineCommand({
-  id: 'book.pin',
-  title: 'Pin the book',
-  keys: ['Mod+P'],
-  needs: ['book'],
-  run: ({ context }) => library.pin(context['book']),
-})
+class PinBook extends Command {
+  static id = 'book.pin'
+  static title = 'Pin the book'
+  static keys = ['Mod+P']
+  static needs = ['book'] as const
+
+  run({ context }: Run<typeof PinBook>) {
+    return library.pin(context.book)
+  }
+}
 
 const palette = new PaletteMachine({
-  commands: [pin],
+  commands: new CommandRegistry([PinBook]),
   search: {
     provider: scribe.books,
     index: 'books',
@@ -101,7 +111,7 @@ import { setupRenderingTest } from 'ember-qunit'
 import { render } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
 import { Search } from '@scribe-ts/ember'
-import { CommandPalette, PaletteMachine, defineCommand } from '@scribe-ts/palette'
+import { Command, CommandPalette, CommandRegistry, PaletteMachine } from '@scribe-ts/palette'
 import { FakeSearchProvider, PaletteHarness, SearchHarness } from '@scribe-ts/test-support'
 import { BOOKS, books } from './scribe.ts'
 
@@ -126,8 +136,14 @@ module('Quick start', function (hooks) {
   })
 
   test('the palette finds a command', async function () {
-    const hello = defineCommand({ id: 'hello', title: 'Say hello', run: () => 'hello' })
-    const palette = new PaletteMachine({ commands: [hello] })
+    class Hello extends Command {
+      static id = 'hello'
+      static title = 'Say hello'
+      run() {
+        return 'hello'
+      }
+    }
+    const palette = new PaletteMachine({ commands: new CommandRegistry([Hello]) })
     await render(<template><CommandPalette @palette={{palette}} /></template>)
     palette.open()
     const h = new PaletteHarness(ember())

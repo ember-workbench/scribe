@@ -98,6 +98,23 @@ describe('run', () => {
     expect(headers.get(HEADERS.ifMatch)).toBe('"1"')
   })
 
+  it('sends only the client id when the run has no scope, group or version', async () => {
+    await client()
+      .run({ command: 'note.export', scope: null, group: null, ifMatch: null })
+      .catch(() => null)
+    const { headers } = requests[0]!
+    expect(headers.has(HEADERS.clientId)).toBe(true)
+    expect(headers.get('content-type')).toBe('application/vnd.api+json')
+    for (const name of [HEADERS.command, HEADERS.group, HEADERS.ifMatch])
+      expect(headers.has(name)).toBe(false)
+  })
+
+  it('lets a header of the host replace a header of the client', async () => {
+    await client({ headers: () => ({ Accept: 'application/json' }) }).catalog()
+    expect(requests[0]?.headers.get('accept')).toBe('application/json')
+    expect(requests[0]?.headers.has('content-type')).toBe(false)
+  })
+
   it('answers 202 for a job, and wait() polls it to the end with progress', async () => {
     const c = client()
     const outcome = await c.run({ command: 'note.export' })
@@ -180,6 +197,104 @@ describe('run', () => {
   })
 })
 
+/** A client whose server gives `response` for each request. */
+const answering = (response: () => Response, extra: { baseUrl?: string } = {}) =>
+  client({
+    fetch: request => {
+      requests.push(request)
+      return Promise.resolve(response())
+    },
+    ...extra,
+  })
+
+describe('an answer that is not of the protocol', () => {
+  it('throws a CommandError for a 200 answer with no JSON', async () => {
+    const c = answering(() => new Response('<html>', { status: 200 }))
+    const error = await c.catalog().catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(CommandError)
+    expect(error).toMatchObject({ status: 200, code: null, stale: null })
+    expect((error as CommandError).message).toBe('The server answered 200')
+  })
+})
+
+describe('the base URL', () => {
+  const data = () => Response.json({ data: [], links: {} })
+
+  it.each([
+    ['http://test/scribe/', 'http://test/scribe/commands'],
+    ['/scribe', 'http://localhost/scribe/commands'],
+    ['scribe', 'http://localhost/scribe/commands'],
+    ['', 'http://localhost/commands'],
+  ])('resolves %j', async (baseUrl, href) => {
+    await answering(data, { baseUrl }).catalog()
+    expect(requests[0]?.url).toBe(href)
+  })
+
+  it('resolves a relative link of the next page against the base', async () => {
+    const page = await answering(data).moreHistory('history-entries?page=2')
+    expect(requests[0]?.url).toBe('http://test/scribe/history-entries?page=2')
+    expect(page).toEqual({ entries: [], next: null })
+  })
+})
+
+describe('wait() and the signal', () => {
+  const run = (status: 'running' | 'done') =>
+    ({
+      type: 'command-runs',
+      id: '1',
+      attributes: { command: 'a', arguments: {}, status },
+    }) as const
+
+  it('leaves no listener on the signal after the default sleep, and stops the sleep', async () => {
+    const stop = new AbortController()
+    let listeners = 0
+    const { signal } = stop
+    const add = signal.addEventListener.bind(signal)
+    const remove = signal.removeEventListener.bind(signal)
+    signal.addEventListener = (...args: Parameters<typeof add>) => (listeners++, add(...args))
+    signal.removeEventListener = (...args: Parameters<typeof remove>) => (
+      listeners--,
+      remove(...args)
+    )
+    let polls = 0
+    const c = createCommandsClient({
+      baseUrl: BASE,
+      backoff: { first: 1, max: 1 },
+      fetch: () => Promise.resolve(Response.json({ data: run(++polls < 3 ? 'running' : 'done') })),
+    })
+    await c.wait(run('running'), { signal })
+    expect(polls).toBe(3)
+    expect(listeners).toBe(0)
+
+    const slow = createCommandsClient({ baseUrl: BASE, backoff: { first: 60_000 } })
+    const wait = slow.wait(run('running'), { signal })
+    stop.abort(new Error('closed'))
+    await expect(wait).rejects.toThrow('closed')
+  })
+})
+
+describe('findEntry()', () => {
+  const entry = (seq: number) => ({ type: 'history-entries', id: `e${seq}`, attributes: { seq } })
+
+  it('reads the next pages, and gives null at the end', async () => {
+    const pages = [
+      { data: [entry(2)], links: { next: '/scribe/history-entries?page=2' } },
+      { data: [entry(1)] },
+    ]
+    let i = 0
+    const c = answering(() => Response.json(pages[i++ % 2]))
+    expect((await c.findEntry('notes:1', { seq: 1 }))?.id).toBe('e1')
+    expect(await c.findEntry('notes:1', { seq: 9 })).toBeNull()
+    expect(requests).toHaveLength(4)
+  })
+
+  it('gives null with no request when there is no group and no sequence', async () => {
+    const c = answering(() => Response.json({ data: [entry(1)] }))
+    expect(await c.findEntry('notes:1', { group: null, seq: null })).toBeNull()
+    expect(requests).toEqual([])
+  })
+})
+
 describe('history, undo and redo', () => {
   it('lists the history of a scope, newest first, and undoes and redoes an entry', async () => {
     const c = client()
@@ -234,16 +349,34 @@ describe('CommandSession', () => {
     const seen: Request[] = []
     const fetch = session.wrap(async (request: Request) => (seen.push(request), new Response()))
     await session.run({ id: 'note.rename', scope: 'notes:1', group, ifMatch: 4 }, async () => {
-      await fetch(new Request('http://host/notes/1', { method: 'PATCH' }))
+      await fetch(new Request('http://host/notes/1', { method: 'PATCH', headers: { a: 'b' } }))
       await fetch(new Request('http://host/notes/1'))
     })
     const [write, read] = seen
+    expect(write?.headers.get('a')).toBe('b')
     expect(write?.headers.get(HEADERS.command)).toBe('note.rename; scope=notes:1')
     expect(write?.headers.get(HEADERS.group)).toBe(group)
     expect(write?.headers.get(HEADERS.clientId)).toMatch(/^[0-9a-f-]{36}$/)
     expect(write?.headers.get(HEADERS.ifMatch)).toBe('"4"')
     expect(read?.headers.get(HEADERS.command)).toBeNull()
     expect(session.current).toBeNull()
+  })
+
+  it('makes a group and sends no version when the command has none', async () => {
+    const session = new CommandSession()
+    await session.run({ id: 'note.create', ifMatch: null }, () => {
+      const headers = session.headers('post')
+      expect(headers[HEADERS.command]).toBe('note.create')
+      expect(headers[HEADERS.group]).toMatch(/^[0-9a-f-]{36}$/)
+      expect(headers).not.toHaveProperty(HEADERS.ifMatch)
+      return Promise.resolve()
+    })
+  })
+
+  it('gives a request to the handler as it is when no command runs', async () => {
+    const request = { method: 'POST' }
+    const next = (given: { method?: string }) => Promise.resolve(given)
+    expect(await new CommandSession().handler.request({ request }, next)).toBe(request)
   })
 
   it('is a request handler with the shape of a WarpDrive handler', async () => {

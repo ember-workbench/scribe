@@ -30,6 +30,12 @@ def _object_id(instance: Any, values: dict[str, Any]) -> str:
     return str(values.get(key, getattr(instance, key)))
 
 
+def _op(before: dict[str, Any] | None, after: dict[str, Any] | None) -> str:
+    if before is None:
+        return "create"
+    return "delete" if after is None else "update"
+
+
 def record(instance: Any, before: dict[str, Any] | None, after: dict[str, Any] | None) -> None:
     """Logs one write of `instance`. `before` is None for a create, `after` is None for a delete.
 
@@ -38,7 +44,7 @@ def record(instance: Any, before: dict[str, Any] | None, after: dict[str, Any] |
     """
     if current_command() is None:
         return
-    op = "create" if before is None else "delete" if after is None else "update"
+    op = _op(before, after)
     changed_before, changed_after = diff(before, after)
     record_change(
         Change(

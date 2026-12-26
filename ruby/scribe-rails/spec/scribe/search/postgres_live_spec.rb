@@ -50,9 +50,37 @@ RSpec.describe Scribe::Search::PostgresIndex, :postgres do
     expect(result[:facets]).to eq({ "genre" => [{ value: "classic", count: 2 }] })
   end
 
+  it "leaves a null value out of the facet counts" do
+    connection = PostgresSpecRecord.connection
+    connection.transaction do
+      connection.execute("INSERT INTO scribe_spec_books VALUES ('5', 'Untitled', 'Nobody', NULL, 2000)")
+      facets = index.search({ "q" => "", "facets" => ["genre"] })[:facets]["genre"]
+      expect(facets.map { |f| f[:value] }).to eq(%w[classic sf])
+      raise ActiveRecord::Rollback
+    end
+  end
+
   it "uses the stored tsvector column and leaves it out of the document" do
     result = index(tsvector: "search").search({ "q" => "austen" })
     expect(result[:hits].map { |h| h[:id] }).to eq(["3"])
     expect(result[:hits].first[:document]).not_to have_key("search")
+  end
+
+  it "counts the total of a hybrid query, also on a page after the last one" do
+    connection = PostgresSpecRecord.connection
+    connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
+    connection.execute("ALTER TABLE scribe_spec_books ADD COLUMN IF NOT EXISTS embedding vector(2)")
+    connection.execute("UPDATE scribe_spec_books SET embedding = CASE id WHEN '1' THEN '[1,0]' ELSE '[0,1]' END::vector")
+    hybrid = described_class.new(table: "scribe_spec_books", strategy: "hybrid", connection: -> { PostgresSpecRecord.connection },
+                                 schema: { searchable: %w[title author], facets: %w[genre], vector: "embedding" })
+    query = { "q" => "dune", "semantic" => { "vector" => [1, 0] }, "facets" => ["genre"] }
+    first = hybrid.search(query)
+    expect(first[:hits].first[:id]).to eq("1")
+    expect(first[:hits].first[:document]).not_to have_key("embedding")
+    expect(first.values_at(:total, :page)).to eq([4, 1])
+    expect(first[:facets]["genre"].sum { |f| f[:count] }).to eq(4)
+    expect(hybrid.search(query.merge("page" => 9)).values_at(:hits, :total, :page)).to eq([[], 4, 9])
+    none = query.merge("filter" => { "field" => "genre", "op" => "eq", "value" => "x" })
+    expect(hybrid.search(none).values_at(:hits, :total)).to eq([[], 0])
   end
 end

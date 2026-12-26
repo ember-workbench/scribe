@@ -8,24 +8,39 @@ Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet. The dec
 
 ## Commands
 
-```ts
-import { defineCommand } from '@scribe-ts/palette'
+A command is a class. Its static fields give its settings, and its methods do the work. The
+palette gives each instance the owner of the app, so `@service` works.
 
-export const pin = defineCommand({
-  id: 'note.pin',
-  title: 'Pin the note',
-  keys: ['Mod+P'], // ⌘P on macOS, Ctrl+P on other platforms
-  needs: ['note'], // the command shows only when the context has `note`
-  run: ({ context }) => notes.pin(context.note),
-  undo: (_result, { context }) => notes.unpin(context.note),
-})
+```ts
+import { service } from '@ember/service'
+import { Command, CommandRegistry, type Run, type Undo } from '@scribe-ts/palette'
+
+export class PinNote extends Command {
+  static id = 'note.pin'
+  static title = 'Pin the note'
+  static keys = ['Mod+P'] // ⌘P on macOS, Ctrl+P on other platforms
+  static needs = ['note'] as const // the command shows only when the context has `note`
+
+  @service declare notes: NotesService
+
+  run({ context }: Run<typeof PinNote>) {
+    return this.notes.pin(context.note) // context.note is a string
+  }
+
+  undo(_result: unknown, { context }: Undo<typeof PinNote>) {
+    return this.notes.unpin(context.note)
+  }
+}
+
+// It refuses a bad id and a second class with the same id.
+export const commands = new CommandRegistry([PinNote])
 ```
 
 A step asks for an argument. Its options come from a function (in pages), from a search
-provider, or from the command server:
+provider, from the `options` method of the command, or from the command server:
 
 ```ts
-steps: [
+static steps = [
   { name: 'book', title: 'Choose a book', options: { search: scribe.books, index: 'books' } },
   {
     name: 'color',
@@ -33,7 +48,7 @@ steps: [
     options: async (q, { cursor }) => loadColors(q, cursor),
     preview: true,
   },
-]
+] as const
 ```
 
 ## The palette
@@ -43,7 +58,7 @@ import { CommandPalette, PaletteMachine, Recents, UndoStack } from '@scribe-ts/p
 
 const undo = new UndoStack({ client })
 const palette = new PaletteMachine({
-  commands: [pin],
+  commands,
   recents: new Recents({ storageKey: 'palette-recents' }),
   undo,
   server: { client, scope: context => `notes:${context.note ?? 1}` },
@@ -70,7 +85,7 @@ Give context from the DOM with the modifier:
 ## Cheatsheet and history
 
 ```gts
-<Cheatsheet @commands={{commands}} />
+<Cheatsheet @palette={{palette}} />
 <HistoryPanel @undo={{undo}} />
 ```
 

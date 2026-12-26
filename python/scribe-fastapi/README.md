@@ -29,50 +29,60 @@ scribe.mount(app, prefix="/scribe")
 
 ## Commands
 
-The `@command` decorator registers a function as a command. The arguments are JSON Schema.
-The server checks them before the command runs. `ctx.session` is the session of the run.
+A command is a subclass of `Command`. Its class attributes give its catalog entry, and its `run`
+method does the work. `@registry.register` adds the class to the registry. The registry refuses
+a bad id, a second class with the same id, a class with no title and a class with no `run`. The
+arguments are JSON Schema. The server checks them before the command runs. `ctx.session` is the
+session of the run.
 
 ```python
-from scribe_fastapi import RunContext, command
+from scribe_fastapi import Command, RunContext, registry
 from scribe_fastapi.writes import check_version, record, snapshot
 
 TITLE = {"type": "string", "minLength": 1, "maxLength": 80}
 
 
-@command(
-    "note.rename",
-    "Rename the note",
-    needs=["note"],
-    arguments={"type": "object", "properties": {"title": TITLE}, "required": ["title"]},
-    undoable=True,
-    scope="notes:1",
-)
-def rename(ctx: RunContext) -> None:
-    note = ctx.session.get(Note, int(ctx.context["note"]))
-    check_version(note)  # 409 stale when If-Match names another version
-    before = snapshot(note)
-    note.title = ctx.args["title"]
-    note.version += 1
-    ctx.session.flush()
-    record(note, before, snapshot(note))
+@registry.register
+class RenameNote(Command):
+    id = "note.rename"
+    title = "Rename the note"
+    needs = ["note"]
+    arguments = {"type": "object", "properties": {"title": TITLE}, "required": ["title"]}
+    undoable = True
+    scope = "notes:1"
+
+    def run(self, ctx: RunContext) -> None:
+        note = ctx.session.get(Note, int(ctx.context["note"]))
+        check_version(note)  # 409 stale when If-Match names another version
+        before = snapshot(note)
+        note.title = ctx.args["title"]
+        note.version += 1
+        ctx.session.flush()
+        record(note, before, snapshot(note))
 ```
 
-- `options=fn(ctx, step, q)` gives the options of a step: a list of
+- `options(ctx, step, q)` gives the options of a step: a list of
   `{"label", "value", "kind", "preview"}`. The server cuts it into pages.
-- `allowed=fn(user, context)` is the policy hook. The catalog lists only allowed commands,
-  and a run checks the hook again.
-- `scope` is a string or `fn(ctx)`. A scope in the `X-Command` header has priority.
+- `allowed(user, context)` is the policy hook. The catalog lists only allowed commands, and a
+  run checks the hook again.
+- `scope` is a class attribute. Override `scope_for(ctx)` for a scope that comes from the
+  context. A scope in the `X-Command` header has priority.
+- The server makes a new instance for each call.
 
 ### Jobs
 
-A command that is a generator function is a job. The run answers `202`, and the client polls
+A command with a generator `run` method is a job. The run answers `202`, and the client polls
 it. The job yields its progress (0 to 1) and returns the result:
 
 ```python
-@command("note.export", "Export the notes")
-def export(ctx):
-    yield 0.5
-    return {"count": ctx.session.scalar(select(func.count()).select_from(Note))}
+@registry.register
+class ExportNotes(Command):
+    id = "note.export"
+    title = "Export the notes"
+
+    def run(self, ctx: RunContext):
+        yield 0.5
+        return {"count": ctx.session.scalar(select(func.count()).select_from(Note))}
 ```
 
 The job starts after the response. In a job, `ctx.user` is `None` and `ctx.actor` is the user

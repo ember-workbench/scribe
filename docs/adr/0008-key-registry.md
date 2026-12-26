@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (plan, 2026-12-03).
+Proposed (plan, 2026-12-03). ADR 0018 replaces the `defineCommand()` decision.
 
 ## Decision
 

@@ -82,3 +82,21 @@ def test_the_django_permissions_adapter():
     assert allowed(User({"notes.delete_note"}), {})
     assert not allowed(User(set()), {})
     assert not allowed(None, {})
+
+
+def test_an_error_of_scribe_in_a_wrapped_view_rolls_back_and_gives_its_status(api, rf, settings):
+    from scribe_django._core.protocol import forbidden
+    from scribe_django.writes import logged_write
+
+    @logged_write
+    def view(request):
+        Note.objects.filter(pk=1).update(title="lost")
+        raise forbidden()
+
+    request = rf.patch("/", headers={"X-Command": "note.rename; scope=notes:1"})
+    request.user = None
+    settings.SCRIBE = {**settings.SCRIBE, "ACTOR": lambda user: "ada"}
+    response = view(request)
+    assert (response.status_code, json.loads(response.content)["errors"][0]["code"]) == (
+        403, "forbidden")
+    assert Note.objects.get(pk=1).title == "Alpha"

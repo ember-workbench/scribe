@@ -13,7 +13,10 @@ export interface StoreTransaction {
   readonly client: unknown
   /** Writes one log row and its change rows. Gives the sequence number in the scope. */
   append(command: NewCommand): Promise<number>
-  /** Keeps the answer of a write for a retry with the same client id. */
+  /**
+   * Keeps the answer of a write for a retry with the same client id. It throws when another
+   * request already kept one, so the server rolls back this write.
+   */
   saveReplay(actor: string, clientId: string, replay: Replay): Promise<void>
   setGroupState(key: string, state: GroupState): Promise<void>
   commit(): Promise<void>
@@ -42,6 +45,9 @@ export interface CommandStore {
 /** The key of a history entry: the group, or `<scope>/<seq>` for a command without a group. */
 export const entryKey = (command: { group: string | null; scope: string; seq: number }) =>
   command.group ?? `${command.scope}/${command.seq}`
+
+/** Two requests with one client id ran at the same time, and the other one was first. */
+export const replayExists = () => new Error('A request with this client id already has an answer.')
 
 const fresh = (): GroupState => ({ undone: false, undoVersions: {} })
 
@@ -88,6 +94,7 @@ export function memoryStore(): CommandStore & { clear(): void } {
           return seq
         },
         async saveReplay(actor, clientId, replay) {
+          if (replays.has(`${actor}:${clientId}`)) throw replayExists()
           pending.push(() => replays.set(`${actor}:${clientId}`, replay))
         },
         async setGroupState(key, state) {

@@ -24,4 +24,16 @@ RSpec.describe "Search tokens", type: :request do
     expect(mint("pinecone").status).to eq(404)
     expect(mint("typesense", "no-such-index").status).to eq(404)
   end
+
+  it "answers 404 when the host has no tokens, or no key for the provider" do
+    saved = Scribe.config.tokens
+    [nil, saved.merge(keys: saved[:keys].except(:algolia)), saved.merge(keys: saved[:keys].merge(solr: "k"))].each do |tokens|
+      Scribe.config.tokens = tokens
+      provider = tokens&.dig(:keys, :solr) ? "solr" : "algolia"
+      api(:post, "/search-tokens", body: { data: { type: "search-tokens", attributes: { provider: provider, index: "books" } } })
+      expect(last_response.status).to eq(404)
+    end
+  ensure
+    Scribe.config.tokens = saved
+  end
 end

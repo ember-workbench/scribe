@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { StaleError, createServer, memoryStore, record, type Row } from '@scribe-ts/server'
+import {
+  CommandRegistry,
+  StaleError,
+  createServer,
+  memoryStore,
+  record,
+  type Row,
+} from '@scribe-ts/server'
 import { hostSuite } from '../../server/tests/conformance/suite.ts'
 import { logged } from '../src/index.ts'
 import { routes } from './conformance/host.ts'
@@ -19,7 +26,7 @@ describe('logged (Next.js)', () => {
   it('logs a write of a route handler, rolls back a failed one, and maps StaleError', async () => {
     const rows = new Map<string, Row>([['1', { id: '1', title: 'Alpha', version: 1 }]])
     const server = createServer({
-      commands: [],
+      commands: new CommandRegistry(),
       store: memoryStore(),
       user: () => ({ id: 'ada' }),
       reverters: {

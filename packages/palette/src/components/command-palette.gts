@@ -4,6 +4,7 @@ import { concat, fn } from '@ember/helper'
 import { guidFor } from '@ember/object/internals'
 import { registerDestructor } from '@ember/destroyable'
 import { waitForPromise } from '@ember/test-waiters'
+import { setOwner } from '@ember/owner'
 import type Owner from '@ember/owner'
 import { modifier } from 'ember-modifier'
 import type { Message } from '../message.ts'
@@ -72,6 +73,7 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
     super(owner, args)
     this.args.palette.start()
     this.args.palette.track = waitForPromise
+    this.args.palette.adopt(command => setOwner(command, owner))
     document.addEventListener('keydown', this.onDocumentKey)
     registerDestructor(this, () => document.removeEventListener('keydown', this.onDocumentKey))
   }
@@ -154,8 +156,7 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
     }
     if (this.palette.isOpen) return
     const context = this.contexts.contextFor(document.activeElement)
-    const commands = [...this.palette.config.commands, ...this.palette.serverCommands]
-    const command = resolveKey(commands, {
+    const command = resolveKey(this.palette.allCommands, {
       combo,
       inField: isField(event.target instanceof Element ? event.target : null),
       context,

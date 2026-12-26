@@ -75,4 +75,19 @@ module('Unit | linkHeadings', function () {
     linkHeadings(element, '')
     await links(element).count().should.equal(2)
   })
+
+  test('ignores a hash that is not a correct URL text, and still links the headings', async function (assert) {
+    const element = prose()
+    assert.false(linkHeadings(element, '#100%'))
+    await links(element).count().should.equal(2)
+  })
+
+  test('reads a hash with encoded letters', function (assert) {
+    const element = prose()
+    element.insertAdjacentHTML('beforeend', '<h2 id="café">Café</h2>')
+    assert.deepEqual(
+      scrolls(() => linkHeadings(element, '#caf%C3%A9')),
+      ['café'],
+    )
+  })
 })

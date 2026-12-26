@@ -4,6 +4,8 @@ module Scribe
   # The base of the Scribe routes. Each answer is a JSON:API document (docs/protocol.md).
   class ApplicationController < ActionController::API
     MEDIA_TYPE = "application/vnd.api+json"
+    # The largest integer of JSON. A larger offset is an error of the database.
+    MAX_START = (2**53) - 1
 
     rescue_from StandardError do |error|
       ::Rails.logger.error("[scribe] #{error.class}: #{error.message}")
@@ -58,7 +60,8 @@ module Scribe
       size&.positive? ? [size, 100].min : 20
     end
 
-    def page_start = Integer(query("page", "cursor") || 0, exception: false).to_i
+    # The place of the first item of the page. A cursor below zero is the start of the list.
+    def page_start = Integer(query("page", "cursor") || 0, exception: false).to_i.clamp(0, MAX_START)
 
     # The link of the next page: the same query with a new cursor.
     def next_link(path, query, cursor)

@@ -2,6 +2,8 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import DataError, OperationalError
+from sqlalchemy.orm import Session
 
 from scribe_fastapi import SearchIndex
 from tests.conftest import Api
@@ -31,3 +33,30 @@ def test_the_search_route_checks_the_index_and_the_query(search_api):
     refused = search_api.post("/search-results",
                               searches({"index": "books", "query": {"q": ""}}), user="bob")
     assert refused.status_code == 403
+
+
+class FailingConnection:
+    """A connection whose statements fail with `error`."""
+
+    def __init__(self, error):
+        self.error = error
+
+    def exec_driver_sql(self, sql, params):
+        raise self.error
+
+
+def test_a_statement_that_postgres_refuses_gives_422(search_api, monkeypatch):
+    def fail(kind, message):
+        error = kind("SELECT 1", {}, Exception(message))
+        monkeypatch.setattr(Session, "connection", lambda self: FailingConnection(error))
+
+    body = searches({"index": "books", "query": {"q": ""}})
+    fail(DataError, "bad integer")
+    refused = search_api.post("/search-results", body)
+    error = refused.json()["errors"][0]
+    assert (refused.status_code, error["code"]) == (422, "invalid-arguments")
+    assert (error["title"], error["detail"]) == ("The search failed", "bad integer")
+    # A database that does not answer is not an error of the query.
+    fail(OperationalError, "no answer")
+    with pytest.raises(OperationalError):
+        search_api.post("/search-results", body)

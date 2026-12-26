@@ -13,12 +13,15 @@ import { cors } from 'hono/cors'
 import type pg from 'pg'
 import { scribe } from '../../../packages/hono/src/index.ts'
 import {
+  Command,
+  CommandRegistry,
   createServer,
-  defineCommand,
   postgresSearch,
   postgresStore,
   record,
+  type OptionsInput,
   type Row,
+  type RunContext,
 } from '../../../packages/server/src/index.ts'
 import { anonymousToken, publicJwks } from './token.ts'
 
@@ -54,6 +57,229 @@ const VISITOR = /^\d{1,12}$/
 /** The `aud` claim of the Data API tokens. The Data API checks it. */
 export const DATA_API_AUDIENCE = 'scribe-demo'
 
+/** The shelves of the visitors, in Postgres. The registry gives them to each command. */
+class Shelves {
+  readonly pool: pg.Pool
+
+  constructor(pool: pg.Pool) {
+    this.pool = pool
+  }
+
+  async list(visitor: string) {
+    return (
+      await this.pool.query<ShelfItem>(
+        'SELECT id, visitor, book_id, title, note, version FROM shelf_items WHERE visitor = $1 ORDER BY id',
+        [visitor],
+      )
+    ).rows
+  }
+
+  async item(db: pg.Pool | pg.PoolClient, id: string) {
+    return (
+      (
+        await db.query<ShelfItem>(
+          'SELECT id, visitor, book_id, title, note, version FROM shelf_items WHERE id = $1',
+          [id],
+        )
+      ).rows[0] ?? null
+    )
+  }
+
+  /** The options of a step that chooses a book of the shelf of the user. */
+  async options({ user, q }: OptionsInput) {
+    return (await this.list(user?.id ?? '')).filter(row =>
+      row.title.toLowerCase().includes(q.toLowerCase()),
+    )
+  }
+}
+
+const own = (row: ShelfItem | null, visitor: string) => {
+  if (!row || row.visitor !== visitor) throw new Error('That book is not on your shelf.')
+  return row
+}
+/** The client of the open transaction. */
+const db = (client: unknown) => client as pg.PoolClient
+
+class GoToGuide extends Command {
+  static id = 'nav.guide'
+  static title = 'Go to the guide'
+  static section = 'go-to'
+  run() {
+    return { href: '/scribe/guide/' }
+  }
+}
+
+class GoToStories extends Command {
+  static id = 'nav.stories'
+  static title = 'Go to the stories'
+  static section = 'go-to'
+  run() {
+    return { href: '/scribe/stories/' }
+  }
+}
+
+class GoToGitHub extends Command {
+  static id = 'nav.github'
+  static title = 'Go to the GitHub repo'
+  static section = 'go-to'
+  run() {
+    return { href: 'https://github.com/ember-workbench/scribe' }
+  }
+}
+
+class OpenBook extends Command {
+  static id = 'book.open'
+  static title = 'Read a book on Project Gutenberg'
+  static aliases = ['read', 'gutenberg']
+  static schema = { type: 'object', properties: { book: { type: 'string' } }, required: ['book'] }
+  static steps = [
+    {
+      name: 'book',
+      title: 'Choose a book',
+      source: 'search' as const,
+      index: 'books',
+      preview: true,
+    },
+  ]
+  run({ args }: RunContext) {
+    return {
+      href: `https://www.gutenberg.org/ebooks/${encodeURIComponent(String(args['book']))}`,
+    }
+  }
+}
+
+/** A command on the shelf of the visitor. */
+abstract class ShelfCommand extends Command {
+  static needs = ['visitor'] as const
+  declare shelves: Shelves
+}
+
+class AddToShelf extends ShelfCommand {
+  static id = 'shelf.add'
+  static title = 'Put a book on my shelf'
+  static aliases = ['add', 'save']
+  static keys = ['Mod+Shift+S']
+  static undoable = true
+  static schema = {
+    type: 'object',
+    properties: { book: { type: 'string', minLength: 1, maxLength: 20 } },
+    required: ['book'],
+  }
+  static steps = [
+    {
+      name: 'book',
+      title: 'Choose a book',
+      source: 'search' as const,
+      index: 'books',
+      preview: true,
+    },
+  ]
+  async run({ args, context, client }: RunContext<typeof AddToShelf>) {
+    const { rows } = await db(client).query<{ count: string }>(
+      'SELECT count(*) FROM shelf_items WHERE visitor = $1',
+      [context.visitor],
+    )
+    if (Number(rows[0]?.count ?? 0) >= SHELF_LIMIT)
+      throw new Error(`A shelf holds ${SHELF_LIMIT} books.`)
+    const book = await db(client).query<{ title: string }>(
+      'SELECT title FROM books WHERE id = $1',
+      [String(args['book'])],
+    )
+    const title = book.rows[0]?.title
+    if (!title) throw new Error('No such book.')
+    const inserted = await db(client).query<ShelfItem>(
+      `INSERT INTO shelf_items (visitor, book_id, title, note, version) VALUES ($1, $2, $3, '', 1)
+       RETURNING id::text, visitor, book_id, title, note, version`,
+      [context.visitor, String(args['book']), title],
+    )
+    const after = inserted.rows[0] as ShelfItem
+    record('shelf', null, after)
+    return { id: after.id, title }
+  }
+}
+
+class NoteOnShelf extends ShelfCommand {
+  static id = 'shelf.note'
+  static title = 'Write a note on a book of my shelf'
+  static undoable = true
+  static schema = {
+    type: 'object',
+    properties: { item: { type: 'string' }, note: { type: 'string', maxLength: 140 } },
+    required: ['item', 'note'],
+  }
+  static steps = [{ name: 'item', title: 'Choose a book of your shelf', source: 'server' as const }]
+  async options(input: OptionsInput) {
+    return (await this.shelves.options(input)).map(row => ({
+      label: row.title,
+      value: row.id,
+      kind: 'Shelf',
+      description: row.note,
+    }))
+  }
+  async run({ args, context, client, checkVersion }: RunContext<typeof NoteOnShelf>) {
+    const before = own(await this.shelves.item(db(client), String(args['item'])), context.visitor)
+    checkVersion('shelf', before)
+    const after = { ...before, note: String(args['note']), version: before.version + 1 }
+    await db(client).query('UPDATE shelf_items SET note = $2, version = $3 WHERE id = $1', [
+      after.id,
+      after.note,
+      after.version,
+    ])
+    record('shelf', before, after)
+  }
+}
+
+class RemoveFromShelf extends ShelfCommand {
+  static id = 'shelf.remove'
+  static title = 'Take a book off my shelf'
+  static undoable = true
+  static schema = { type: 'object', properties: { item: { type: 'string' } }, required: ['item'] }
+  static steps = [{ name: 'item', title: 'Choose a book of your shelf', source: 'server' as const }]
+  async options(input: OptionsInput) {
+    return (await this.shelves.options(input)).map(row => ({
+      label: row.title,
+      value: row.id,
+      kind: 'Shelf',
+    }))
+  }
+  async run({ args, context, client, checkVersion }: RunContext<typeof RemoveFromShelf>) {
+    const before = own(await this.shelves.item(db(client), String(args['item'])), context.visitor)
+    checkVersion('shelf', before)
+    await db(client).query('DELETE FROM shelf_items WHERE id = $1', [before.id])
+    record('shelf', before, null)
+  }
+}
+
+class ClearShelf extends ShelfCommand {
+  static id = 'shelf.clear'
+  static title = 'Take all books off my shelf'
+  static undoable = true
+  async run({ context, client }: RunContext<typeof ClearShelf>) {
+    const { rows } = await db(client).query<ShelfItem>(
+      'DELETE FROM shelf_items WHERE visitor = $1 RETURNING id::text, visitor, book_id, title, note, version',
+      [context.visitor],
+    )
+    for (const row of rows) record('shelf', row, null)
+    return { removed: rows.length }
+  }
+}
+
+class ExportShelf extends ShelfCommand {
+  static id = 'shelf.export'
+  static title = 'Export my shelf'
+  async *job({ context }: RunContext<typeof ExportShelf>) {
+    const rows = await this.shelves.list(context.visitor)
+    for (let i = 1; i <= 4; i++) {
+      await new Promise(resolve => setTimeout(resolve, 400))
+      yield i / 4
+    }
+    return {
+      count: rows.length,
+      books: rows.map(row => ({ title: row.title, note: row.note })),
+    }
+  }
+}
+
 export function createApp(pool: pg.Pool, options: { jwk?: string; origins?: string[] } = {}) {
   const books = postgresSearch({
     pool,
@@ -81,25 +307,7 @@ export function createApp(pool: pg.Pool, options: { jwk?: string; origins?: stri
     },
   })
 
-  const shelf = async (visitor: string) =>
-    (
-      await pool.query<ShelfItem>(
-        'SELECT id, visitor, book_id, title, note, version FROM shelf_items WHERE visitor = $1 ORDER BY id',
-        [visitor],
-      )
-    ).rows
-  const item = async (db: pg.Pool | pg.PoolClient, id: string) =>
-    (
-      await db.query<ShelfItem>(
-        'SELECT id, visitor, book_id, title, note, version FROM shelf_items WHERE id = $1',
-        [id],
-      )
-    ).rows[0] ?? null
-  const own = (row: ShelfItem | null, visitor: string) => {
-    if (!row || row.visitor !== visitor) throw new Error('That book is not on your shelf.')
-    return row
-  }
-  const db = (client: unknown) => client as pg.PoolClient
+  const shelves = new Shelves(pool)
 
   const server = createServer({
     mount: '/scribe',
@@ -112,7 +320,7 @@ export function createApp(pool: pg.Pool, options: { jwk?: string; origins?: stri
     scope: (_command, context) => (context['visitor'] ? `visitor:${context['visitor']}` : null),
     reverters: {
       shelf: {
-        find: id => item(pool, id),
+        find: id => shelves.item(pool, id),
         put: async row => {
           const r = row as ShelfItem
           await pool.query(
@@ -129,163 +337,20 @@ export function createApp(pool: pg.Pool, options: { jwk?: string; origins?: stri
       books: { provider: books, schema: BOOK_SCHEMA },
       'books-fts': { provider: books, schema: BOOK_SCHEMA },
     },
-    commands: [
-      defineCommand({
-        id: 'nav.guide',
-        title: 'Go to the guide',
-        section: 'go-to',
-        run: () => ({ href: '/scribe/guide/' }),
-      }),
-      defineCommand({
-        id: 'nav.stories',
-        title: 'Go to the stories',
-        section: 'go-to',
-        run: () => ({ href: '/scribe/stories/' }),
-      }),
-      defineCommand({
-        id: 'nav.github',
-        title: 'Go to the GitHub repo',
-        section: 'go-to',
-        run: () => ({ href: 'https://github.com/ember-workbench/scribe' }),
-      }),
-      defineCommand({
-        id: 'book.open',
-        title: 'Read a book on Project Gutenberg',
-        aliases: ['read', 'gutenberg'],
-        arguments: { type: 'object', properties: { book: { type: 'string' } }, required: ['book'] },
-        steps: [
-          { name: 'book', title: 'Choose a book', source: 'search', index: 'books', preview: true },
-        ],
-        run: ({ args }) => ({
-          href: `https://www.gutenberg.org/ebooks/${encodeURIComponent(String(args['book']))}`,
-        }),
-      }),
-      defineCommand({
-        id: 'shelf.add',
-        title: 'Put a book on my shelf',
-        aliases: ['add', 'save'],
-        keys: ['Mod+Shift+S'],
-        needs: ['visitor'],
-        undoable: true,
-        arguments: {
-          type: 'object',
-          properties: { book: { type: 'string', minLength: 1, maxLength: 20 } },
-          required: ['book'],
-        },
-        steps: [
-          { name: 'book', title: 'Choose a book', source: 'search', index: 'books', preview: true },
-        ],
-        run: async ({ args, context, client }) => {
-          const visitor = String(context['visitor'])
-          const { rows } = await db(client).query<{ count: string }>(
-            'SELECT count(*) FROM shelf_items WHERE visitor = $1',
-            [visitor],
-          )
-          if (Number(rows[0]?.count ?? 0) >= SHELF_LIMIT)
-            throw new Error(`A shelf holds ${SHELF_LIMIT} books.`)
-          const book = await db(client).query<{ title: string }>(
-            'SELECT title FROM books WHERE id = $1',
-            [String(args['book'])],
-          )
-          const title = book.rows[0]?.title
-          if (!title) throw new Error('No such book.')
-          const inserted = await db(client).query<ShelfItem>(
-            `INSERT INTO shelf_items (visitor, book_id, title, note, version) VALUES ($1, $2, $3, '', 1)
-             RETURNING id::text, visitor, book_id, title, note, version`,
-            [visitor, String(args['book']), title],
-          )
-          const after = inserted.rows[0] as ShelfItem
-          record('shelf', null, after)
-          return { id: after.id, title }
-        },
-      }),
-      defineCommand({
-        id: 'shelf.note',
-        title: 'Write a note on a book of my shelf',
-        needs: ['visitor'],
-        undoable: true,
-        arguments: {
-          type: 'object',
-          properties: { item: { type: 'string' }, note: { type: 'string', maxLength: 140 } },
-          required: ['item', 'note'],
-        },
-        steps: [{ name: 'item', title: 'Choose a book of your shelf', source: 'server' }],
-        options: async ({ user, q }) =>
-          (await shelf(user?.id ?? ''))
-            .filter(row => row.title.toLowerCase().includes(q.toLowerCase()))
-            .map(row => ({
-              label: row.title,
-              value: row.id,
-              kind: 'Shelf',
-              description: row.note,
-            })),
-        run: async ({ args, context, client, checkVersion }) => {
-          const before = own(
-            await item(db(client), String(args['item'])),
-            String(context['visitor']),
-          )
-          checkVersion('shelf', before)
-          const after = { ...before, note: String(args['note']), version: before.version + 1 }
-          await db(client).query('UPDATE shelf_items SET note = $2, version = $3 WHERE id = $1', [
-            after.id,
-            after.note,
-            after.version,
-          ])
-          record('shelf', before, after)
-        },
-      }),
-      defineCommand({
-        id: 'shelf.remove',
-        title: 'Take a book off my shelf',
-        needs: ['visitor'],
-        undoable: true,
-        arguments: { type: 'object', properties: { item: { type: 'string' } }, required: ['item'] },
-        steps: [{ name: 'item', title: 'Choose a book of your shelf', source: 'server' }],
-        options: async ({ user, q }) =>
-          (await shelf(user?.id ?? ''))
-            .filter(row => row.title.toLowerCase().includes(q.toLowerCase()))
-            .map(row => ({ label: row.title, value: row.id, kind: 'Shelf' })),
-        run: async ({ args, context, client, checkVersion }) => {
-          const before = own(
-            await item(db(client), String(args['item'])),
-            String(context['visitor']),
-          )
-          checkVersion('shelf', before)
-          await db(client).query('DELETE FROM shelf_items WHERE id = $1', [before.id])
-          record('shelf', before, null)
-        },
-      }),
-      defineCommand({
-        id: 'shelf.clear',
-        title: 'Take all books off my shelf',
-        needs: ['visitor'],
-        undoable: true,
-        run: async ({ context, client }) => {
-          const { rows } = await db(client).query<ShelfItem>(
-            'DELETE FROM shelf_items WHERE visitor = $1 RETURNING id::text, visitor, book_id, title, note, version',
-            [String(context['visitor'])],
-          )
-          for (const row of rows) record('shelf', row, null)
-          return { removed: rows.length }
-        },
-      }),
-      defineCommand({
-        id: 'shelf.export',
-        title: 'Export my shelf',
-        needs: ['visitor'],
-        job: async function* ({ context }) {
-          const rows = await shelf(String(context['visitor']))
-          for (let i = 1; i <= 4; i++) {
-            await new Promise(resolve => setTimeout(resolve, 400))
-            yield i / 4
-          }
-          return {
-            count: rows.length,
-            books: rows.map(row => ({ title: row.title, note: row.note })),
-          }
-        },
-      }),
-    ],
+    commands: new CommandRegistry(
+      [
+        GoToGuide,
+        GoToStories,
+        GoToGitHub,
+        OpenBook,
+        AddToShelf,
+        NoteOnShelf,
+        RemoveFromShelf,
+        ClearShelf,
+        ExportShelf,
+      ],
+      { create: command => Object.assign(new command(), { shelves }) },
+    ),
   })
 
   const writes = new Map<string, number[]>()

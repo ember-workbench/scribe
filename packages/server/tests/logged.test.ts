@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createServer, memoryStore, record, type Row } from '../src/index.ts'
+import { CommandRegistry, createServer, memoryStore, record, type Row } from '../src/index.ts'
 
 const GROUP = '00000000-0000-4000-8000-000000000009'
 const CLIENT = '00000000-0000-4000-8000-000000000010'
@@ -7,7 +7,7 @@ const CLIENT = '00000000-0000-4000-8000-000000000010'
 function host() {
   const rows = new Map<string, Row>([['1', { id: '1', title: 'Alpha', version: 1 }]])
   const server = createServer({
-    commands: [],
+    commands: new CommandRegistry(),
     store: memoryStore(),
     user: () => ({ id: 'ada' }),
     reverters: {

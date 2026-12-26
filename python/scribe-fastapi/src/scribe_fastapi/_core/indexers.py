@@ -184,6 +184,7 @@ class MeilisearchEngine(_Engine):
     each request waits until its task is done, and raises when the task failed.
     """
 
+    # skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
     def __init__(
         self,
         *,
@@ -230,6 +231,7 @@ class AlgoliaEngine(_Engine):
     each id. `api_key` needs the ACL addObject and deleteObject: keep it on the server.
     """
 
+    # skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
     def __init__(
         self,
         *,
@@ -337,6 +339,7 @@ class PineconeEngine(_Engine):
     request takes 1000 vectors at most: keep the batch size of the indexer below it.
     """
 
+    # skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
     def __init__(
         self,
         *,

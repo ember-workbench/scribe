@@ -1,716 +1,210 @@
-/* Additions to Pico. All other styles are the Pico defaults. */
+/* Scribe: what this page needs after the look of the Workbench (workbench-landing.css). */
 
-/* The brand palette. logo.svg and favicon.svg use the same colors. */
-:root {
-  --brand-ink: #4338ca;
-  --brand-amber: #f59e0b;
-  --pico-font-family-sans-serif:
-    Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --pico-font-family: var(--pico-font-family-sans-serif);
-}
-
-/* The same selectors as Pico, so these rules win by source order. */
-:root:not([data-theme='dark']),
-[data-theme='light'] {
-  --pico-primary: #4338ca;
-  --pico-primary-background: #4338ca;
-  --pico-primary-border: #4338ca;
-  --pico-primary-underline: rgb(67 56 202 / 0.5);
-  --pico-primary-hover: #3730a3;
-  --pico-primary-hover-background: #3730a3;
-  --pico-primary-hover-border: #3730a3;
-  --pico-primary-hover-underline: #3730a3;
-  --pico-primary-focus: rgb(67 56 202 / 0.4);
-  --pico-primary-inverse: #fff;
-  --pico-text-selection-color: rgb(67 56 202 / 0.2);
-}
-
-@media only screen and (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    --pico-primary: #818cf8;
-    --pico-primary-background: #4338ca;
-    --pico-primary-border: #4338ca;
-    --pico-primary-underline: rgb(129 140 248 / 0.5);
-    --pico-primary-hover: #a5b4fc;
-    --pico-primary-hover-background: #3730a3;
-    --pico-primary-hover-border: #3730a3;
-    --pico-primary-hover-underline: #a5b4fc;
-    --pico-primary-focus: rgb(129 140 248 / 0.4);
-    --pico-primary-inverse: #fff;
-    --pico-text-selection-color: rgb(129 140 248 / 0.3);
-  }
-}
-
-[data-theme='dark'] {
-  --pico-primary: #818cf8;
-  --pico-primary-background: #4338ca;
-  --pico-primary-border: #4338ca;
-  --pico-primary-underline: rgb(129 140 248 / 0.5);
-  --pico-primary-hover: #a5b4fc;
-  --pico-primary-hover-background: #3730a3;
-  --pico-primary-hover-border: #3730a3;
-  --pico-primary-hover-underline: #a5b4fc;
-  --pico-primary-focus: rgb(129 140 248 / 0.4);
-  --pico-primary-inverse: #fff;
-  --pico-text-selection-color: rgb(129 140 248 / 0.3);
-}
-
-/* Spacing scale. Every gap on the page comes from these. */
-:root {
-  --space-gutter: clamp(1rem, 4vw, 2rem);
-  --space-section: clamp(4rem, 9vw, 7rem);
-  --space-block: 2.5rem; /* section intro to its content */
-  --space-gap: 1.5rem; /* between cards in a grid */
-  --measure: 42rem; /* readable line length */
-}
-
-/* One fluid content width for nav, hero, sections and footer, replacing Pico's
-   stepped max-widths, which drop the side padding from 576px up. */
-.container {
-  max-width: calc(1200px + 2 * var(--space-gutter));
-  padding-inline: var(--space-gutter);
-}
-
-/* A keyboard user always sees where the focus is. */
-:focus-visible {
-  outline: 2px solid var(--pico-primary);
-  outline-offset: 2px;
-}
-
-/* Eyebrow labels above headings */
-.eyebrow {
-  margin-bottom: 0.5rem;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--pico-primary);
-}
-
-/* Sticky nav */
-.site-nav {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  /* Opaque, so the links keep their contrast above the dark hero. */
-  background: var(--pico-background-color);
-  border-bottom: 1px solid var(--pico-muted-border-color);
-}
-
-.site-nav > .container {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-/* Keeps the nav on one row at phone width. */
-@media (max-width: 575px) {
-  .site-nav .wide-only {
-    display: none;
-  }
-}
-
-.site-nav a {
-  color: var(--pico-muted-color);
-  font-weight: 500;
-}
-
-.site-nav a:hover {
-  color: var(--pico-color);
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.brand-link {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: inherit;
-}
-
-/* Hero band: dark in both schemes. */
-.hero-band {
-  --pico-color: #f8fafc;
-  --pico-h1-color: #f8fafc;
-  --pico-muted-color: #cbd5e1;
-  --pico-primary: #818cf8;
-  position: relative;
-  isolation: isolate;
-  padding-block: 0;
-  overflow: hidden;
-  background-color: #0b0b14;
-  color: var(--pico-color);
-}
-
-/* Faint grid, faded out towards the edges. */
-.hero-band::before {
-  content: '';
+/* A link for keyboard users that goes past the header. It shows only when it has the focus. */
+.skip-link {
   position: absolute;
-  inset: 0;
-  z-index: -1;
-  background-image:
-    linear-gradient(rgb(255 255 255 / 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(255 255 255 / 0.04) 1px, transparent 1px);
-  background-size: 48px 48px;
-  -webkit-mask-image: radial-gradient(ellipse at 50% 40%, #000 25%, transparent 75%);
-  mask-image: radial-gradient(ellipse at 50% 40%, #000 25%, transparent 75%);
+  left: -999px;
 }
 
-.hero-band::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(40rem 28rem at 75% 35%, rgb(67 56 202 / 0.28), transparent 70%);
+.skip-link:focus {
+  top: 12px;
+  left: 16px;
+  z-index: 50;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: #ededee;
+  color: #1b1c1e;
+  font:
+    500 15px/1.4 'Mona Sans',
+    system-ui,
+    sans-serif;
 }
 
-.hero {
-  display: grid;
-  gap: clamp(2.5rem, 5vw, 4rem);
-  padding-block: var(--space-section);
+.wb-page .top h1 {
+  font-size: clamp(38px, 4.58cqw, 66px);
 }
 
-/* Lets the install pill and the code scroll inside their column instead of widening the page. */
-.hero > *,
-.hero-copy > *,
-.demo > * {
-  min-width: 0;
-}
-
-.hero h1 {
-  margin-bottom: 1.25rem;
-  font-size: clamp(2.5rem, 6vw, 4.5rem);
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
-}
-
-.gradient-text {
-  background: linear-gradient(90deg, #818cf8, #fbbf24);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.hero-sub {
-  max-width: 40rem;
-  margin-bottom: 2rem;
-  font-size: 1.125rem;
-  color: var(--pico-muted-color);
-}
-
-.hero-actions {
+.wb-page .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-bottom: 1.5rem;
+  gap: 10px;
+  padding-top: 20px;
 }
 
-.hero-actions [role='button'] {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 500;
+.wb-page main {
+  padding-bottom: 112px;
 }
 
-.hero-actions [role='button']:focus-visible {
-  outline-color: #fff;
+.wb-page main :is(.sub, .note, .more1, .links, .wo-panel) a {
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 0.4);
+  text-underline-offset: 3px;
 }
 
-.hero-actions .ghost {
-  --pico-background-color: transparent;
-  --pico-border-color: rgb(255 255 255 / 0.25);
-  --pico-color: #f8fafc;
+.wb-page main :is(.sub, .note, .more1, .links, .wo-panel) a:hover {
+  text-decoration-color: #fff;
 }
 
-.hero-actions .ghost:is(:hover, :focus-visible) {
-  --pico-background-color: rgb(255 255 255 / 0.06);
-  --pico-border-color: rgb(255 255 255 / 0.5);
-  --pico-color: #fff;
+.wb-page .note {
+  max-width: 44em;
+  padding-top: 24px;
+  color: #b5b7bc;
 }
 
-.install {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  max-width: 100%;
-  width: fit-content;
-  padding: 0.6rem 1.25rem;
-  overflow-x: auto;
-  border: 1px solid rgb(255 255 255 / 0.12);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.04);
-  font-family: var(--pico-font-family-monospace);
-  font-size: 0.9rem;
-  white-space: nowrap;
+.wb-page .links {
+  padding-top: 28px;
 }
 
-.install .prompt {
-  color: #94a3b8;
-  user-select: none;
+.wb-page .links li {
+  color: #b5b7bc;
 }
 
-.install code {
-  padding: 0;
-  background: none;
-  color: #e2e8f0;
-  font-size: inherit;
+.wb-page .label-above {
+  padding-top: 40px;
 }
 
-/* The copy command goes under the install command. */
-.install + .install {
-  margin-top: 0.5rem;
+.wb-page .label-above + .win {
+  margin-top: 16px;
 }
 
-.install-note {
-  margin-top: 0.5rem;
-  font-size: 0.85rem;
-  color: #94a3b8;
-}
-
-/* The hero code samples. */
-.demo {
-  display: grid;
-  gap: var(--space-gap);
-}
-
-@media (min-width: 992px) {
-  .demo {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  }
-}
-
-.demo figure {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-}
-
-.demo figcaption {
-  order: -1;
-  margin-bottom: 0.5rem;
-  padding: 0;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #cbd5e1;
-}
-
-.demo pre[class*='language-'] {
-  flex: 1;
-  margin: 0;
-  font-size: clamp(0.7rem, 0.6rem + 0.3vw, 0.72rem);
-}
-
-/* The live demo: the built test app (docs/site/demo), in a frame. A fixed height, so the page
-   does not move when the demo loads. */
-.live-demo {
-  margin-top: var(--space-gap);
-}
-
-.live-demo iframe {
-  display: block;
-  width: 100%;
-  height: 640px;
-  border: 1px solid rgb(255 255 255 / 0.12);
-  border-radius: 12px;
-  background: #fff;
-}
-
-@media (max-width: 760px) {
-  .live-demo iframe {
-    height: 980px;
-  }
-}
-
-.live-demo p {
-  margin: 0.75rem 0 0;
-  font-size: 0.85rem;
-  color: #cbd5e1;
-}
-
-/* Inline code wraps with its sentence, so a full stop does not start a line. */
-:not(pre) > code {
-  display: inline;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
-
-/* An anchor target stays below the sticky nav. */
-[id] {
-  scroll-margin-top: 5rem;
-}
-
-/* Section rhythm: one gap between sections, never doubled. */
-body > main {
-  padding-block: 0 var(--space-section);
-}
-
-main > section {
-  margin: 0;
-  padding-top: var(--space-section);
-}
-
-main > section > h2 {
-  margin-bottom: 1rem;
-  font-size: clamp(1.75rem, 3.5vw, 2.25rem);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-}
-
-/* The intro paragraph under a heading: readable width, then a fixed gap. */
-main > section > h2 + p {
-  max-width: var(--measure);
-  margin-bottom: var(--space-block);
-  font-size: 1.0625rem;
-  color: var(--pico-muted-color);
-}
-
-main > section > h3 {
-  margin-block: var(--space-block) 0.75rem;
-}
-
-main > section p {
-  max-width: var(--measure);
-}
-
-/* The link from a section to its guide page. */
-.more {
-  margin-top: var(--space-gap);
-  font-weight: 500;
-}
-
-/* Cards in a grid space by the grid gap, not their own margins. */
-.grid {
-  gap: var(--space-gap);
-}
-
-.grid > article,
-.grid > figure,
-.grid > pre,
-.features article {
-  margin: 0;
-}
-
-.grid + * {
-  margin-top: var(--space-gap);
-}
-
-.grid > article > pre:last-child,
-.grid > figure > pre:last-child,
-.grid > pre {
-  margin-bottom: 0;
-}
-
-/* Features */
-.features {
-  display: grid;
-  gap: var(--space-gap);
-  margin-bottom: var(--space-gap);
-}
-
-@media (min-width: 576px) {
-  .features {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (min-width: 1024px) {
-  .features {
-    grid-template-columns: repeat(4, 1fr);
-  }
-}
-
-.features article {
-  margin: 0;
-  border: 1px solid var(--pico-muted-border-color);
-  box-shadow: none;
-  transition:
-    border-color 0.2s ease,
-    transform 0.2s ease;
-}
-
-.features article:hover {
-  border-color: var(--pico-primary-underline);
-  transform: translateY(-2px);
-}
-
-.features h3 {
-  margin-block: 1rem 0.5rem;
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-
-.features p {
-  margin: 0;
-  color: var(--pico-muted-color);
-}
-
-.icon {
-  width: 24px;
-  height: 24px;
-  fill: none;
-  stroke: var(--pico-primary);
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .features article {
-    transition: none;
-  }
-
-  .features article:hover {
-    transform: none;
-  }
-}
-
-/* A row of names, for example the tile servers. */
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0 0 var(--space-block);
-  padding: 0;
-}
-
-.chips li {
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--pico-muted-border-color);
-  border-radius: 999px;
-  font-size: 0.9rem;
-  font-weight: 500;
-  list-style: none;
-}
-
-.chips a {
-  display: block;
-  padding: 0.3rem 0.9rem;
-  border-radius: 999px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.chips a:hover {
-  color: var(--pico-primary);
-}
-
-/* The shared Ember Workbench footer (workbench-footer.css): the site accent and width. */
-.wb-footer {
-  --wb-accent: var(--pico-primary);
-  --wb-max: 1200px;
-}
-
-/* Pico gives each `ul li` a square bullet; the footer's lists have none. */
-.wb-footer li {
-  list-style: none;
-}
-
-/* Code blocks: one editor-style surface in both schemes. Pico pads the inner
-   <code> and Prism pads the <pre>; only the <pre> pads here, so indents don't double. */
-pre,
-pre[class*='language-'] {
-  margin: 0 0 var(--pico-typography-spacing-vertical);
-  padding: 1.25rem 1.5rem;
-  overflow-x: auto;
-  border: 1px solid rgb(255 255 255 / 0.08);
-  border-radius: 12px;
-  background: #0d1117;
-  color: #e2e8f0;
-  font-size: clamp(0.75rem, 0.65rem + 0.35vw, 0.8125rem);
-  line-height: 1.65;
-  tab-size: 2;
-}
-
-pre > code,
-pre > code[class*='language-'] {
-  display: block;
-  padding: 0;
-  background: none;
-  color: inherit;
-  font-family: var(--pico-font-family-monospace);
-  font-size: inherit;
-  line-height: inherit;
-  text-shadow: none;
-  /* Wrap long lines instead of scrolling sideways. */
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* The Prism comment color is too dim on this surface for small text. */
-pre .token.comment {
-  color: #a3adba;
-}
-
-/* Side-by-side code pairs only once each half is wide enough to read. */
-@media (max-width: 1099px) {
-  .grid:has(> article > pre, > figure > pre, > pre) {
-    grid-template-columns: 1fr;
-  }
-}
-
-:root:not([data-theme='dark']) main pre {
-  border-color: transparent;
-}
-
-.hero code {
-  padding: 0.05em 0.3em;
-  background: rgb(255 255 255 / 0.08);
-  color: inherit;
-}
-
-.hero pre code {
-  padding: 0;
-  background: none;
-}
-
-/* A wide table scrolls inside its box, so the page never scrolls sideways on a phone. */
-.table-wrap {
-  max-width: 100%;
-  margin-bottom: var(--pico-typography-spacing-vertical);
-  overflow-x: auto;
-}
-
-.table-wrap table {
-  margin-bottom: 0;
-}
-
-/* Only the name column keeps each name on one line. */
-.table-wrap th[scope='row'] {
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-/* The adapter grid: one card for each provider. */
-.packages {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: var(--space-gap);
-}
-
-.packages article {
-  margin: 0;
-  padding: 1.25rem;
-  border: 1px solid var(--pico-muted-border-color);
-  box-shadow: none;
-}
-
-.packages h4 {
-  margin: 0 0 0.25rem;
-  font-size: 0.95rem;
-  font-family: var(--pico-font-family-monospace);
-  overflow-wrap: anywhere;
-}
-
-.packages h4 a {
-  text-decoration: none;
-}
-
-.packages .peer {
-  margin: 0 0 0.75rem;
-  font-size: 0.85rem;
-  color: var(--pico-muted-color);
-}
-
-.packages dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.25rem 0.75rem;
-  margin: 0;
-  font-size: 0.85rem;
-}
-
-.packages dt {
-  font-weight: 600;
-}
-
-.packages dd {
-  margin: 0;
-  color: var(--pico-muted-color);
-}
-
-/* A short note, for a limit or a trap. */
-.note {
-  max-width: var(--measure);
-  padding: 0.75rem 1rem;
-  border-left: 3px solid var(--pico-primary);
-  background: var(--pico-card-sectioning-background-color);
-  border-radius: 0 8px 8px 0;
-}
-
-/* The live examples: each one is a page of the guide in a frame. One column on a phone. */
-.examples {
-  display: grid;
-  gap: var(--space-gap);
-}
-
-@media (min-width: 992px) {
-  .examples {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.examples figure {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  margin: 0;
-}
-
-.examples h4 {
-  margin-bottom: 0.25rem;
-}
-
-/* The texts have the same space, so the frames of a row start on one line. */
-.examples figure > p {
-  flex: 1;
-  margin-bottom: 0.75rem;
-  font-size: 0.9rem;
-  color: var(--pico-muted-color);
-}
-
-/* A fixed height, so the page does not move when the example loads. */
-.examples iframe {
-  display: block;
-  width: 100%;
-  height: 460px;
-  border: 1px solid var(--pico-muted-border-color);
-  border-radius: 12px;
-  background: var(--pico-card-background-color);
-}
-
-.examples figcaption {
-  margin-top: 0.5rem;
-  padding: 0;
-  font-size: 0.85rem;
-  color: var(--pico-muted-color);
+.wb-page .rel img {
+  flex: none;
 }
 
 /* The "#" link of a section heading, to share it. It shows on hover or focus. */
-.section-link {
-  margin-inline-start: 0.4rem;
-  color: var(--pico-muted-color);
+.wb-page .section-link {
+  margin-left: 10px;
+  color: #a0a3a9;
   font-weight: 400;
-  text-decoration: none;
   opacity: 0;
-  transition: opacity 0.15s;
 }
 
-h2:hover > .section-link,
-.section-link:focus-visible {
+.wb-page h2:hover > .section-link,
+.wb-page .section-link:focus-visible {
   opacity: 1;
 }
 
 @media (hover: none) {
-  .section-link {
+  .wb-page .section-link {
     opacity: 0.6;
   }
+}
+
+/* The live demo: the built test app (docs/site/demo), in a frame. A fixed height, so the page
+   does not move when the demo loads. */
+.wb-page .live-demo iframe {
+  display: block;
+  width: 100%;
+  height: 640px;
+  border: 0;
+}
+
+@media (max-width: 760px) {
+  .wb-page .live-demo iframe {
+    height: 980px;
+  }
+}
+
+/* Code samples one below the other, and two columns of them. */
+.wb-page .stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-content: start;
+}
+
+.wb-page #install .stack,
+.wb-page .pair {
+  padding-top: 40px;
+}
+
+.wb-page :is(.stack, .pair) .win {
+  margin-top: 0;
+}
+
+.wb-page .pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+
+@container (max-width: 860px) {
+  .wb-page .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The Works on rack (workbench-works-on.css) in the colours and the type of the page. */
+.wb-page .wo {
+  --wo-ink: #ededee;
+  --wo-text: #b5b7bc;
+  --wo-muted: #a9acb1;
+  --wo-line: rgb(255 255 255 / 0.1);
+  --wo-line-strong: rgb(255 255 255 / 0.2);
+  --wo-surface: #232427;
+  --wo-surface-2: #1b1c1e;
+  --wo-ok: #7bcf9d;
+  margin: 40px 0 0;
+}
+
+.wb-page .wo-rack {
+  padding: 0;
+  border: 0;
+}
+
+.wb-page .wo-shelf-label {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  color: #a0a3a9;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.wb-page .wo-panel-head p {
+  padding-top: 2px;
+}
+
+.wb-page .wo-snippet {
+  margin-top: 16px;
+  line-height: 1.7;
+}
+
+/* A long line of a sample wraps, so the box does not scroll and a keyboard user can read it. */
+.wb-page .wo-snippet > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wb-page .wo-links {
+  margin-top: 16px;
+}
+
+.wb-page .wo :is(.wo-status, .wo-copy) {
+  font-family: inherit;
+  font-weight: 500;
+}
+
+/* Prism gives the samples of the rack their tokens. The colours are those of the other samples. */
+.wo-snippet .token:is(.keyword, .boolean) {
+  color: var(--hk);
+}
+
+.wo-snippet .token:is(.string, .triple-quoted-string, .template-string, .symbol) {
+  color: var(--hs);
+}
+
+.wo-snippet .token:is(.function, .decorator, .class-name) {
+  color: var(--hf);
+}
+
+.wo-snippet .token.number {
+  color: var(--hn);
+}
+
+.wo-snippet .token.comment {
+  color: var(--hc);
 }

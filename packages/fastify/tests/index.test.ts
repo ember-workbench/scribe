@@ -1,6 +1,13 @@
 import Fastify from 'fastify'
 import { describe, expect, it } from 'vitest'
-import { StaleError, createServer, memoryStore, record, type Row } from '@scribe-ts/server'
+import {
+  CommandRegistry,
+  StaleError,
+  createServer,
+  memoryStore,
+  record,
+  type Row,
+} from '@scribe-ts/server'
 import { hostSuite } from '../../server/tests/conformance/suite.ts'
 import { scribeWrites } from '../src/index.ts'
 import { start } from './conformance/host.ts'
@@ -11,7 +18,7 @@ describe('scribeWrites (Fastify)', () => {
   it('logs a write of a host route, rolls back a failed one, and maps StaleError', async () => {
     const rows = new Map<string, Row>([['1', { id: '1', title: 'Alpha', version: 1 }]])
     const server = createServer({
-      commands: [],
+      commands: new CommandRegistry(),
       store: memoryStore(),
       user: () => ({ id: 'ada' }),
       reverters: {

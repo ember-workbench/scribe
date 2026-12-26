@@ -2,7 +2,9 @@ import base64
 import hashlib
 import hmac
 import json
+from decimal import Decimal
 from urllib.parse import parse_qs
+from uuid import UUID
 
 import pytest
 
@@ -67,3 +69,23 @@ def test_algolia():
         "validUntil": ["100"],
         "restrictIndices": ["books"],
     }
+
+
+def test_typesense_refuses_a_backtick_because_it_ends_the_quoted_text():
+    policy = {"and": [{"field": "owner", "op": "eq", "value": "ada` || owner:!=`x"}]}
+    with pytest.raises(ValueError, match="backtick"):
+        engine_filter("typesense", policy)
+    assert engine_filter("algolia", policy) == 'owner:"ada` || owner:!=`x"'
+
+
+def test_typesense_quotes_each_value_that_is_not_a_number_or_a_boolean():
+    def policy(value):
+        return engine_filter("typesense", {"field": "team", "op": "eq", "value": value})
+
+    assert policy(["a || b"]) == "team:=`['a || b']`"
+    assert policy(UUID(int=5)) == "team:=`00000000-0000-0000-0000-000000000005`"
+    with pytest.raises(ValueError, match="backtick"):
+        policy(["a`"])
+    assert [policy(2), policy(1.5), policy(Decimal("2.50")), policy(True)] == [
+        "team:=2", "team:=1.5", "team:=2.50", "team:=true"
+    ]

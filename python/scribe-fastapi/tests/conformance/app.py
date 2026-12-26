@@ -18,12 +18,12 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from scribe_fastapi import (
+    Command,
     Jobs,
     RunContext,
     Scribe,
     SearchIndex,
     TokenConfig,
-    command,
     registry,
 )
 from scribe_fastapi._core.jobs import start, step
@@ -99,93 +99,112 @@ def _note(ctx: RunContext) -> Note:
     return note
 
 
-@command("nav.home", "Go to the home page", section="go-to")
-def nav_home(ctx: RunContext) -> dict[str, str]:
-    return {"href": "/"}
+@registry.register
+class NavHome(Command):
+    id = "nav.home"
+    title = "Go to the home page"
+    section = "go-to"
+
+    def run(self, ctx: RunContext) -> dict[str, str]:
+        return {"href": "/"}
 
 
-@command(
-    "note.create",
-    "Create a note",
-    arguments={"type": "object", "properties": {"title": TITLE}, "required": ["title"]},
-    undoable=True,
-    scope=SCOPE,
-)
-def note_create(ctx: RunContext) -> dict[str, str]:
-    top = ctx.session.scalar(select(func.max(Note.id))) or 0
-    note = Note(id=top + 1, title=ctx.args["title"], body="", version=1)
-    ctx.session.add(note)
-    ctx.session.flush()
-    record(note, None, snapshot(note))
-    return {"id": str(note.id)}
+class NoteCommand(Command):
+    """The settings that the commands which write notes share."""
+
+    undoable = True
+    scope = SCOPE
 
 
-@command(
-    "note.rename",
-    "Rename the note",
-    needs=["note"],
-    arguments={"type": "object", "properties": {"title": TITLE}, "required": ["title"]},
-    undoable=True,
-    scope=SCOPE,
-)
-def note_rename(ctx: RunContext) -> None:
-    note = _note(ctx)
-    check_version(note)
-    before = snapshot(note)
-    note.title = ctx.args["title"]
-    note.version += 1
-    ctx.session.flush()
-    record(note, before, snapshot(note))
+@registry.register
+class CreateNote(NoteCommand):
+    id = "note.create"
+    title = "Create a note"
+    arguments = {"type": "object", "properties": {"title": TITLE}, "required": ["title"]}
+
+    def run(self, ctx: RunContext) -> dict[str, str]:
+        top = ctx.session.scalar(select(func.max(Note.id))) or 0
+        note = Note(id=top + 1, title=ctx.args["title"], body="", version=1)
+        ctx.session.add(note)
+        ctx.session.flush()
+        record(note, None, snapshot(note))
+        return {"id": str(note.id)}
 
 
-@command("note.delete", "Delete the note", needs=["note"], undoable=True, scope=SCOPE)
-def note_delete(ctx: RunContext) -> None:
-    note = _note(ctx)
-    check_version(note)
-    before = snapshot(note)
-    ctx.session.delete(note)
-    ctx.session.flush()
-    record(note, before, None)
+@registry.register
+class RenameNote(NoteCommand):
+    id = "note.rename"
+    title = "Rename the note"
+    needs = ["note"]
+    arguments = {"type": "object", "properties": {"title": TITLE}, "required": ["title"]}
+
+    def run(self, ctx: RunContext) -> None:
+        note = _note(ctx)
+        check_version(note)
+        before = snapshot(note)
+        note.title = ctx.args["title"]
+        note.version += 1
+        ctx.session.flush()
+        record(note, before, snapshot(note))
 
 
-def _open_options(ctx: RunContext, step: str, q: str) -> list[dict[str, Any]]:
-    query = select(Note).where(Note.title.ilike(f"%{q}%")).order_by(Note.id)
-    return [
-        {"label": n.title, "value": str(n.id), "kind": "Note", "preview": {"body": n.body}}
-        for n in ctx.session.scalars(query)
-    ]
+@registry.register
+class DeleteNote(NoteCommand):
+    id = "note.delete"
+    title = "Delete the note"
+    needs = ["note"]
 
-
-@command(
-    "note.open",
-    "Open a note",
-    arguments={"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]},
-    steps=[{"name": "note", "title": "Choose a note", "source": "server", "preview": True}],
-    options=_open_options,
-)
-def note_open(ctx: RunContext) -> dict[str, str]:
-    return {"href": f"/notes/{ctx.args['note']}"}
-
-
-@command("note.export", "Export the notes")
-def note_export(ctx: RunContext) -> Generator[float, None, dict[str, int]]:
-    yield 0.5
-    return {"count": ctx.session.scalar(select(func.count()).select_from(Note))}
-
-
-@command(
-    "admin.purge",
-    "Delete all notes",
-    undoable=True,
-    scope=SCOPE,
-    allowed=lambda user, context: user == "ada",
-)
-def admin_purge(ctx: RunContext) -> None:
-    for note in ctx.session.scalars(select(Note).order_by(Note.id)).all():
+    def run(self, ctx: RunContext) -> None:
+        note = _note(ctx)
+        check_version(note)
         before = snapshot(note)
         ctx.session.delete(note)
         ctx.session.flush()
         record(note, before, None)
+
+
+@registry.register
+class OpenNote(Command):
+    id = "note.open"
+    title = "Open a note"
+    arguments = {"type": "object", "properties": {"note": {"type": "string"}}, "required": ["note"]}
+    steps = [{"name": "note", "title": "Choose a note", "source": "server", "preview": True}]
+
+    def options(self, ctx: RunContext, step: str, q: str) -> list[dict[str, Any]]:
+        query = select(Note).where(Note.title.ilike(f"%{q}%")).order_by(Note.id)
+        return [
+            {"label": n.title, "value": str(n.id), "kind": "Note", "preview": {"body": n.body}}
+            for n in ctx.session.scalars(query)
+        ]
+
+    def run(self, ctx: RunContext) -> dict[str, str]:
+        return {"href": f"/notes/{ctx.args['note']}"}
+
+
+@registry.register
+class ExportNotes(Command):
+    id = "note.export"
+    title = "Export the notes"
+
+    def run(self, ctx: RunContext) -> Generator[float, None, dict[str, int]]:
+        yield 0.5
+        return {"count": ctx.session.scalar(select(func.count()).select_from(Note))}
+
+
+@registry.register
+class PurgeNotes(NoteCommand):
+    id = "admin.purge"
+    title = "Delete all notes"
+
+    def allowed(self, user: Any, context: dict[str, str]) -> bool:
+        return user == "ada"
+
+    def run(self, ctx: RunContext) -> None:
+        for note in ctx.session.scalars(select(Note).order_by(Note.id)).all():
+            before = snapshot(note)
+            ctx.session.delete(note)
+            ctx.session.flush()
+            record(note, before, None)
 
 
 def make_app(

@@ -147,10 +147,13 @@ reset route. The conformance suite runs against that app over HTTP. See
 
 ## Your stack
 
-| Stack   | Page                  | Define a command with           | Write wrapper                       |
-| ------- | --------------------- | ------------------------------- | ----------------------------------- |
-| Node    | [Node](node.md)       | `defineCommand()`               | `scribeWrites`, `logged`            |
-| Rails   | [Rails](rails.md)     | a subclass of `Scribe::Command` | `Scribe::CommandWrites`             |
-| Django  | [Django](django.md)   | the `@command` decorator        | `logged_write`, `CommandWriteMixin` |
-| FastAPI | [FastAPI](fastapi.md) | the `@command` decorator        | the `scribe.write` dependency       |
-| Laravel | [Laravel](laravel.md) | a subclass of `Command`         | the middleware `scribe.command`     |
+| Stack   | Page                  | A command is                    | The registry         | Write wrapper                       |
+| ------- | --------------------- | ------------------------------- | -------------------- | ----------------------------------- |
+| Node    | [Node](node.md)       | a subclass of `Command`         | `CommandRegistry`    | `scribeWrites`, `logged`            |
+| Rails   | [Rails](rails.md)     | a subclass of `Scribe::Command` | `config.commands`    | `Scribe::CommandWrites`             |
+| Django  | [Django](django.md)   | a subclass of `Command`         | `@registry.register` | `logged_write`, `CommandWriteMixin` |
+| FastAPI | [FastAPI](fastapi.md) | a subclass of `Command`         | `@registry.register` | the `scribe.write` dependency       |
+| Laravel | [Laravel](laravel.md) | a subclass of `Command`         | `Scribe::commands()` | the middleware `scribe.command`     |
+
+Each registry refuses an id that the protocol does not allow and a second command with the
+same id.

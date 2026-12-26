@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { comboOf, isField, keyLabels, normalize, resolveKey } from '../src/keys.ts'
-import { defineCommand } from '../src/command.ts'
-
-const run = () => undefined
+import { Command } from '../src/command.ts'
 
 describe('normalize', () => {
   it('writes Mod as Meta on macOS and as Control on other platforms', () => {
@@ -49,25 +47,62 @@ describe('isField', () => {
 })
 
 describe('resolveKey', () => {
-  const rename = defineCommand({
-    id: 'note.rename',
-    title: 'Rename',
-    keys: ['Mod+E'],
-    needs: ['note'],
-    run,
-  })
-  const edit = defineCommand({ id: 'page.edit', title: 'Edit', keys: ['Mod+E'], run })
-  const both = defineCommand({
-    id: 'comment.edit',
-    title: 'Edit comment',
-    keys: ['Mod+E'],
-    needs: ['note', 'comment'],
-    run,
-  })
-  const save = defineCommand({ id: 'save', title: 'Save', keys: ['Mod+S'], inFields: true, run })
-  const bold = defineCommand({ id: 'bold', title: 'Bold', keys: ['Mod+B'], surface: 'editor', run })
-  const hidden = defineCommand({ id: 'x', title: 'X', keys: ['Mod+X'], allowed: () => false, run })
-  const commands = [edit, rename, both, save, bold, hidden]
+  class Rename extends Command {
+    static id = 'note.rename'
+    static title = 'Rename'
+    static keys = ['Mod+E']
+    static needs = ['note']
+    run() {
+      return undefined
+    }
+  }
+  class Edit extends Command {
+    static id = 'page.edit'
+    static title = 'Edit'
+    static keys = ['Mod+E']
+    run() {
+      return undefined
+    }
+  }
+  class EditComment extends Command {
+    static id = 'comment.edit'
+    static title = 'Edit comment'
+    static keys = ['Mod+E']
+    static needs = ['note', 'comment']
+    run() {
+      return undefined
+    }
+  }
+  class Save extends Command {
+    static id = 'save'
+    static title = 'Save'
+    static keys = ['Mod+S']
+    static inFields = true
+    run() {
+      return undefined
+    }
+  }
+  class Bold extends Command {
+    static id = 'bold'
+    static title = 'Bold'
+    static keys = ['Mod+B']
+    static surface = 'editor'
+    run() {
+      return undefined
+    }
+  }
+  class Hidden extends Command {
+    static id = 'x'
+    static title = 'X'
+    static keys = ['Mod+X']
+    run() {
+      return undefined
+    }
+    allowed() {
+      return false
+    }
+  }
+  const commands = [Edit, Rename, EditComment, Save, Bold, Hidden].map(C => new C())
   const at = (combo: string, values: Record<string, string> = {}, extra = {}) =>
     resolveKey(commands, {
       combo,

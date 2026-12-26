@@ -2,7 +2,7 @@
 // search provider, and the conformance app on the fake command server.
 import { tracked } from '@glimmer/tracking'
 import { createCommandsClient } from '@scribe-ts/commands-client'
-import { defineCommand, type OptionLoader } from '@scribe-ts/palette'
+import { Command, CommandRegistry, type OptionLoader, type Run } from '@scribe-ts/palette'
 import { FakeCommandServer, FakeSearchProvider, conformanceApp } from '@scribe-ts/test-support'
 
 export const books = new FakeSearchProvider({
@@ -49,43 +49,62 @@ export class RunLog {
 
 /** The local commands. Each run adds its id and arguments to `log`. */
 export function localCommands(log: { push(entry: string): unknown } = new RunLog()) {
-  const note = (id: string) => (id ? ` ${id}` : '')
-  return [
-    defineCommand({
-      id: 'theme.toggle',
-      title: 'Toggle the theme',
-      keys: ['Mod+J'],
-      run: () => void log.push('theme.toggle'),
-      undo: () => void log.push('undo theme.toggle'),
-    }),
-    defineCommand({
-      id: 'go.settings',
-      title: 'Go to settings',
-      section: 'go-to',
-      keys: ['Mod+Shift+S'],
-      run: () => void log.push('go.settings'),
-    }),
-    defineCommand({
-      id: 'note.pin',
-      title: 'Pin the note',
-      keys: ['Mod+P'],
-      needs: ['note'],
-      run: ({ context }) => void log.push(`note.pin${note(context['note'] ?? '')}`),
-    }),
-    defineCommand({
-      id: 'label.color',
-      title: 'Choose a label color',
-      aliases: ['paint'],
-      steps: [{ name: 'color', title: 'Choose a color', options: colors, preview: true }],
-      run: ({ args }) => void log.push(`label.color ${args['color']}`),
-    }),
-    defineCommand({
-      id: 'book.read',
-      title: 'Read a book',
-      steps: [{ name: 'book', title: 'Choose a book', options: { search: books, index: 'books' } }],
-      run: ({ args }) => void log.push(`book.read ${args['book']}`),
-    }),
-  ]
+  class ThemeToggle extends Command {
+    static id = 'theme.toggle'
+    static title = 'Toggle the theme'
+    static keys = ['Mod+J']
+    run() {
+      log.push('theme.toggle')
+    }
+    undo() {
+      log.push('undo theme.toggle')
+    }
+  }
+
+  class GoSettings extends Command {
+    static id = 'go.settings'
+    static title = 'Go to settings'
+    static section = 'go-to'
+    static keys = ['Mod+Shift+S']
+    run() {
+      log.push('go.settings')
+    }
+  }
+
+  class PinNote extends Command {
+    static id = 'note.pin'
+    static title = 'Pin the note'
+    static keys = ['Mod+P']
+    static needs = ['note'] as const
+    run({ context }: Run<typeof PinNote>) {
+      log.push(`note.pin ${context.note}`)
+    }
+  }
+
+  class LabelColor extends Command {
+    static id = 'label.color'
+    static title = 'Choose a label color'
+    static aliases = ['paint']
+    static steps = [
+      { name: 'color', title: 'Choose a color', options: colors, preview: true },
+    ] as const
+    run({ args }: Run<typeof LabelColor>) {
+      log.push(`label.color ${args.color}`)
+    }
+  }
+
+  class ReadBook extends Command {
+    static id = 'book.read'
+    static title = 'Read a book'
+    static steps = [
+      { name: 'book', title: 'Choose a book', options: { search: books, index: 'books' } },
+    ] as const
+    run({ args }: Run<typeof ReadBook>) {
+      log.push(`book.read ${args.book}`)
+    }
+  }
+
+  return new CommandRegistry([ThemeToggle, GoSettings, PinNote, LabelColor, ReadBook])
 }
 
 /** The conformance app on the fake command server, and a client for it. */

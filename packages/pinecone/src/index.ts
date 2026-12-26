@@ -76,6 +76,89 @@ interface Match {
   metadata?: Record<string, unknown>
 }
 
+type Send = typeof fetch
+
+interface Raw {
+  matches?: Match[]
+  message?: string
+}
+
+function assertSupported(query: SearchQuery): void {
+  if (query.facets?.length) throw SearchError.unsupported(NAME, 'facets')
+  if (query.sort?.length) throw SearchError.unsupported(NAME, 'sort')
+}
+
+/**
+ * The vector of the typed words. It is not an `async` function: the refusal is thrown in the
+ * tick of the call, and `embed` is called in that tick, as before the health refactor.
+ */
+function embedded(query: SearchQuery, embed: Embed | undefined): Promise<number[]> {
+  if (!embed || query.q === '') throw SearchError.unsupported(NAME, 'text')
+  return embed(query.q)
+}
+
+/**
+ * Sends a request. `build` makes the URL and the body: it runs in the `try`, so a body or an
+ * index name that cannot be written gives a `network` error, as before the health refactor.
+ */
+async function post(
+  send: Send,
+  build: () => { url: string; init: RequestInit },
+  signal: AbortSignal | undefined,
+): Promise<Response> {
+  try {
+    const { url, init } = build()
+    return await send(url, { ...init, ...(signal ? { signal } : {}) })
+  } catch (cause) {
+    if (signal?.aborted) throw cause
+    throw new SearchError('network', 'pinecone: the request failed.', { provider: NAME, cause })
+  }
+}
+
+function parseRaw(text: string): Raw | undefined {
+  try {
+    return JSON.parse(text) as Raw | undefined
+  } catch {
+    return undefined
+  }
+}
+
+async function readBody(response: Response): Promise<Raw | undefined> {
+  const text = await response.text()
+  const raw = parseRaw(text)
+  if (response.ok) return raw
+  throw new SearchError(
+    SearchError.kindOf(response.status),
+    `pinecone: ${raw?.message ?? (text || `HTTP ${response.status}`)}`,
+    { provider: NAME, status: response.status, raw: raw ?? text },
+  )
+}
+
+function toResult<T extends Doc>(
+  raw: Raw | undefined,
+  page: number,
+  perPage: number,
+): SearchResult<T> {
+  const matches = raw?.matches ?? []
+  return {
+    hits: matches.slice((page - 1) * perPage, page * perPage).map(match => ({
+      id: match.id,
+      document: { ...match.metadata, id: match.id } as unknown as T,
+      score: match.score ?? null,
+      highlights: {},
+      raw: match,
+    })),
+    // Pinecone gives the nearest matches, not a count.
+    total: matches.length,
+    totalExact: false,
+    page,
+    perPage,
+    facets: {},
+    tookMs: null,
+    raw,
+  }
+}
+
 export function pinecone(options: PineconeOptions): SearchProvider {
   const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args))
   const base = options.baseUrl.replace(/\/$/, '')
@@ -84,13 +167,9 @@ export function pinecone(options: PineconeOptions): SearchProvider {
     index: string,
     query: SearchQuery,
   ): Promise<SearchResult<T>> {
-    if (query.facets?.length) throw SearchError.unsupported(NAME, 'facets')
-    if (query.sort?.length) throw SearchError.unsupported(NAME, 'sort')
-    let vector = query.semantic?.vector
-    if (!vector) {
-      if (!options.embed || query.q === '') throw SearchError.unsupported(NAME, 'text')
-      vector = await options.embed(query.q)
-    }
+    assertSupported(query)
+    // With a given vector there is no `await`: the request goes out in this tick.
+    const vector = query.semantic?.vector || (await embedded(query, options.embed))
     const page = query.page ?? 1
     const perPage = query.perPage ?? 20
     // shortcut: Pinecone has no offset, so page n asks for n pages of matches. topK is at most 10000.
@@ -100,52 +179,19 @@ export function pinecone(options: PineconeOptions): SearchProvider {
       includeMetadata: true,
       ...(query.filter ? { filter: pineconeFilter(query.filter) } : {}),
     }
-    let response: Response
-    try {
-      response = await send(`${base}/${encodeURIComponent(index)}/query`, {
+    const build = () => ({
+      url: `${base}/${encodeURIComponent(index)}/query`,
+      init: {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-Pinecone-Api-Version': options.apiVersion ?? '2026-07',
         },
         body: JSON.stringify(payload),
-        ...(query.signal ? { signal: query.signal } : {}),
-      })
-    } catch (cause) {
-      if (query.signal?.aborted) throw cause
-      throw new SearchError('network', 'pinecone: the request failed.', { provider: NAME, cause })
-    }
-    const text = await response.text()
-    let raw: { matches?: Match[]; message?: string } | undefined
-    try {
-      raw = JSON.parse(text) as typeof raw
-    } catch {
-      raw = undefined
-    }
-    if (!response.ok)
-      throw new SearchError(
-        SearchError.kindOf(response.status),
-        `pinecone: ${raw?.message ?? (text || `HTTP ${response.status}`)}`,
-        { provider: NAME, status: response.status, raw: raw ?? text },
-      )
-    const matches = raw?.matches ?? []
-    return {
-      hits: matches.slice((page - 1) * perPage, page * perPage).map(match => ({
-        id: match.id,
-        document: { ...match.metadata, id: match.id } as unknown as T,
-        score: match.score ?? null,
-        highlights: {},
-        raw: match,
-      })),
-      // Pinecone gives the nearest matches, not a count.
-      total: matches.length,
-      totalExact: false,
-      page,
-      perPage,
-      facets: {},
-      tookMs: null,
-      raw,
-    }
+      },
+    })
+    const response = await post(send, build, query.signal ?? undefined)
+    return toResult<T>(await readBody(response), page, perPage)
   }
 
   return {

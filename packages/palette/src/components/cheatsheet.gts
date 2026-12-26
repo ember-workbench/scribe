@@ -1,15 +1,18 @@
 import Component from '@glimmer/component'
+import { setOwner } from '@ember/owner'
+import type Owner from '@ember/owner'
 import { Kbd } from '@ember-joinery/ember'
-import { available, type Command } from '../command.ts'
+import { available, type CommandInstance } from '../command.ts'
 import { contexts as pageContexts, type ContextRegistry } from '../context.ts'
 import { keyLabels } from '../keys.ts'
-import { SECTIONS, type Section } from '../machine.ts'
+import { SECTIONS, type PaletteMachine, type Section } from '../machine.ts'
 import { sectionTitle, translate } from '../i18n.ts'
 import { messages } from '../messages.ts'
 
 export interface CheatsheetSignature {
   Args: {
-    commands: readonly Command[]
+    /** The palette: its local commands and the commands of its server catalog. */
+    palette: PaletteMachine
     contexts?: ContextRegistry
     /** More sections, as for the palette. */
     sections?: readonly Section[]
@@ -26,14 +29,19 @@ interface Row {
 
 /** The cheatsheet: the keys of the commands that the current page allows, by section. */
 export default class Cheatsheet extends Component<CheatsheetSignature> {
+  constructor(owner: Owner, args: CheatsheetSignature['Args']) {
+    super(owner, args)
+    args.palette.adopt(command => setOwner(command, owner))
+  }
+
   get groups(): { title: string; rows: Row[] }[] {
     const context = (this.args.contexts ?? pageContexts).contextFor(document.activeElement)
     const known = new Map(SECTIONS.map(section => [section.id, section]))
     for (const section of this.args.sections ?? []) known.set(section.id, section)
-    const commands = this.args.commands.filter(
+    const commands = this.args.palette.allCommands.filter(
       command => command.keys?.length && !command.surface && available(command, context),
     )
-    const sectionOf = (command: Command) =>
+    const sectionOf = (command: CommandInstance) =>
       command.section ?? (command.needs?.length ? 'page' : 'app')
     return [...known.values()]
       .sort((a, b) => a.rank - b.rank)

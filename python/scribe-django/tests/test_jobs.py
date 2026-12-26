@@ -3,7 +3,7 @@ import types
 
 import pytest
 
-from scribe_django._core.commands import Registry
+from scribe_django._core.commands import Command, Registry
 from scribe_django._core.jobs import execute
 from scribe_django._core.log import Run
 from scribe_django.jobs import CeleryJobs
@@ -14,16 +14,24 @@ from scribe_django.store import DjangoStore
 def jobs_registry():
     registry = Registry()
 
-    @registry.command("count", "Count")
-    def count(ctx):
-        yield 0.25
-        yield 0.75
-        return {"count": ctx.args["n"]}
+    @registry.register
+    class Count(Command):
+        id = "count"
+        title = "Count"
 
-    @registry.command("broken", "Broken")
-    def broken(ctx):
-        yield 0.1
-        raise RuntimeError("boom")
+        def run(self, ctx):
+            yield 0.25
+            yield 0.75
+            return {"count": ctx.args["n"]}
+
+    @registry.register
+    class Broken(Command):
+        id = "broken"
+        title = "Broken"
+
+        def run(self, ctx):
+            yield 0.1
+            raise RuntimeError("boom")
 
     return registry
 

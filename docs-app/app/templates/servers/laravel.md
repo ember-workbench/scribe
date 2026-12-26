@@ -27,7 +27,8 @@ Scribe has no authentication. It gets the user from `$request->user()`. To chang
 ## Commands
 
 A command is a class that extends `Scribe\Laravel\Command`. Register each class in a service
-provider with `Scribe::commands()`.
+provider with `Scribe::commands()`. `Scribe::commands()` refuses an id that the protocol does not
+allow, a second class with the same id and a class with no title.
 
 ```php
 use Scribe\Laravel\Command;

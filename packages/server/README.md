@@ -6,27 +6,41 @@ adapters `@scribe-ts/express`, `@scribe-ts/fastify`, `@scribe-ts/hono` and `@scr
 call its `fetch`.
 
 ```ts
-import { createServer, defineCommand, memoryStore, record } from '@scribe-ts/server'
+import {
+  Command,
+  CommandRegistry,
+  createServer,
+  memoryStore,
+  record,
+  type RunContext,
+} from '@scribe-ts/server'
+
+class RenameNote extends Command {
+  static id = 'note.rename'
+  static title = 'Rename the note'
+  static needs = ['note'] as const
+  // The `arguments` of the catalog. (`static arguments` collides with Function.arguments.)
+  static schema = { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] }
+  static undoable = true
+
+  declare notes: Notes // from the create function of the registry
+
+  async run({ args, context, checkVersion }: RunContext<typeof RenameNote>) {
+    const before = await this.notes.find(context.note)
+    checkVersion('note', before) // If-Match: a newer record gives 409 stale
+    const after = await this.notes.update(before, { title: args['title'] })
+    record('note', before, after) // the change row of the log (ADR 0010)
+  }
+}
 
 export const server = createServer({
   store: memoryStore(), // or postgresStore(pool)
   user: request => currentUser(request), // the host gives the user (ADR 0012)
   reverters: { note: { find, put, remove } }, // undo and redo write through the host code
-  commands: [
-    defineCommand({
-      id: 'note.rename',
-      title: 'Rename the note',
-      needs: ['note'],
-      arguments: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
-      undoable: true,
-      run: async ({ args, context, checkVersion }) => {
-        const before = await notes.find(context.note)
-        checkVersion('note', before) // If-Match: a newer record gives 409 stale
-        const after = await notes.update(before, { title: args.title })
-        record('note', before, after) // the change row of the log (ADR 0010)
-      },
-    }),
-  ],
+  // A new instance for each call. The registry refuses a bad id and a second class with the same id.
+  commands: new CommandRegistry([RenameNote], {
+    create: command => Object.assign(new command(), { notes }),
+  }),
 })
 ```
 
@@ -34,7 +48,7 @@ export const server = createServer({
 
 - The catalog, step options in pages, runs, and the policy hook `allowed(user, context)`.
 - JSON Schema checks of the arguments with Ajv (draft 2020-12).
-- Jobs: a command with `job` (an async generator that yields the progress) answers 202. The
+- Jobs: a command with a `job` method (an async generator that yields the progress) answers 202. The
   option `jobs: 'poll'` moves a job one step for each GET of the run. Use it in a serverless
   function, where work after the answer can stop. The runs are in the memory of the process.
 - The command log: `record(model, before, after)` next to each write of the host. `before` is

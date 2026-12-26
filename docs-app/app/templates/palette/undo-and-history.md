@@ -22,7 +22,7 @@ export const palette = new PaletteMachine({
 
 After a run, the palette adds entries to the stack:
 
-- A local command with an `undo` function adds a local part. `undo` gets the return value of
+- A local command with an `undo` method adds a local part. `undo` gets the return value of
   `run` and the context. Redo calls `run` again.
 - An `undoable` server command adds a server part when the run has a scope and a log number.
 - Parts of the same user action have the same `group` and make one entry.

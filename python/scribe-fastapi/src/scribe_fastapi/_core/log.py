@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -122,6 +122,10 @@ class Store(Protocol):
         """The log rows of one history entry, oldest first, with their changes in order."""
         ...
 
+    def groups(self, keys: list[str]) -> dict[str, list[LoggedCommand]]:
+        """The log rows of more than one history entry, by key, as `group` gives them."""
+        ...
+
     def save_group(self, key: str, undone: bool, changes: list[Change]) -> None: ...
 
     def current_version(self, label: str, object_id: str) -> int | None:
@@ -143,6 +147,7 @@ class Store(Protocol):
     def save_run(self, run: Run) -> None: ...
 
 
+@dataclass(eq=False, repr=False)
 class OpenCommand:
     """A command that is open while a write runs. `record()` adds its changes to it.
 
@@ -150,26 +155,16 @@ class OpenCommand:
     that changes nothing makes no log row.
     """
 
-    def __init__(
-        self,
-        store: Store,
-        *,
-        command: str,
-        scope: str,
-        actor: str,
-        group: str | None = None,
-        client_id: str | None = None,
-        if_match: int | None = None,
-    ):
-        self.store = store
-        self.command = command
-        self.scope = scope
-        self.actor = actor
-        self.group = group
-        self.client_id = client_id
-        self.if_match = if_match
-        self.seq: int | None = None
-        self._log: Any = None
+    store: Store
+    _: KW_ONLY
+    command: str
+    scope: str
+    actor: str
+    group: str | None = None
+    client_id: str | None = None
+    if_match: int | None = None
+    seq: int | None = field(default=None, init=False)
+    _log: Any = field(default=None, init=False)
 
     def add(self, change: Change) -> None:
         if self._log is None:

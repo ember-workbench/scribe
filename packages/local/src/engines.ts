@@ -57,17 +57,42 @@ export const ORAMA_FEATURES: readonly Feature[] = [
   'hybrid',
 ]
 
+type Fields = Record<string, unknown>
+
+/**
+ * The copy of a document that Orama gets. Orama refuses the full index when a text field is not
+ * text or a vector is null. So a value that is not text goes in as text, as in MiniSearch, and
+ * an empty value stays out.
+ */
+function oramaDoc(doc: Doc, { searchable, vector }: IndexSource['schema']): Fields {
+  const copy: Fields = { ...doc }
+  for (const field of searchable) {
+    if (copy[field] === undefined || copy[field] === null) delete copy[field]
+    else copy[field] = String(copy[field])
+  }
+  if (vector && !Array.isArray(copy[vector])) delete copy[vector]
+  return copy
+}
+
+/** The length of the vectors, from the first document that has one. */
+function dimensionsOf({ docs, schema: { vector } }: IndexSource): number {
+  if (!vector) return 0
+  const vectors = docs.map(doc => (doc as unknown as Fields)[vector])
+  return vectors.find(Array.isArray)?.length ?? 0
+}
+
 export function oramaEngine(source: IndexSource): Engine {
   const vector = source.schema.vector
-  const first = source.docs[0] as unknown as Record<string, unknown> | undefined
-  const dimensions = vector && Array.isArray(first?.[vector]) ? first[vector].length : 0
+  const dimensions = dimensionsOf(source)
   const schema: Record<string, SearchableType> = Object.fromEntries(
     source.schema.searchable.map(field => [field, 'string' as const]),
   )
   if (vector && dimensions > 0) schema[vector] = `vector[${dimensions}]`
   const db: AnyOrama = create({ schema })
   // Orama sets the vectors of its stored documents to null in results, so it gets copies.
-  const ready = Promise.resolve(insertMultiple(db, source.docs.map(doc => ({ ...doc })) as never[]))
+  const ready = Promise.resolve(
+    insertMultiple(db, source.docs.map(doc => oramaDoc(doc, source.schema)) as never[]),
+  )
   const limit = source.docs.length
 
   return {
@@ -76,7 +101,8 @@ export function oramaEngine(source: IndexSource): Engine {
       const terms = words(q)
       const tolerance = typo ? 1 : 0
       const text = {
-        term: q,
+        // A query with no word gives all documents, as an empty query does.
+        term: terms.length === 0 ? '' : q,
         properties: fields,
         boost: weights(fields),
         tolerance,

@@ -48,6 +48,13 @@ it('refuses a bad query, operator or page', function (array $query, string $poin
     'no q' => [['filter' => null], '/q'],
     'an operator' => [['q' => '', 'filter' => ['field' => 'genre', 'op' => 'like', 'value' => 'x']], '/filter/op'],
     'in without a list' => [['q' => '', 'filter' => ['field' => 'genre', 'op' => 'in', 'value' => 'x']], '/filter/value'],
+    'eq with a list' => [['q' => '', 'filter' => ['field' => 'genre', 'op' => 'eq', 'value' => ['x']]], '/filter/value'],
+    'eq with an object' => [['q' => '', 'filter' => ['field' => 'genre', 'op' => 'eq', 'value' => ['a' => 1]]], '/filter/value'],
+    'in with a nested list' => [['q' => '', 'filter' => ['field' => 'genre', 'op' => 'in', 'value' => [['x']]]], '/filter/value'],
+    'a value with a null character' => [['q' => '', 'filter' => ['field' => 'genre', 'op' => 'eq', 'value' => "x\0"]], '/filter/value'],
+    'a list with a null character' => [['q' => '', 'filter' => ['field' => 'genre', 'op' => 'in', 'value' => ['x', "x\0"]]], '/filter/value'],
+    'an and that is no list' => [['q' => '', 'filter' => ['and' => 'x', 'field' => 'genre', 'op' => 'eq', 'value' => 'x']], '/filter/and'],
+    'an or that is no list' => [['q' => '', 'filter' => ['or' => ['field' => 'genre']]], '/filter/or'],
     'page 0' => [['q' => '', 'page' => 0], '/page'],
     'perPage 251' => [['q' => '', 'perPage' => 251], '/perPage'],
 ]);

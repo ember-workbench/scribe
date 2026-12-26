@@ -49,13 +49,13 @@ RSpec.describe "The log, undo and redo", type: :request do
   end
 
   it "checks If-Match, and answers 409 stale with the actor, seq and version" do
-    first = run_command("note.rename", { title: "Alpha 2" }, { note: "1" }, headers: { "If-Match" => "1" })
+    first = run_command("note.rename", { title: "Alpha 2" }, { note: "1" }, headers: { "If-Match" => "1" }, user: "bob")
     expect(first.status).to eq(201)
     seq = first.headers["X-Command-Seq"].to_i
-    run_command("note.rename", { title: "Alpha 3" }, { note: "1" }, headers: { "If-Match" => 'W/"1"' }, user: "bob")
+    run_command("note.rename", { title: "Alpha 3" }, { note: "1" }, headers: { "If-Match" => 'W/"1"' })
     expect(last_response.status).to eq(409)
     expect(json["errors"].first).to include(
-      "code" => "stale", "meta" => { "actor" => { "id" => "ada" }, "seq" => seq, "version" => 2 }
+      "code" => "stale", "meta" => { "actor" => { "id" => "bob" }, "seq" => seq, "version" => 2 }
     )
     expect(titles("alpha")).to eq(["Alpha 2"])
   end
@@ -176,6 +176,9 @@ RSpec.describe "The log, undo and redo", type: :request do
   describe "the policy hook of an undo and a redo" do
     let(:seen) { [] }
     let(:client) { { "X-Command-Client-Id" => uuid(4) } }
+
+    # Each user reads the history of all users, so only the hook of the command refuses.
+    before { allow(Scribe.config).to receive(:reads_all_history).and_return(->(_user, _scope) { true }) }
 
     # A user can only rename the own note: 1 is the note of Ada, 2 is the note of Bob.
     def own_notes_only

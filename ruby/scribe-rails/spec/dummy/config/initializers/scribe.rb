@@ -7,6 +7,7 @@ Scribe.configure do |config|
     NoteCommands::NavHome NoteCommands::CreateNote NoteCommands::RenameNote NoteCommands::DeleteNote
     NoteCommands::OpenNote NoteCommands::ExportNotes NoteCommands::PurgeNotes
   ]
+  config.reads_all_history = ->(user, scope) { user == "ada" || scope == "team:1" }
   config.tokens = {
     keys: {
       typesense: "conformance-typesense-key",

@@ -52,6 +52,7 @@ module NoteCommands
     title "Delete the note"
     needs :note
     undoable
+    allowed { |user, context| !(user == "bob" && context["note"] == "3") }
 
     def call
       note = Note.find(context["note"])

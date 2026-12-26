@@ -74,30 +74,53 @@ module Scribe
     def check_version!(instance, if_match)
       return if if_match.nil? || instance.version == if_match
 
-      raise Stale.new(stale_meta(instance.class.model_name.singular, instance.id.to_s, instance.version))
+      raise stale(instance.class.model_name.singular, instance.id.to_s, instance.version)
     end
 
-    def stale_meta(model, record_id, version)
-      actor, seq = Change.joins(:log_entry).where(model: model, record_id: record_id)
-                         .order("scribe_log_entries.id DESC").pick("scribe_log_entries.actor_id", "scribe_log_entries.seq")
-      { actor: actor && { id: actor }, seq: seq, version: version }
+    # The error of a record that changed, with the last logged write of the record.
+    def stale(model, record_id, version, title = "The record changed")
+      actor, seq, scope = Change.joins(:log_entry).where(model: model, record_id: record_id)
+                                .order("scribe_log_entries.id DESC")
+                                .pick("scribe_log_entries.actor_id", "scribe_log_entries.seq", "scribe_log_entries.scope")
+      Stale.new({ actor: actor && { id: actor }, seq: seq, version: version }, title, scope: scope)
     end
 
     # One page of the history entries of a scope, newest first. Gives the entries and true when
-    # a next page exists.
-    def history(scope, start, size)
-      keys = LogEntry.where(scope: scope).group(:entry_key).order(Arel.sql("MAX(seq) DESC"))
-                     .offset(start).limit(size + 1).pluck(:entry_key)
+    # a next page exists. With a `HistoryReader`, the page has only the log rows that its user may
+    # read (ADR 0019). With no reader, it has all of them: the caller makes its own check.
+    def history(scope, start, size, reader = nil)
+      rows = readable_rows(scope, reader)
+      keys = rows.group(:entry_key).order(Arel.sql("MAX(seq) DESC")).offset(start).limit(size + 1).pluck(:entry_key)
       page = keys.first(size)
       members = LogEntry.where(entry_key: page).includes(:change_rows).order(:id).group_by(&:entry_key)
-      [page.map { |key| entry(key, members.fetch(key)) }, keys.size > size]
+      [page.filter_map { |key| readable_entry(key, members.fetch(key), reader) }, keys.size > size]
     end
+
+    # The log rows of a scope that count for the pages of the reader.
+    def readable_rows(scope, reader)
+      rows = LogEntry.where(scope: scope)
+      return rows if reader.nil? || reader.all?(scope)
+
+      reader.actor ? rows.where(actor_id: reader.actor) : rows.none
+    end
+    private_class_method :readable_rows
+
+    # The entry with the log rows that the reader may read, or nil. The check of each row comes
+    # after the query of the keys: a group can have rows in more than one scope, and another user
+    # can add a row at any time.
+    def readable_entry(key, members, reader)
+      rows = reader ? reader.readable(members) : members
+      entry(key, rows, whole: rows.size == members.size) if rows.any?
+    end
+    private_class_method :readable_entry
 
     def members(key) = LogEntry.where(entry_key: key).includes(:change_rows).order(:id).to_a
 
-    def entry(key, members = members(key))
-      { type: "history-entries", id: key,
-        attributes: entry_attributes(members.last, members.flat_map(&:change_rows)) }
+    # The entry of some log rows. `whole` is false when the user may not read each of its rows.
+    def entry(key, rows, whole: true)
+      attributes = entry_attributes(rows.last, rows.flat_map(&:change_rows))
+      attributes[:undoable] &&= whole
+      { type: "history-entries", id: key, attributes: attributes }
     end
 
     # The attributes of an entry, from its last log row and all its changes.
@@ -143,7 +166,7 @@ module Scribe
         changes = members.flat_map(&:change_rows)
         versions = undo ? revert_all(changes) : redo_all(changes, last.undo_versions || {})
         LogEntry.where(entry_key: key).update_all(undone: undo, undo_versions: versions)
-        entry(key)
+        entry(key, members(key))
       end
     end
 
@@ -179,7 +202,7 @@ module Scribe
       return unless change
 
       version = Scribe.config.reverter_for(change).version(change.record_id)
-      raise Stale.new(stale_meta(change.model, change.record_id, version), "A record changed after this entry")
+      raise stale(change.model, change.record_id, version, "A record changed after this entry")
     end
   end
 end

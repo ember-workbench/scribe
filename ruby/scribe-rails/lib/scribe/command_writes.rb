@@ -55,7 +55,7 @@ module Scribe
     rescue HttpError => e
       scribe_render_errors(e)
     rescue Stale => e
-      scribe_render_errors(e.to_http)
+      scribe_render_errors(e.to_http(HistoryReader.new(Scribe.config.current_user.call(self))))
     end
 
     # The host can have a transaction open. With the savepoint, the rollback works there too.

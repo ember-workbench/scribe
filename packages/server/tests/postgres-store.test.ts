@@ -76,5 +76,21 @@ describe('postgresStore', () => {
     expect(await store.members('a:1/2')).toMatchObject([{ ...entry, seq: 2, clientId: null }])
   })
 
+  it('counts only the log rows of one user for a page, also a row of 1.x with a number as the id', async () => {
+    const entry = { command: 'x', scope: 'a:1', group: null, clientId: null, changes: [] }
+    // The type of the actor has a text as the id. Version 1.x kept the id as the app gave it.
+    for (const id of ['2', 1, null, '1', '2', '1']) {
+      const tx = await store.open()
+      await tx.append({ ...entry, actor: id === null ? null : { id: id as string } })
+      await tx.commit()
+    }
+    expect(await store.historyPage('a:1', 0, 2, '1')).toEqual({
+      keys: ['a:1/6', 'a:1/4'],
+      more: true,
+    })
+    expect(await store.historyPage('a:1', 2, 2, '1')).toEqual({ keys: ['a:1/2'], more: false })
+    expect((await store.historyPage('a:1', 0, 9)).keys).toHaveLength(6)
+  })
+
   for (const testCase of commandCases()) it(testCase.name, () => testCase.run(client))
 })

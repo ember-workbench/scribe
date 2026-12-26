@@ -71,9 +71,12 @@ export function scribeWrites(server: ScribeServer): RequestHandler {
  * `HttpError` with its status. Put it after the routes. Other errors go to the next handler.
  */
 export function scribeErrors(server: ScribeServer): ErrorRequestHandler {
-  return (caught, _req: Request, res, next) => {
+  return (caught, req: Request, res, next) => {
     if (!(caught instanceof StaleError || caught instanceof HttpError)) return next(caught)
-    server.toResponse(caught).then(response => send(res, response, next), next)
+    // The error names the last writer only to a user that may read the write, so it needs the user.
+    toWebRequest(req, req.originalUrl, '')
+      .then(request => server.toResponse(caught, request))
+      .then(response => send(res, response, next), next)
   }
 }
 

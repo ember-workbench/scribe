@@ -20,7 +20,7 @@ describe('scribeWrites (Fastify)', () => {
     const server = createServer({
       commands: new CommandRegistry(),
       store: memoryStore(),
-      user: () => ({ id: 'ada' }),
+      user: ({ headers }) => ({ id: headers.get('x-user') ?? 'ada' }),
       reverters: {
         note: {
           find: id => rows.get(id) ?? null,
@@ -59,6 +59,10 @@ describe('scribeWrites (Fastify)', () => {
     expect(stale.statusCode).toBe(409)
     expect(stale.json()).toMatchObject({
       errors: [{ code: 'stale', meta: { actor: { id: 'ada' }, seq: 1, version: 2 } }],
+    })
+    const other = await patch('Alpha 3', { 'if-match': '1', 'x-user': 'bob' })
+    expect(other.json()).toMatchObject({
+      errors: [{ code: 'stale', meta: { actor: null, seq: null, version: 2 } }],
     })
     await app.close()
   })

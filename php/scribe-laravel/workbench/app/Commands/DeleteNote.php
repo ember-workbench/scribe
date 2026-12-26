@@ -18,6 +18,11 @@ final class DeleteNote extends NoteCommand
 
     public bool $undoable = true;
 
+    public function allowed(mixed $user, array $context): bool
+    {
+        return ! ($user?->getAuthIdentifier() === 'bob' && ($context['note'] ?? null) === '3');
+    }
+
     public function handle(Invocation $run): mixed
     {
         $note = Note::query()->findOrFail($run->context['note']);

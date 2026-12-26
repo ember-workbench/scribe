@@ -100,19 +100,10 @@ final class Journal
         ];
     }
 
-    /**
-     * The `meta` of a 409 `stale` answer: the user and seq of the last logged write of the
-     * record, and its version now.
-     */
-    public function staleMeta(string $model, string $id, ?int $version): array
+    /** The last logged write of a record, for a 409 `stale` answer. */
+    public function lastWrite(string $model, string $id): ?LoggedCommand
     {
-        $last = LoggedChange::query()->with('command')->where('model', $model)->where('object_id', $id)->latest('id')->first();
-
-        return [
-            'actor' => $last?->command->actor === null ? null : ['id' => $last->command->actor],
-            'seq' => $last?->command->seq,
-            'version' => $version,
-        ];
+        return LoggedChange::query()->with('command')->where('model', $model)->where('object_id', $id)->latest('id')->first()?->command;
     }
 
     private function close(): void

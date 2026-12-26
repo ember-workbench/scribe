@@ -11,7 +11,7 @@ import {
 import { MEDIA_TYPE } from '@scribe-ts/protocol'
 import { ensure, ensureEqual } from './check'
 import type { ConformanceClient, ConformanceResponse, Json } from './client'
-import { at } from './command-cases'
+import { at } from './command-requests'
 
 /**
  * A `SearchProvider` on the search endpoint of a command server (`POST /search-results`). The

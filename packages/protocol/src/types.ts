@@ -111,7 +111,7 @@ export interface Change {
 }
 
 export interface HistoryEntryAttributes {
-  /** The highest sequence number of the group. */
+  /** The highest sequence number of the log rows that the user may read. */
   seq: number
   command: string
   scope: string
@@ -119,8 +119,12 @@ export interface HistoryEntryAttributes {
   actor: { id: string; name?: string } | null
   createdAt: string
   undone: boolean
-  /** True when an undo is possible now: each record is still at its `versionAfter`. */
+  /**
+   * True when an undo is possible now: the user may read each log row of the entry, and each
+   * record is still at its `versionAfter`.
+   */
   undoable: boolean
+  /** The changes of the log rows that the user may read (docs/protocol.md). */
   changes: Change[]
 }
 export type HistoryEntryResource = ResourceObject<'history-entries', HistoryEntryAttributes>
@@ -167,7 +171,10 @@ export const ERROR_CODES = [
 export type ErrorCode = (typeof ERROR_CODES)[number]
 
 export interface StaleMeta {
-  /** The user who made the newer version, or null for a write outside the log. */
+  /**
+   * The user who made the newer version. It is null for a write outside the log, and when the user
+   * of the request may not read that log row. Then `seq` is null too.
+   */
   actor: { id: string; name?: string } | null
   seq: number | null
   version: number | null

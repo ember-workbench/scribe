@@ -33,7 +33,7 @@ final class RunController
         $id = is_string($attributes->command ?? null) ? $attributes->command : '';
         $command = $this->scribe->command($id) ?? throw ScribeException::notFound("Command {$id}");
         $contextObject = is_object($attributes->context ?? null) ? $attributes->context : new stdClass;
-        $context = array_map(fn ($value) => is_scalar($value) ? (string) $value : '', (array) $contextObject);
+        $context = CommandRun::strings($contextObject);
         $arguments = $attributes->arguments ?? new stdClass;
         $user = $this->scribe->user($request);
 
@@ -107,10 +107,15 @@ final class RunController
         return JsonApi::response($run->status === 'queued' ? 202 : 201, ['data' => $run->toJsonApi()], $run->seq);
     }
 
-    public function show(string $id): JsonResponse
+    /** A run of another user is the same as a run that does not exist. */
+    public function show(Request $request, string $id): JsonResponse
     {
+        $actor = $this->scribe->actorId($this->scribe->user($request));
         // The id column is a uuid on Postgres, and Postgres refuses another string with an error.
-        $run = (Str::isUuid($id) ? CommandRun::query()->find($id) : null) ?? throw ScribeException::notFound("Run {$id}");
+        $run = Str::isUuid($id) ? CommandRun::query()->where('actor', $actor)->find($id) : null;
+        if ($run === null) {
+            throw ScribeException::notFound("Run {$id}");
+        }
 
         return JsonApi::response(200, ['data' => $run->toJsonApi()]);
     }

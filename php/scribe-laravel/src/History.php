@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Scribe\Laravel;
 
+use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Scribe\Laravel\Models\CommandRun;
 use Scribe\Laravel\Models\LoggedChange;
 use Scribe\Laravel\Models\LoggedCommand;
 
@@ -34,13 +36,21 @@ final class History
         return [$entries, $rows->count() > $size];
     }
 
-    /** Undoes (or, with `$undo` false, redoes) all commands of an entry, and gives the entry. */
-    public function apply(string $entry, bool $undo): array
+    /**
+     * Undoes (or, with `$undo` false, redoes) all commands of an entry, and gives the entry. When
+     * `$allowed` gives false for a command of the entry, the answer is 403 and nothing changes.
+     *
+     * @param  (Closure(LoggedCommand): bool)|null  $allowed
+     */
+    public function apply(string $entry, bool $undo, ?Closure $allowed = null): array
     {
-        return DB::transaction(function () use ($entry, $undo) {
+        return DB::transaction(function () use ($entry, $undo, $allowed) {
             $members = $this->members($entry);
             if ($members->isEmpty()) {
                 throw ScribeException::notFound("History entry {$entry}");
+            }
+            if ($allowed !== null && ! $members->every(fn (LoggedCommand $log) => $allowed($log))) {
+                throw ScribeException::forbidden();
             }
             if ($members->first()->undone === $undo) {
                 throw ScribeException::make(409, 'not-writable', $undo ? 'The entry is already undone' : 'The entry is not undone');
@@ -51,6 +61,38 @@ final class History
 
             return $this->resource($this->members($entry));
         });
+    }
+
+    /**
+     * True when the policy hooks of the command let the user undo or redo it. A write of a host
+     * route can name a command that is not registered: it has no hook.
+     */
+    public function allows(mixed $user, LoggedCommand $log): bool
+    {
+        $command = $this->scribe->command($log->command);
+
+        return $command === null || $this->scribe->allows($user, $command, $this->policyContext($user, $log));
+    }
+
+    /**
+     * For a run of another user, the hooks get the context of that run. For an own run, they get
+     * an empty context, as in the catalog: the run already had this check, and the record can be
+     * gone now, for example after a delete. A write of a host route has no context.
+     *
+     * @return array<string, string>
+     */
+    private function policyContext(mixed $user, LoggedCommand $log): array
+    {
+        if ($log->client_id === null || $log->actor === $this->scribe->actorId($user)) {
+            return [];
+        }
+        $run = CommandRun::query()
+            ->where('actor', $log->actor)
+            ->where('client_id', $log->client_id)
+            ->where('command', $log->command)
+            ->first();
+
+        return $run === null ? [] : CommandRun::strings(json_decode($run->context));
     }
 
     /** @param  Collection<int, LoggedChange>  $changes */

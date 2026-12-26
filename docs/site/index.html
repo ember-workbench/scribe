@@ -35,277 +35,302 @@
       content="Scribe: search and a command palette for Ember. One search component, any provider, any back end."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.0.6/css/pico.min.css"
-    />
-    <!-- Code blocks are dark in both schemes, like an editor, so one theme. -->
-    <link
-      rel="stylesheet"
-      href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css"
-    />
+    <meta name="theme-color" content="#1b1c1e" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..500&family=Mona+Sans:wght@400..700&display=swap"
     />
-    <link rel="stylesheet" href="site.css" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
     <link rel="stylesheet" href="workbench-footer.css" />
     <link rel="stylesheet" href="workbench-works-on.css" />
+    <link rel="stylesheet" href="workbench-landing.css" />
+    <link rel="stylesheet" href="site.css" />
   </head>
   <body>
-    <nav class="site-nav" aria-label="Site">
-      <div class="container">
-        <ul>
-          <li class="brand">
-            <a href="https://joegaudet.com/" class="brand-link"
-              ><img src="logo.svg" alt="" width="28" height="28" /><strong>Scribe</strong></a
-            >
-          </li>
-        </ul>
-        <ul>
-          <li class="wide-only"><a href="#search">Search</a></li>
-          <li class="wide-only"><a href="#palette">Palette</a></li>
-          <li class="wide-only"><a href="#servers">Servers</a></li>
-          <li><a href="guide/">Guide</a></li>
-          <li class="wide-only"><a href="stories/">Stories</a></li>
-          <li><a href="https://github.com/ember-workbench/scribe">GitHub</a></li>
-        </ul>
-      </div>
-    </nav>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <!-- workbench-header: written by scripts/workbench-footer/footer.mjs; do not edit -->
+    <!-- prettier-ignore -->
+    <header class="wb-header">
+<div class="wb-bar">
+<a class="wb-home" href="https://ember-workbench.dev/" aria-label="Ember Workbench"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="26" height="26"><span>Ember Workbench</span></a>
+<a class="wb-tool" href="./"><img src="https://ember-workbench.dev/images/logos/scribe.svg" alt="" width="26" height="26">Scribe</a>
+<nav class="wb-nav" aria-label="Site">
+<ul>
+<li><a href="https://ember-workbench.dev/#tools">Tools</a></li>
+<li><a href="guide/">Guide</a></li>
+<li><a href="stories/">Stories</a></li>
+<li><a href="https://github.com/ember-workbench/scribe">GitHub</a></li>
+</ul>
+</nav>
+<a class="wb-search" data-workbench-search="header" href="https://ember-workbench.dev/?q=" aria-label="Search this site and the Workbench"><svg viewBox="0 0 22 22" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="9.5" cy="9.5" r="6.5"/><path d="M14.5 14.5 20 20"/></svg><span class="wb-search-label">Search</span><span class="wb-search-key" aria-hidden="true"></span></a>
+<details class="wb-menu">
+<summary>Menu</summary>
+<nav aria-label="Site menu">
+<ul>
+<li><a href="https://ember-workbench.dev/#tools">Tools</a></li>
+<li><a href="guide/">Guide</a></li>
+<li><a href="stories/">Stories</a></li>
+<li><a href="https://github.com/ember-workbench/scribe">GitHub</a></li>
+</ul>
+</nav>
+</details>
+</div>
+</header>
+    <!-- /workbench-header -->
 
-    <header class="hero-band">
-      <div class="container">
-        <div class="hero-copy">
-          <p class="eyebrow">Scribe</p>
-          <h1>
-            Search and a command palette
-            <span class="gradient-text">for Ember</span>.
-          </h1>
-          <p class="hero-sub">
+    <div class="wb-page" style="--a: #3b6fe0; --at: #93b0ee">
+      <header class="px top" id="top">
+        <h1>Search and a command palette for Ember</h1>
+        <div>
+          <p class="s2">
             One <code>&lt;Search&gt;</code> component with providers that you can change. A command
-            palette with steps, a preview pane, key bindings, undo and history. Command servers for
-            Rails, Django, FastAPI, Next.js, Node and Laravel, with one protocol and one conformance
-            suite.
+            palette with steps, a preview pane, key bindings, undo and history.
           </p>
-          <div class="hero-actions">
-            <a href="guide/" role="button">Read the guide</a>
-            <a href="https://github.com/ember-workbench/scribe" role="button" class="ghost"
-              >GitHub</a
-            >
+          <div class="actions">
+            <a class="b1" href="guide/">Read the guide</a
+            ><a class="b2" href="https://github.com/ember-workbench/scribe">GitHub</a>
           </div>
-          <div class="install" role="group" aria-label="Install command" tabindex="0">
-            <span class="prompt" aria-hidden="true">$</span>
-            <code>pnpm add @scribe-ts/core @scribe-ts/ember @scribe-ts/palette</code>
-          </div>
-          <div class="install" role="group" aria-label="Copy command" tabindex="0">
-            <span class="prompt" aria-hidden="true">$</span>
-            <code>npx @scribe-ts/cli add search</code>
-          </div>
-          <p class="install-note">
-            Install the packages, or copy the source in and own it. Ember 6.12 or later, Vite and
-            Embroider.
-          </p>
         </div>
+      </header>
+      <!-- prettier-ignore -->
+      <div class="stage" role="img" aria-label="An example app that uses Scribe. Each tag names a part."><div class="in14"><div class="fg" style="height:600px;"><div style="opacity:.38"><div class="a lr f0" style="left:0;top:0;bottom:0;width:200px;padding:16px 10px"><p class="q" style="margin:0;padding:0 10px 14px;font-size:15px">Alder and Finch</p><div class="r sb f3" style="height:33px;padding:0 10px;border-radius:8px;font-weight:600"><span>Orders</span><span class="m num" style="font-size:13px;font-weight:400">42</span></div><div class="r sb s" style="height:33px;padding:0 10px;border-radius:8px;"><span>Deliveries</span><span class="m num" style="font-size:13px;font-weight:400">6</span></div><div class="r sb s" style="height:33px;padding:0 10px;border-radius:8px;"><span>Customers</span><span class="m num" style="font-size:13px;font-weight:400"></span></div><div class="r sb s" style="height:33px;padding:0 10px;border-radius:8px;"><span>Stock</span><span class="m num" style="font-size:13px;font-weight:400"></span></div><div class="r sb s" style="height:33px;padding:0 10px;border-radius:8px;"><span>Approvals</span><span class="m num" style="font-size:13px;font-weight:400">3</span></div></div><div class="a" style="left:200px;right:0;top:0"><div class="r sb lb" style="height:58px;padding:0 18px;gap:14px"><h4 style="font-size:18px;letter-spacing:-.012em;white-space:nowrap">Orders</h4><span class="r" style="gap:8px"><span class="pb">New order</span></span></div><div class="g m" style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:32px;align-items:center;font-size:13px"><span>Order</span><span>Item</span><span>Status</span><span style="text-align:right">Total</span></div><div class="g lt f3" style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1042</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Oak dining table</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Harlow and Reyes</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d wa"></span>Cutting</span><span class="num" style="text-align:right">$4,850.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1041</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Ash bookcase</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Mina Okafor</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d vi"></span>Finishing</span><span class="num" style="text-align:right">$2,120.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1040</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Walnut sideboard</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Studio Pell</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d inf"></span>Approved</span><span class="num" style="text-align:right">$3,675.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1039</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Six dining chairs</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Harlow and Reyes</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d wa"></span>Cutting</span><span class="num" style="text-align:right">$2,940.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1038</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Cherry desk</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Tove Lindqvist</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d ok"></span>Shipped</span><span class="num" style="text-align:right">$1,980.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1037</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Maple bed frame</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Priya Nair</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d ok"></span>Shipped</span><span class="num" style="text-align:right">$2,460.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1036</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Oak bench</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Cedar Street Café</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d m"></span>Draft</span><span class="num" style="text-align:right">$640.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1035</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Kitchen island</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Devon Marsh</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d inf"></span>Approved</span><span class="num" style="text-align:right">$5,310.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1034</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Birch stools, four</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Mina Okafor</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d vi"></span>Finishing</span><span class="num" style="text-align:right">$880.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1033</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Oak shelf</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Studio Pell</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d ok"></span>Shipped</span><span class="num" style="text-align:right">$420.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1032</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Ash bed</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Tove Lindqvist</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d ok"></span>Shipped</span><span class="num" style="text-align:right">$2,310.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1031</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Walnut desk</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Priya Nair</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d ok"></span>Shipped</span><span class="num" style="text-align:right">$2,890.00</span></div><div class="g lt " style="grid-template-columns:52px minmax(0,1fr) 110px 90px;gap:0 10px;padding:0 18px;height:44px;align-items:center"><span class="m num">1030</span><span style="min-width:0;line-height:1.28"><span style="display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Pine dresser</span><span class="m" style="display:block;font-size:12.5px;white-space:nowrap">Devon Marsh</span></span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d ok"></span>Shipped</span><span class="num" style="text-align:right">$1,240.00</span></div></div></div><div class="a bx" style="left:110px;top:66px;width:820px;height:468px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--fl2),0 40px 90px -20px rgba(0,0,0,.6)"><div class="r lb" style="height:62px;padding:0 20px;gap:12px;font-size:19px"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" class="m" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg>oak<span style="display:block;width:2px;height:22px;background:var(--a);margin-left:-9px"></span></div>
+<div class="a lr" style="left:0;top:62px;bottom:46px;width:470px;padding:6px 10px"><p class="m" style="margin:0;padding:12px 14px 5px;font-size:13px">Orders</p><div class="r sb" style="height:44px;padding:0 14px;border-radius:9px;background:var(--f3)"><span><b class="q">Oak dining table</b> <span class="m">order 1042</span></span></div><div class="r sb" style="height:44px;padding:0 14px;border-radius:9px;"><span><b class="q">Oak bench</b> <span class="m">order 1036</span></span></div><p class="m" style="margin:0;padding:12px 14px 5px;font-size:13px">Commands</p><div class="r sb" style="height:44px;padding:0 14px;border-radius:9px;"><span><b class="q">Print the cut list</b> <span class="m">for order 1042</span></span><span class="r" style="gap:4px"><span class="mo" style="font-size:12px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--fl2);padding:1px 6px">⌘</span> <span class="mo" style="font-size:12px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--fl2);padding:1px 6px">P</span></span></div><div class="r sb" style="height:44px;padding:0 14px;border-radius:9px;"><span><b class="q">Assign to…</b> <span class="m">two steps</span></span><span class="r" style="gap:4px"><span class="mo" style="font-size:12px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--fl2);padding:1px 6px">A</span></span></div><div class="r sb" style="height:44px;padding:0 14px;border-radius:9px;"><span><b class="q">Put on hold</b> <span class="m">undo is open for 10 s</span></span><span class="r" style="gap:4px"><span class="mo" style="font-size:12px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--fl2);padding:1px 6px">H</span></span></div></div>
+<div class="a" style="left:470px;right:0;top:62px;bottom:46px;padding:22px 24px"><h4 style="font-size:19px">Oak dining table</h4><p class="m" style="margin:2px 0 16px">Harlow and Reyes</p><div class="g" style="grid-template-columns:96px 1fr;gap:10px 14px"><span class="m">Status</span><span class="r" style="gap:7px;font-size:14px;white-space:nowrap"><span class="d wa"></span>Cutting</span><span class="m">Total</span><span class="num">$4,850.00</span><span class="m">Delivery</span><span>Mon 11 Jan 2027</span></div><p class="s" style="margin:18px 0 0;line-height:1.55">“Use the quartersawn boards for the top.”</p></div>
+<div class="a r lt m" style="left:0;right:0;bottom:0;height:46px;padding:0 20px;gap:18px;font-size:13px"><span><span class="mo" style="font-size:12px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--fl2);padding:1px 6px">↵</span> Open</span><span><span class="mo" style="font-size:12px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--fl2);padding:1px 6px">⌘ ↵</span> New tab</span><span><span class="mo" style="font-size:12px;border-radius:5px;box-shadow:inset 0 0 0 1px var(--fl2);padding:1px 6px">esc</span> Close</span><span style="margin-left:auto">Results from Typesense</span></div></div></div><span class="tg tl_" style="top:73px;height:24px"><code>&lt;Search&gt;</code></span><span class="wire" style="left:192px;top:85px;width:118px"></span><span class="pin" style="left:306px;top:81px"></span><span class="tg tl_" style="top:171px;height:24px">provider</span><span class="wire" style="left:192px;top:183px;width:118px"></span><span class="pin" style="left:306px;top:179px"></span><span class="tg tl_" style="top:300px;height:24px">Command</span><span class="wire" style="left:192px;top:312px;width:118px"></span><span class="pin" style="left:306px;top:308px"></span><span class="tg tr_" style="top:122px;height:24px">preview pane</span><span class="wire" style="left:1132px;top:134px;width:116px"></span><span class="pin" style="left:1128px;top:130px"></span><span class="tg tr_" style="top:517px;height:24px">eight providers</span><span class="wire" style="left:1132px;top:529px;width:116px"></span><span class="pin" style="left:1128px;top:525px"></span></div></div>
 
-        <div class="live-demo">
-          <iframe
-            src="demo/"
-            title="The Scribe demo: search 212 books, and keep a shelf with the command palette"
-            loading="lazy"
-          ></iframe>
-          <p>
+      <main id="main">
+        <section id="demo" class="px scn">
+          <h2>
+            Search 212 books<a
+              class="section-link"
+              href="#demo"
+              aria-label="Link to “Search 212 books”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
             The live demo runs on a free Neon project with 212 public-domain books from Project
             Gutenberg. Change the provider, search by meaning, and press ⌘K. Each visitor has a
             shelf that you can undo. The shelves go empty each night.
           </p>
-        </div>
-      </div>
-    </header>
+          <div class="win live-demo">
+            <iframe
+              src="demo/"
+              title="The Scribe demo: search 212 books, and keep a shelf with the command palette"
+              loading="lazy"
+            ></iframe>
+          </div>
+        </section>
 
-    <main class="container">
-      <section id="search">
-        <p class="eyebrow">Search</p>
-        <h2>
-          One component, any provider<a
-            class="section-link"
-            href="#search"
-            aria-label="Link to “One component, any provider”"
-            >#</a
-          >
-        </h2>
-        <p>
-          <code>&lt;Search&gt;</code> yields its parts: the input, the results, the highlights, the
-          facets, the pages, and the empty and error states. The parts use Joinery components. Each
-          provider is one small package, so one line changes the search engine.
-        </p>
-        <pre><code class="language-handlebars">import { defineIndex, defineScribe } from '@scribe-ts/core'
-import { typesense } from '@scribe-ts/typesense'
-import { Search } from '@scribe-ts/ember'
+        <section id="search" class="px scn">
+          <div class="side">
+            <div>
+              <h2>
+                One component, any provider<a
+                  class="section-link"
+                  href="#search"
+                  aria-label="Link to “One component, any provider”"
+                  >#</a
+                >
+              </h2>
+              <p class="sub">
+                <code>&lt;Search&gt;</code> yields its parts: the input, the results, the
+                highlights, the facets, the pages, and the empty and error states. The parts use
+                Joinery components. Each provider is one small package, so one line changes the
+                search engine.
+              </p>
+              <p class="more1"><a href="guide/">Guide: search</a></p>
+            </div>
+            <div class="win">
+              <pre
+                class="cb"
+              ><i class="k">import</i> { defineIndex, defineScribe } <i class="k">from</i> <i class="t">'@scribe-ts/core'</i>
+<i class="k">import</i> { typesense } <i class="k">from</i> <i class="t">'@scribe-ts/typesense'</i>
+<i class="k">import</i> { Search } <i class="k">from</i> <i class="t">'@scribe-ts/ember'</i>
 
-const books = defineIndex&lt;Book&gt;()({
-  name: 'books',
-  searchable: ['title', 'author'],
-  facets: ['genre'],
+<i class="k">const</i> books = defineIndex<i class="f">&lt;Book</i>&gt;()({
+  name: <i class="t">'books'</i>,
+  searchable: [<i class="t">'title'</i>, <i class="t">'author'</i>],
+  facets: [<i class="t">'genre'</i>],
 })
-const scribe = defineScribe({ books: typesense({ url, key }) })
+<i class="k">const</i> scribe = defineScribe({ books: typesense({ url, key }) })
 
-&lt;template&gt;
-  &lt;Search @provider={{scribe.books}} @index={{books}} as |s|&gt;
-    &lt;s.Input placeholder="Search books" /&gt;
-    &lt;s.Facets @field="genre" @label="Genre" /&gt;
-    &lt;s.Results as |hit|&gt;
-      &lt;s.Hit&gt;&lt;s.Highlight @hit={{hit}} @field="title" /&gt;&lt;/s.Hit&gt;
-    &lt;/s.Results&gt;
-    &lt;s.Empty /&gt; &lt;s.Error /&gt; &lt;s.Pagination /&gt;
-  &lt;/Search&gt;
-&lt;/template&gt;</code></pre>
+<i class="f">&lt;template</i>&gt;
+  <i class="f">&lt;Search</i> <i class="f">@provider</i>={{scribe.books}} <i class="f">@index</i>={{books}} <i class="k">as</i> |s|&gt;
+    <i class="f">&lt;s.Input</i> placeholder=<i class="t">"Search books"</i> /&gt;
+    <i class="f">&lt;s.Facets</i> <i class="f">@field</i>=<i class="t">"genre"</i> <i class="f">@label</i>=<i class="t">"Genre"</i> /&gt;
+    <i class="f">&lt;s.Results</i> <i class="k">as</i> |hit|&gt;
+      <i class="f">&lt;s.Hit</i>&gt;<i class="f">&lt;s.Highlight</i> <i class="f">@hit</i>={{hit}} <i class="f">@field</i>=<i class="t">"title"</i> /&gt;<i class="f">&lt;/s.Hit</i>&gt;
+    <i class="f">&lt;/s.Results</i>&gt;
+    <i class="f">&lt;s.Empty</i> /&gt; <i class="f">&lt;s.Error</i> /&gt; <i class="f">&lt;s.Pagination</i> /&gt;
+  <i class="f">&lt;/Search</i>&gt;
+<i class="f">&lt;/template</i>&gt;</pre>
+            </div>
+          </div>
+        </section>
 
-        <p>
-          As with shadcn/ui, you can own the code. <code>npx @scribe-ts/cli add search</code> copies
-          the source of <code>&lt;Search&gt;</code>, its parts and its search state into your app,
-          so that you can change them. The copy still uses Joinery components and
-          <code>@scribe-ts/core</code>, and <code>SearchHarness</code> still tests it.
-        </p>
-        <div class="grid">
-          <figure>
-            <figcaption>Copy it in</figcaption>
-            <pre><code class="language-bash">$ npx @scribe-ts/cli add search
-Created app/scribe/search/index.ts
-Created app/scribe/search/components/search.gts
-Created app/scribe/search/search-resource.ts
-Created app/scribe/search/search-state.ts
-Created app/scribe/search/components/search-empty.gts
-Created app/scribe/search/i18n.ts
-Created app/scribe/search/message.ts
-Created app/scribe/search/messages.ts
-Created app/scribe/search/components/search-error.gts
-Created app/scribe/search/components/search-facets.gts
-Created app/scribe/search/components/search-highlight.gts
-Created app/scribe/search/components/search-hit.gts
-Created app/scribe/search/components/search-input.gts
-Created app/scribe/search/components/search-pagination.gts
-Created app/scribe/search/page-items.ts
-Created app/scribe/search/components/search-results.gts
-Created app/scribe/search/query-params.ts
-Created app/scribe/search/push-hits.ts</code></pre>
-          </figure>
-          <figure>
-            <figcaption>Your copy, tested by the same harness</figcaption>
-            <pre><code class="language-typescript">import { Search } from 'my-app/scribe/search'
-import { SearchHarness } from '@scribe-ts/test-support'
+        <section class="px scn" id="providers">
+          <div class="lft">
+            <div>
+              <h2>
+                Eight providers<a
+                  class="section-link"
+                  href="#providers"
+                  aria-label="Link to “Eight providers”"
+                  >#</a
+                >
+              </h2>
+              <p class="sub">
+                Each adapter passes one conformance suite, which CI runs against the real engines in
+                Docker. The demo above uses four providers on the same books.
+              </p>
+            </div>
+            <ul class="ls">
+              <li>
+                <h3>Typesense, Meilisearch, Algolia, Elasticsearch and OpenSearch</h3>
+                <p>
+                  Each adapter calls the REST API of the engine with <code>fetch</code>, with no
+                  SDK.
+                </p>
+              </li>
+              <li>
+                <h3>Postgres</h3>
+                <p>
+                  Full-text search with typo matches, BM25 (ParadeDB, or Neon
+                  <code>lakebase_text</code>), pgvector, and hybrid search with reciprocal rank
+                  fusion. Use a Scribe server, or use PostgREST or the Neon Data API with no server.
+                </p>
+              </li>
+              <li>
+                <h3>In the browser</h3>
+                <p>Orama or MiniSearch, with no network.</p>
+              </li>
+              <li>
+                <h3>Pinecone for vectors</h3>
+                <p>You give the <code>embed()</code> function.</p>
+              </li>
+              <li>
+                <h3>Keys stay on the server</h3>
+                <p>
+                  A server package mints scoped keys: Algolia secured keys, Typesense scoped keys
+                  and Meilisearch tenant tokens. The key holds the filter of your policy, so each
+                  user finds only the permitted records. Each adapter also accepts a proxy
+                  <code>baseUrl</code>.
+                </p>
+              </li>
+            </ul>
+          </div>
+        </section>
 
-const search = new SearchHarness(ember())
-await search.input.type('Earthsea')
-await search.results.texts.should.eql(['A Wizard of Earthsea'])</code></pre>
-          </figure>
-        </div>
+        <section id="palette" class="px scn">
+          <div class="side flip">
+            <div>
+              <h2>
+                Commands, keys, steps and undo<a
+                  class="section-link"
+                  href="#palette"
+                  aria-label="Link to “Commands, keys, steps and undo”"
+                  >#</a
+                >
+              </h2>
+              <p class="sub">
+                A command is a class in a registry. Its static fields give its settings, and
+                <code>@service</code> works in it. The <code>{{commandContext}}</code> modifier
+                gives it context from the DOM.
+              </p>
+              <p class="more1"><a href="guide/">Guide: the palette</a></p>
+            </div>
+            <div class="win">
+              <pre
+                class="cb"
+              ><i class="k">import</i> { service } <i class="k">from</i> <i class="t">'@ember/service'</i>
+<i class="k">import</i> { Command, CommandRegistry, <i class="k">type</i> Run } <i class="k">from</i> <i class="t">'@scribe-ts/palette'</i>
 
-        <h3>Eight providers</h3>
-        <ul>
-          <li>
-            <strong>Typesense, Meilisearch, Algolia, Elasticsearch and OpenSearch.</strong> Each
-            adapter calls the REST API of the engine with <code>fetch</code>, with no SDK.
-          </li>
-          <li>
-            <strong>Postgres.</strong> Full-text search with typo matches, BM25 (ParadeDB, or Neon
-            <code>lakebase_text</code>), pgvector, and hybrid search with reciprocal rank fusion.
-            Use a Scribe server, or use PostgREST or the Neon Data API with no server.
-          </li>
-          <li><strong>In the browser.</strong> Orama or MiniSearch, with no network.</li>
-          <li>
-            <strong>Pinecone</strong> for vectors. You give the <code>embed()</code> function.
-          </li>
-        </ul>
-        <p>
-          Each adapter passes one conformance suite, which CI runs against the real engines in
-          Docker. The demo above uses four providers on the same books.
-        </p>
+<i class="k">export</i> <i class="k">class</i> PinNote <i class="k">extends</i> Command {
+  <i class="k">static</i> id = <i class="t">'note.pin'</i>
+  <i class="k">static</i> title = <i class="t">'Pin the note'</i>
+  <i class="k">static</i> keys = [<i class="t">'Mod+P'</i>]            <i class="c">// ⌘P on macOS, Ctrl+P elsewhere</i>
+  <i class="k">static</i> needs = [<i class="t">'note'</i>] <i class="k">as</i> <i class="k">const</i>   <i class="c">// shows only when the context has a note</i>
 
-        <h3>Keys stay on the server</h3>
-        <p>
-          A server package mints scoped keys: Algolia secured keys, Typesense scoped keys and
-          Meilisearch tenant tokens. The key holds the filter of your policy, so each user finds
-          only the permitted records. Each adapter also accepts a proxy <code>baseUrl</code>.
-        </p>
-        <p class="more"><a href="guide/">Guide: search</a></p>
-      </section>
+  <i class="f">@service</i> <i class="k">declare</i> notes: NotesService
 
-      <section id="palette">
-        <p class="eyebrow">Command palette</p>
-        <h2>
-          Commands, keys, steps and undo<a
-            class="section-link"
-            href="#palette"
-            aria-label="Link to “Commands, keys, steps and undo”"
-            >#</a
-          >
-        </h2>
-        <p>
-          A command is a class in a registry. Its static fields give its settings, and
-          <code>@service</code> works in it. The <code>{{commandContext}}</code> modifier gives it
-          context from the DOM. ⌘K opens the palette. A command can ask for arguments in steps, with
-          a preview pane. The options of a step come from a function, a search provider or the
-          server.
-        </p>
-        <pre><code class="language-javascript">import { service } from '@ember/service'
-import { Command, CommandRegistry, type Run } from '@scribe-ts/palette'
-
-export class PinNote extends Command {
-  static id = 'note.pin'
-  static title = 'Pin the note'
-  static keys = ['Mod+P']            // ⌘P on macOS, Ctrl+P elsewhere
-  static needs = ['note'] as const   // shows only when the context has a note
-
-  @service declare notes: NotesService
-
-  run({ context }: Run&lt;typeof PinNote&gt;) {
-    return this.notes.pin(context.note)
+  run({ context }: Run<i class="f">&lt;typeof</i> PinNote&gt;) {
+    <i class="k">return</i> this.notes.pin(context.note)
   }
 }
 
-export const commands = new CommandRegistry([PinNote])</code></pre>
-        <ul>
-          <li>
-            <strong>Sections and ranking:</strong> recent commands first, then the commands of the
-            page, "Go to", search hits and the app commands. A built-in fuzzy scorer ranks them.
-          </li>
-          <li>
-            <strong>Key bindings:</strong> a text field keeps its keys, and each surface of a page
-            has its own keys. If two commands use one key, the command with the most context wins.
-            The cheatsheet shows all keys.
-          </li>
-          <li>
-            <strong>Undo and history:</strong> local commands and server commands go on one undo
-            stack. The history panel shows each entry. If a newer change blocks an undo, the panel
-            shows the cause.
-          </li>
-        </ul>
-        <p class="more"><a href="guide/">Guide: the palette</a></p>
-      </section>
+<i class="k">export</i> <i class="k">const</i> commands = <i class="k">new</i> CommandRegistry([PinNote])</pre>
+            </div>
+          </div>
+        </section>
 
-      <section id="servers">
-        <p class="eyebrow">Works on</p>
-        <h2>
-          Server packages for Rails, Django, FastAPI, Laravel and Node<a
-            class="section-link"
-            href="#servers"
-            aria-label="Link to “Server packages for Rails, Django, FastAPI, Laravel and Node”"
-            >#</a
-          >
-        </h2>
-        <p>
-          The server lists the permitted commands, gives the options of each step and runs the
-          commands. It logs each write for undo and redo. A long command is a job that the palette
-          polls. The protocol is JSON:API, and one conformance suite checks the six servers over
-          HTTP. Choose your back end or your search engine.
-        </p>
-        <!-- workbench-works-on: written by scripts/workbench-works-on/works-on.mjs; do not edit -->
-        <!-- prettier-ignore -->
-        <div class="wo" data-works-on="scribe" style="--wo-accent:light-dark(#4338ca,#818cf8)">
+        <section class="px scn" id="palette-parts">
+          <div class="lft">
+            <div>
+              <h2>
+                What the palette does<a
+                  class="section-link"
+                  href="#palette-parts"
+                  aria-label="Link to “What the palette does”"
+                  >#</a
+                >
+              </h2>
+            </div>
+            <ul class="ls">
+              <li>
+                <h3>Steps and a preview</h3>
+                <p>
+                  ⌘K opens the palette. A command can ask for arguments in steps, with a preview
+                  pane. The options of a step come from a function, a search provider or the server.
+                </p>
+              </li>
+              <li>
+                <h3>Sections and ranking</h3>
+                <p>
+                  Recent commands first, then the commands of the page, "Go to", search hits and the
+                  app commands. A built-in fuzzy scorer ranks them.
+                </p>
+              </li>
+              <li>
+                <h3>Key bindings</h3>
+                <p>
+                  A text field keeps its keys, and each surface of a page has its own keys. If two
+                  commands use one key, the command with the most context wins. The cheatsheet shows
+                  all keys.
+                </p>
+              </li>
+              <li>
+                <h3>Undo and history</h3>
+                <p>
+                  Local commands and server commands go on one undo stack. The history panel shows
+                  each entry. If a newer change blocks an undo, the panel shows the cause.
+                </p>
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section id="servers" class="px scn">
+          <h2>
+            Server packages for Rails, Django, FastAPI, Laravel and Node<a
+              class="section-link"
+              href="#servers"
+              aria-label="Link to “Server packages for Rails, Django, FastAPI, Laravel and Node”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            The server lists the permitted commands, gives the options of each step and runs the
+            commands. It logs each write for undo and redo. A long command is a job that the palette
+            polls. The protocol is JSON:API, and one conformance suite checks the six servers over
+            HTTP. Choose your back end or your search engine.
+          </p>
+          <!-- workbench-works-on: written by scripts/workbench-works-on/works-on.mjs; do not edit -->
+          <!-- prettier-ignore -->
+          <div class="wo" data-works-on="scribe" style="--wo-accent:light-dark(#4338ca,#93b0ee)">
 <nav class="wo-rack" aria-label="The hosts of Scribe">
 <div class="wo-shelf">
 <p class="wo-shelf-label"><span>Command servers</span><span>8</span></p>
@@ -601,100 +626,231 @@ export const PATCH = logged(server, async request =&gt; updateNote(request))</co
 </section>
 </div>
 </div>
-        <!-- /workbench-works-on -->
-        <p>
-          Node has a <code>Command</code> class and a <code>CommandRegistry</code>, with adapters
-          for Express, Fastify, Hono and Next.js. Laravel has a command class and a service
-          provider. In each stack, the registry refuses a bad id and a second command with the same
-          id. Each server also has the Postgres search endpoint, scoped search keys and an indexer
-          for each engine.
-        </p>
-        <p class="more"><a href="guide/">Guide: servers</a></p>
-      </section>
+          <!-- /workbench-works-on -->
 
-      <section id="install">
-        <p class="eyebrow">Get started</p>
-        <h2>Install<a class="section-link" href="#install" aria-label="Link to “Install”">#</a></h2>
-        <pre><code class="language-bash">pnpm add @scribe-ts/core @scribe-ts/ember @scribe-ts/palette @scribe-ts/commands-client
-pnpm add @scribe-ts/typesense   # or meilisearch, algolia, elasticsearch, postgres, postgrest, local, pinecone</code></pre>
-        <pre><code class="language-bash">bundle add scribe-rails                    # Rails
-uv add scribe-django                       # Django (or scribe-fastapi)
-composer require joegaudet/scribe-laravel  # Laravel
-pnpm add @scribe-ts/server @scribe-ts/hono # Node (or express, fastify, next)</code></pre>
-        <h3>Or copy the source in</h3>
-        <p>
-          To change the markup or the behavior of the search, the palette or a provider, copy its
-          source into your app with the <code>@scribe-ts/cli</code> package. Its
-          <code>scribe</code> command is the <code>add</code> command of shadcn/ui for Ember, with
-          the same options. The parts are <code>search</code>, <code>palette</code> and the eight
-          providers. A copy keeps the Joinery components and its harness. The CLI installs the
-          packages that the copy imports, for example <code>@scribe-ts/core</code> and
-          <code>@switchyard-ts/ember</code>. To update a copy, run <code>add</code> again. It shows
-          the changes, and it updates the copies that you did not change. It does not overwrite a
-          change of yours without a question.
-        </p>
-        <div class="grid">
-          <pre><code class="language-bash"># Copy in, see the changes, take the new version
-npx @scribe-ts/cli add search palette
-npx @scribe-ts/cli add search --diff
-npx @scribe-ts/cli add search --overwrite</code></pre>
-          <pre><code class="language-javascript">// scribe.json: the copies and their hashes
+          <p class="note">
+            Node has a <code>Command</code> class and a <code>CommandRegistry</code>, with adapters
+            for Express, Fastify, Hono and Next.js. Laravel has a command class and a service
+            provider. In each stack, the registry refuses a bad id and a second command with the
+            same id. Each server also has the Postgres search endpoint, scoped search keys and an
+            indexer for each engine.
+          </p>
+          <p class="more1"><a href="guide/">Guide: servers</a></p>
+        </section>
+
+        <section id="install" class="px scn">
+          <h2>
+            Install<a class="section-link" href="#install" aria-label="Link to “Install”">#</a>
+          </h2>
+          <p class="sub">Scribe needs Ember 6.12 or later, with Vite and Embroider.</p>
+          <div class="stack">
+            <div class="win">
+              <div class="bar">The Ember packages and a provider</div>
+              <pre
+                class="cb"
+              ><i class="k">pnpm</i> add @scribe-ts/core @scribe-ts/ember @scribe-ts/palette @scribe-ts/commands-client
+<i class="k">pnpm</i> add @scribe-ts/typesense   <i class="c"># or meilisearch, algolia, elasticsearch, postgres, postgrest, local, pinecone</i></pre>
+            </div>
+            <div class="win">
+              <div class="bar">A command server</div>
+              <pre
+                class="cb"
+              ><i class="k">bundle</i> add scribe-rails                    <i class="c"># Rails</i>
+<i class="k">uv</i> add scribe-django                       <i class="c"># Django (or scribe-fastapi)</i>
+<i class="k">composer</i> require joegaudet/scribe-laravel  <i class="c"># Laravel</i>
+<i class="k">pnpm</i> add @scribe-ts/server @scribe-ts/hono <i class="c"># Node (or express, fastify, next)</i></pre>
+            </div>
+          </div>
+          <p class="more1"><a href="guide/">Guide: installation</a></p>
+        </section>
+
+        <section id="copy" class="px scn">
+          <h2>
+            Or copy the source in<a
+              class="section-link"
+              href="#copy"
+              aria-label="Link to “Or copy the source in”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            As with shadcn/ui, you can own the code.
+            <code>npx @scribe-ts/cli add search</code> copies the source of
+            <code>&lt;Search&gt;</code>, its parts and its search state into your app, so that you
+            can change them. The copy still uses Joinery components and
+            <code>@scribe-ts/core</code>, and <code>SearchHarness</code> still tests it.
+          </p>
+          <div class="pair">
+            <div class="win">
+              <div class="bar">Copy it in</div>
+              <pre class="cb">$ <i class="k">npx</i> @scribe-ts/cli add search
+Created app/scribe/search/index.ts
+Created app/scribe/search/components/search.gts
+Created app/scribe/search/search-resource.ts
+Created app/scribe/search/search-state.ts
+Created app/scribe/search/components/search-empty.gts
+Created app/scribe/search/i18n.ts
+Created app/scribe/search/message.ts
+Created app/scribe/search/messages.ts
+Created app/scribe/search/components/search-error.gts
+Created app/scribe/search/components/search-facets.gts
+Created app/scribe/search/components/search-highlight.gts
+Created app/scribe/search/components/search-hit.gts
+Created app/scribe/search/components/search-input.gts
+Created app/scribe/search/components/search-pagination.gts
+Created app/scribe/search/page-items.ts
+Created app/scribe/search/components/search-results.gts
+Created app/scribe/search/query-params.ts
+Created app/scribe/search/push-hits.ts</pre>
+            </div>
+            <div class="stack">
+              <div class="win">
+                <div class="bar">Your copy, tested by the same harness</div>
+                <pre
+                  class="cb"
+                ><i class="k">import</i> { Search } <i class="k">from</i> <i class="t">'my-app/scribe/search'</i>
+<i class="k">import</i> { SearchHarness } <i class="k">from</i> <i class="t">'@scribe-ts/test-support'</i>
+
+<i class="k">const</i> search = <i class="k">new</i> <i class="f">SearchHarness</i>(ember())
+<i class="k">await</i> search.input.type(<i class="t">'Earthsea'</i>)
+<i class="k">await</i> search.results.texts.should.eql([<i class="t">'A Wizard of Earthsea'</i>])</pre>
+              </div>
+              <div class="win">
+                <div class="bar">Update a copy</div>
+                <pre class="cb"><i class="c"># Copy in, see the changes, take the new version</i>
+<i class="k">npx</i> @scribe-ts/cli add search palette
+<i class="k">npx</i> @scribe-ts/cli add search <i class="n">--diff</i>
+<i class="k">npx</i> @scribe-ts/cli add search <i class="n">--overwrite</i></pre>
+              </div>
+              <div class="win">
+                <div class="bar">What the CLI records</div>
+                <pre class="cb"><i class="c">// scribe.json: the copies and their hashes</i>
 {
-  "path": "app/scribe",
-  "files": { "search/components/search.gts": "9a0e…" }
-}</code></pre>
-        </div>
-        <p>
-          The guide page <a href="guide/getting-started/copy.md">Copy the source</a> has the options
-          and the update steps.
-        </p>
-        <p class="more"><a href="guide/">Guide: installation</a></p>
-      </section>
+  <i class="f">"path"</i>: <i class="t">"app/scribe"</i>,
+  <i class="f">"files"</i>: { <i class="f">"search/components/search.gts"</i>: <i class="t">"9a0e…"</i> }
+}</pre>
+              </div>
+            </div>
+          </div>
+          <p class="note">
+            The <code>scribe</code> command of <code>@scribe-ts/cli</code> is the
+            <code>add</code> command of shadcn/ui for Ember, with the same options. The parts are
+            <code>search</code>, <code>palette</code> and the eight providers. The CLI installs the
+            packages that the copy imports, for example <code>@scribe-ts/core</code> and
+            <code>@switchyard-ts/ember</code>.
+          </p>
+          <p class="note">
+            To update a copy, run <code>add</code> again. It shows the changes, and it updates the
+            copies that you did not change. It does not overwrite a change of yours without a
+            question. The guide page <a href="guide/getting-started/copy.md">Copy the source</a> has
+            the options and the update steps.
+          </p>
+        </section>
 
-      <section id="more">
-        <p class="eyebrow">More</p>
-        <h2>
-          Part of the Ember Workbench<a
-            class="section-link"
-            href="#more"
-            aria-label="Link to “Part of the Ember Workbench”"
-            >#</a
-          >
-        </h2>
-        <p>
-          Scribe is the search and command library of the
-          <a href="https://ember-workbench.dev/">Ember Workbench</a>. Its components use
-          <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a>, its palette runs on a
-          <a href="https://ember-workbench.dev/switchyard/">Switchyard</a> statechart, and its tests
-          use <a href="https://ember-workbench.dev/harnessed/">Harnessed</a>.
-        </p>
-        <ul>
-          <li><a href="guide/">Guide</a>: each package, each provider and each server.</li>
-          <li>
-            <a href="stories/">Stories</a>: each component has a story, made with
-            <a href="https://ember-workbench.dev/jig/">Jig</a>.
-          </li>
-          <li><a href="https://github.com/ember-workbench/scribe">Source on GitHub</a>.</li>
-          <li><a href="llms.txt">llms.txt</a>, the rules for AI coding agents.</li>
-        </ul>
-      </section>
-    </main>
+        <section id="more" class="px scn">
+          <h2>
+            Part of the Ember Workbench<a
+              class="section-link"
+              href="#more"
+              aria-label="Link to “Part of the Ember Workbench”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            Scribe is the search and command library of the
+            <a href="https://ember-workbench.dev/">Ember Workbench</a>. Its components use
+            <a href="https://ember-workbench.dev/ember-joinery/">Joinery</a>, its palette runs on a
+            <a href="https://ember-workbench.dev/switchyard/">Switchyard</a> statechart, and its
+            tests use <a href="https://ember-workbench.dev/harnessed/">Harnessed</a>.
+          </p>
+          <ul class="ls links">
+            <li><a href="guide/">Guide</a>: each package, each provider and each server.</li>
+            <li>
+              <a href="stories/">Stories</a>: each component has a story, made with
+              <a href="https://ember-workbench.dev/jig/">Jig</a>.
+            </li>
+            <li><a href="https://github.com/ember-workbench/scribe">Source on GitHub</a>.</li>
+            <li><a href="llms.txt">llms.txt</a>, the rules for AI coding agents.</li>
+          </ul>
+          <h3 class="label-above">Works well with</h3>
+          <div class="win">
+            <ul class="pn p4 rel">
+              <li>
+                <a href="https://ember-workbench.dev/joinery/"
+                  ><img
+                    src="https://ember-workbench.dev/images/logos/ember-joinery.svg"
+                    alt=""
+                    width="40"
+                    height="40"
+                  />
+                  <div>
+                    <h3>Joinery</h3>
+                    <p>shadcn/ui components for Ember</p>
+                  </div></a
+                >
+              </li>
+              <li>
+                <a href="https://ember-workbench.dev/ledger/"
+                  ><img
+                    src="https://ember-workbench.dev/images/logos/ledger.svg"
+                    alt=""
+                    width="40"
+                    height="40"
+                  />
+                  <div>
+                    <h3>Ledger</h3>
+                    <p>Event sourcing, with an Ember client</p>
+                  </div></a
+                >
+              </li>
+              <li>
+                <a href="https://ember-workbench.dev/foreman/"
+                  ><img
+                    src="https://ember-workbench.dev/images/logos/foreman.svg"
+                    alt=""
+                    width="40"
+                    height="40"
+                  />
+                  <div>
+                    <h3>Foreman</h3>
+                    <p>An agent harness for your app</p>
+                  </div></a
+                >
+              </li>
+              <li>
+                <a href="https://ember-workbench.dev/lattice/"
+                  ><img
+                    src="https://ember-workbench.dev/images/logos/ember-lattice.svg"
+                    alt=""
+                    width="40"
+                    height="40"
+                  />
+                  <div>
+                    <h3>Lattice</h3>
+                    <p>Lists, tables, boards and sheets</p>
+                  </div></a
+                >
+              </li>
+            </ul>
+          </div>
+        </section>
+      </main>
+    </div>
 
     <!-- workbench-footer: written by scripts/workbench-footer/footer.mjs; do not edit -->
     <!-- prettier-ignore -->
     <footer class="wb-footer">
 <div class="wb-inner">
 <div class="wb-row">
-<p class="wb-brand"><a class="wb-name" href="./"><img src="https://ember-workbench.dev/images/logos/scribe.svg" alt="" width="24" height="24">Scribe</a> <span>MIT © <a class="wb-holder" href="https://joegaudet.com/"><img src="https://ember-workbench.dev/images/joe.webp" alt="" width="22" height="22">Joe Gaudet</a></span></p>
+<a class="wb-name" href="./"><img src="https://ember-workbench.dev/images/logos/scribe.svg" alt="" width="30" height="30">Scribe</a>
 <ul class="wb-links">
 <li><a href="guide/">Guide</a></li>
 <li><a href="stories/">Stories</a></li>
 <li><a href="https://github.com/ember-workbench/scribe">GitHub</a></li>
 <li><a href="llms.txt">llms.txt</a></li>
 </ul>
+<a class="wb-search" data-workbench-search="footer" href="https://ember-workbench.dev/?q=" aria-label="Search all the tools"><svg viewBox="0 0 22 22" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="9.5" cy="9.5" r="6.5"/><path d="M14.5 14.5 20 20"/></svg><span class="wb-search-label">Search</span><span class="wb-search-key" aria-hidden="true"></span></a>
 </div>
-<div class="wb-family">
-<a href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a>
 <div class="wb-kinds">
 <div class="wb-kind"><span>Libraries</span>
 <ul class="wb-tools" data-kind="library">
@@ -702,16 +858,20 @@ npx @scribe-ts/cli add search --overwrite</code></pre>
 <li><a href="https://ember-workbench.dev/formwright/"><img src="https://ember-workbench.dev/images/logos/ember-formwright.svg" alt="" width="16" height="16">Formwright</a></li>
 <li><a href="https://ember-workbench.dev/lattice/"><img src="https://ember-workbench.dev/images/logos/ember-lattice.svg" alt="" width="16" height="16">Lattice</a></li>
 <li><a href="https://ember-workbench.dev/switchyard/"><img src="https://ember-workbench.dev/images/logos/switchyard.svg" alt="" width="16" height="16">Switchyard</a></li>
-<li><a href="https://ember-workbench.dev/truss/"><img src="https://ember-workbench.dev/images/logos/truss.svg" alt="" width="16" height="16">Truss</a></li>
 <li><a href="https://ember-workbench.dev/dovetail/"><img src="https://ember-workbench.dev/images/logos/dovetail.svg" alt="" width="16" height="16">Dovetail</a></li>
+<li><a href="https://ember-workbench.dev/ledger/"><img src="https://ember-workbench.dev/images/logos/ledger.svg" alt="" width="16" height="16">Ledger</a></li>
+<li><a href="https://ember-workbench.dev/inlay/"><img src="https://ember-workbench.dev/images/logos/inlay.svg" alt="" width="16" height="16">Inlay</a></li>
 <li><a href="https://ember-workbench.dev/real-enums/"><img src="https://ember-workbench.dev/images/logos/real-enums.svg" alt="" width="16" height="16">Real Enums</a></li>
 <li><a href="https://ember-workbench.dev/millwork/"><img src="https://ember-workbench.dev/images/logos/millwork.svg" alt="" width="16" height="16">Millwork</a></li>
+<li><a href="https://ember-workbench.dev/truss/"><img src="https://ember-workbench.dev/images/logos/truss.svg" alt="" width="16" height="16">Truss</a></li>
 <li><a href="https://ember-workbench.dev/veneer/"><img src="https://ember-workbench.dev/images/logos/veneer.svg" alt="" width="16" height="16">Veneer</a></li>
 <li><a href="https://ember-workbench.dev/marquetry/"><img src="https://ember-workbench.dev/images/logos/ember-marquetry.svg" alt="" width="16" height="16">Marquetry</a></li>
 <li><a href="https://ember-workbench.dev/meridian/"><img src="https://ember-workbench.dev/images/logos/meridian.svg" alt="" width="16" height="16">Meridian</a></li>
 <li><a href="https://ember-workbench.dev/spline/"><img src="https://ember-workbench.dev/images/logos/spline.svg" alt="" width="16" height="16">Spline</a></li>
 <li><a href="https://ember-workbench.dev/scribe/" aria-current="page"><img src="https://ember-workbench.dev/images/logos/scribe.svg" alt="" width="16" height="16">Scribe</a></li>
 <li><a href="https://ember-workbench.dev/harnessed/"><img src="https://ember-workbench.dev/images/logos/harnessed.svg" alt="" width="16" height="16">Harnessed</a></li>
+<li><a href="https://ember-workbench.dev/foreman/"><img src="https://ember-workbench.dev/images/logos/foreman.svg" alt="" width="16" height="16">Foreman</a></li>
+<li><a href="https://ember-workbench.dev/biscuit/"><img src="https://ember-workbench.dev/images/logos/biscuit.svg" alt="" width="16" height="16">Biscuit</a></li>
 </ul>
 </div>
 <div class="wb-kind"><span>Apps</span>
@@ -724,10 +884,19 @@ npx @scribe-ts/cli add search --overwrite</code></pre>
 <div class="wb-kind"><span>Tooling</span>
 <ul class="wb-tools" data-kind="tooling">
 <li><a href="https://ember-workbench.dev/jig/"><img src="https://ember-workbench.dev/images/logos/jig.svg" alt="" width="16" height="16">Jig</a></li>
+<li><a href="https://ember-workbench.dev/till/"><img src="https://ember-workbench.dev/images/logos/till.svg" alt="" width="16" height="16">Till</a></li>
+<li><a href="https://ember-workbench.dev/railyard/"><img src="https://ember-workbench.dev/images/logos/railyard.svg" alt="" width="16" height="16">Railyard</a></li>
 <li><a href="https://ember-workbench.dev/skillsaw/"><img src="https://ember-workbench.dev/images/logos/skillsaw.svg" alt="" width="16" height="16">Skillsaw</a></li>
 </ul>
 </div>
 </div>
+<div class="wb-end">
+<p class="wb-brand">MIT © <a class="wb-holder" href="https://joegaudet.com/"><img src="https://ember-workbench.dev/images/joe.webp" alt="" width="22" height="22">Joe Gaudet</a></p>
+<p class="wb-family"><a href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a></p>
+<ul class="wb-links">
+<li><a href="https://ember-workbench.dev/status/">Status</a></li>
+<li><a href="https://ember-workbench.dev/knowledge-base/">Knowledge base</a></li>
+</ul>
 </div>
 </div>
 </footer>
@@ -735,11 +904,9 @@ npx @scribe-ts/cli add search --overwrite</code></pre>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-typescript.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-ruby.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-markup-templating.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-handlebars.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-php.min.js"></script>
     <script src="workbench-works-on.js" defer></script>
   </body>

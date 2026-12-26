@@ -1,4 +1,17 @@
 /* The landing page demo. It reads the Joinery tokens, like every Scribe component. */
+/* The dark page of the site: the same surfaces as the panels around the frame. */
+:root.dark:has(.scribe-demo) {
+  --background: #232427;
+  --foreground: #ededee;
+  --popover: #232427;
+  --popover-foreground: #ededee;
+  --muted-foreground: #a9acb1;
+  color-scheme: dark;
+  background: var(--background);
+}
+:root.dark:has(.scribe-demo) .scribe-palette-backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
 .scribe-demo {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);

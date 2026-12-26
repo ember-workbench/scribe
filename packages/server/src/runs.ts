@@ -15,7 +15,7 @@ import { HttpError, StaleError, errorObject, forbidden, invalid, notFound } from
 import { staleError } from './history'
 import { attributesOf, json, readJson, recordOf, replayResponse } from './http'
 import { append, headersOf, openCommand } from './log'
-import { userId } from './policy'
+import { replyUser, userId } from './policy'
 import { withCommand } from './record'
 import { checkArguments } from './schema'
 import type { CommandStore, StoreTransaction } from './store'
@@ -62,7 +62,7 @@ export function runRoutes(config: ScribeServerConfig) {
     const status = instance.job ? 202 : 201
     const body = JSON.stringify({ data: runResource(run) })
     if (headers.clientId)
-      await tx.saveReplay(user?.id ?? '', headers.clientId, replayOf(status, body, run.seq))
+      await tx.saveReplay(replyUser(user), headers.clientId, replayOf(status, body, run.seq))
     return { status, body }
   }
 
@@ -96,7 +96,7 @@ export function runRoutes(config: ScribeServerConfig) {
   async function runCommand(request: Request, user: Actor | null): Promise<Response> {
     const { command, instance, context, args } = await prepareRun(config, request, user)
     const headers = headersOf(request)
-    const earlier = () => earlierReply(store, user?.id ?? '', headers.clientId)
+    const earlier = () => earlierReply(store, replyUser(user), headers.clientId)
     const reply = await earlier()
     if (reply) return reply
     const run = newRun(user, command, args, context)

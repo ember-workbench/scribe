@@ -213,3 +213,100 @@ describe('the policy hook of an undo and a redo', () => {
     expect(seen).toEqual([])
   })
 })
+
+/** The forms of one user id that a host with no type check can give, one for each request. */
+const FORMS: [name: string, ids: (() => unknown)[]][] = [
+  ['a number, then the same number as text', [() => 1, () => '1']],
+  ['a new object with `toString` for each request', [() => ({ toString: () => '1' })]],
+  ['a bigint', [() => 1n]],
+]
+
+/** A server with one note. The header `x-test-user` with `me` gives the next form of the id. */
+function formsHost(ids: (() => unknown)[]) {
+  const rows = new Map<string, Row>([['7', { id: '7', title: 'Start', version: 1 }]])
+  const seen: Context[] = []
+  class Rename extends Command {
+    static id = 'note.rename'
+    static title = 'Rename'
+    static needs = ['note'] as const
+    allowed(_user: Actor | null, context: Context) {
+      seen.push(context)
+      return true
+    }
+    run({ context }: RunContext<typeof Rename>) {
+      const before = rows.get(context.note) as Row
+      const after = { ...before, title: 'Renamed', version: before.version + 1 }
+      rows.set(context.note, after)
+      record('note', before, after)
+    }
+  }
+  const store = memoryStore()
+  /** The user part of the key of each reply that the server keeps or looks for. */
+  const keys: unknown[] = []
+  let request = 0
+  const server = createServer({
+    commands: new CommandRegistry([Rename]),
+    store: {
+      ...store,
+      replay(actor, clientId) {
+        keys.push(actor)
+        return store.replay(actor, clientId)
+      },
+      async open() {
+        const tx = await store.open()
+        return {
+          ...tx,
+          saveReplay(actor, clientId, replay) {
+            keys.push(actor)
+            return tx.saveReplay(actor, clientId, replay)
+          },
+        }
+      },
+    },
+    scope: () => 'notes:1',
+    user: ({ headers }) => {
+      const name = headers.get('x-test-user')
+      const id = name === 'me' ? ids[request++ % ids.length]?.() : name
+      return { id, name } as Actor
+    },
+    reverters: {
+      note: {
+        find: id => rows.get(id) ?? null,
+        put: row => void rows.set(row.id, row),
+        remove: id => void rows.delete(id),
+      },
+    },
+  })
+  const start = () =>
+    me.run('note.rename', { context: { note: '7' } }, { 'x-command-client-id': CLIENT })
+  const me = as(server.fetch, 'me')
+  return { me, other: as(server.fetch, 'other'), start, keys, seen }
+}
+
+describe.each(FORMS)('a user id that is %s', (_name, ids) => {
+  it('gives a run to its user, and to no other user', async () => {
+    const { me, other, start } = formsHost(ids)
+    const id = idOf(await start())
+    expect((await me.poll(id)).status).toBe(200)
+    expect((await me.poll(id)).status).toBe(200)
+    expect((await other.poll(id)).status).toBe(404)
+  })
+
+  it('is text in the log and in the key of a retry', async () => {
+    const { me, start, keys } = formsHost(ids)
+    const first = await start()
+    expect((await start()).body).toEqual(first.body)
+    expect(new Set(keys)).toEqual(new Set(['1']))
+    const entry = (await me.undo('notes:1/1')).body.data
+    expect(entry?.attributes['actor']).toEqual({ id: '1', name: 'me' })
+  })
+
+  it('gives the hook of an undo the context of a run only for another user', async () => {
+    const { me, other, start, seen } = formsHost(ids)
+    await start()
+    seen.length = 0
+    expect((await me.undo('notes:1/1')).status).toBe(201)
+    expect((await other.redo('notes:1/1')).status).toBe(201)
+    expect(seen).toEqual([{}, { note: '7' }])
+  })
+})

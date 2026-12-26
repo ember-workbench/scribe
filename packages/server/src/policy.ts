@@ -8,8 +8,29 @@ import type { Actor, LoggedCommand } from './types'
 
 type Context = Record<string, string>
 
-/** The id that a run and a log row have for a user. Requests with no user have the id null. */
-export const userId = (user: Actor | null): string | null => user?.id ?? null
+/**
+ * The id that a run, a log row and a kept reply have for a user. It is text, as in the other
+ * servers, because a host with no type check can give a number or an object as the id. Requests
+ * with no user have the id null.
+ */
+export const userId = (user: Actor | null): string | null =>
+  user?.id == null ? null : String(user.id)
+
+/** The user part of the key of a kept reply. Requests with no user have an empty text. */
+export const replyUser = (user: Actor | null): string => userId(user) ?? ''
+
+/**
+ * The user as the log keeps it, with the id as text. A user with another form of the id becomes
+ * its JSON form, which the Postgres store writes, so each store gives the same id back.
+ */
+export function loggedActor(user: Actor | null): Actor | null {
+  const id = userId(user)
+  if (id === null || user?.id === id) return user
+  const text = JSON.stringify(user, (_key, value: unknown) =>
+    typeof value === 'bigint' ? String(value) : value,
+  )
+  return { ...recordOf(parseJson(text)), id }
+}
 
 /**
  * The context of the run that wrote a log row. The log does not keep it, so it comes from the
@@ -17,7 +38,7 @@ export const userId = (user: Actor | null): string | null => user?.id ?? null
  */
 async function contextOf(store: CommandStore, member: LoggedCommand): Promise<Context> {
   if (!member.clientId) return {}
-  const replay = await store.replay(member.actor?.id ?? '', member.clientId)
+  const replay = await store.replay(replyUser(member.actor), member.clientId)
   const run = attributesOf(parseJson(replay?.body ?? ''))
   return run['command'] === member.command ? (recordOf(run['context']) as Context) : {}
 }

@@ -4,6 +4,7 @@ import { readCommandHeaders, type Change, type CommandHeaders } from '@scribe-ts
 import type { ScribeServerConfig } from './config'
 import { HttpError } from './errors'
 import { reverterOf } from './history'
+import { loggedActor } from './policy'
 import type { OpenCommand } from './record'
 import type { CommandStore, NewCommand, StoreTransaction } from './store'
 import type { Row } from './types'
@@ -41,7 +42,7 @@ export async function append(
   entry: Omit<NewCommand, 'changes'>,
 ): Promise<number | null> {
   if (changes.length === 0) return null
-  return tx.append({ ...entry, changes })
+  return tx.append({ ...entry, actor: loggedActor(entry.actor), changes })
 }
 
 /** Reverts one change of a failed write. */

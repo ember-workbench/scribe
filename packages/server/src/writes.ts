@@ -5,6 +5,7 @@ import { StaleError } from './errors'
 import { staleError } from './history'
 import { errorResponse, replayResponse } from './http'
 import { append, headersOf, openCommand } from './log'
+import { replyUser } from './policy'
 import { withCommand } from './record'
 
 export function writeWrapper(
@@ -17,7 +18,7 @@ export function writeWrapper(
     const user = await config.user(request)
     const replay =
       headers.clientId && headers.command
-        ? await store.replay(user?.id ?? '', headers.clientId)
+        ? await store.replay(replyUser(user), headers.clientId)
         : null
     // Without `X-Command`, the write is not a command: it runs with no log.
     if (replay || !headers.command) return { replay, run: fn => fn(), finish: async () => null }
@@ -39,7 +40,7 @@ export function writeWrapper(
             clientId: headers.clientId,
           })
           if (headers.clientId)
-            await tx.saveReplay(user?.id ?? '', headers.clientId, {
+            await tx.saveReplay(replyUser(user), headers.clientId, {
               status,
               body,
               contentType,

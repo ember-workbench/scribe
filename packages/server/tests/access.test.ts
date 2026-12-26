@@ -1,0 +1,215 @@
+// The user of a run, and the policy hook of an undo and a redo.
+import { describe, expect, it } from 'vitest'
+import {
+  Command,
+  CommandRegistry,
+  createServer,
+  memoryStore,
+  record,
+  type Actor,
+  type Context,
+  type Row,
+  type RunContext,
+} from '../src/index.ts'
+import { conformanceServer } from './conformance/app.ts'
+
+const GROUP = '00000000-0000-4000-8000-000000000009'
+const CLIENT = '00000000-0000-4000-8000-000000000010'
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+type Body = {
+  errors?: { code: string; title: string }[]
+  data?: { id: string; attributes: Record<string, unknown> }
+}
+type Fetch = (request: Request) => Promise<Response>
+
+/** The requests of one user. */
+const as = (fetch: Fetch, user: string) => {
+  const send = async (method: string, path: string, body?: unknown, headers = {}) => {
+    const response = await fetch(
+      new Request(`http://test/scribe${path}`, {
+        method,
+        headers: { 'x-test-user': user, ...headers },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    )
+    return { status: response.status, body: (await response.json()) as Body }
+  }
+  return {
+    run: (command: string, more: object = {}, headers = {}) =>
+      send('POST', '/command-runs', { data: { attributes: { command, ...more } } }, headers),
+    poll: (id: string) => send('GET', `/command-runs/${id}`),
+    undo: (entry: string) => send('POST', '/undos', { data: { attributes: { entry } } }),
+    redo: (entry: string) => send('POST', '/redos', { data: { attributes: { entry } } }),
+  }
+}
+
+const people = (fetch: Fetch) => ({ ada: as(fetch, 'ada'), bob: as(fetch, 'bob') })
+const idOf = (answer: { body: Body }) => answer.body.data?.id ?? ''
+
+describe('GET /command-runs/{id}', () => {
+  it('gives a run to its user, and answers 404 to each other user', async () => {
+    const { ada, bob } = people(conformanceServer().fetch)
+    const id = idOf(await ada.run('note.create', { arguments: { title: 'Delta' } }))
+    expect((await ada.poll(id)).body.data?.attributes).toMatchObject({ result: { id: '4' } })
+    expect(await bob.poll(id)).toEqual({
+      status: 404,
+      body: { errors: [{ status: '404', code: 'not-found', title: `Run ${id} does not exist` }] },
+    })
+  })
+
+  it('moves a job on only for its user', async () => {
+    const { ada, bob } = people(conformanceServer().fetch)
+    const id = idOf(await ada.run('note.export'))
+    for (let i = 0; i < 3; i++) expect((await bob.poll(id)).status).toBe(404)
+    expect((await ada.poll(id)).body.data?.attributes).toMatchObject({ progress: 0.5 })
+  })
+
+  it('gives a run with no user to a request with no user', async () => {
+    class Hello extends Command {
+      static id = 'hello'
+      static title = 'Hello'
+      run() {
+        return 'hello'
+      }
+    }
+    const server = createServer({
+      commands: new CommandRegistry([Hello]),
+      store: memoryStore(),
+      user: request => {
+        const id = request.headers.get('x-test-user')
+        return id ? { id } : null
+      },
+    })
+    const nobody = as(server.fetch, '')
+    const id = idOf(await nobody.run('hello'))
+    expect((await nobody.poll(id)).status).toBe(200)
+    expect((await as(server.fetch, 'ada').poll(id)).status).toBe(404)
+  })
+
+  it('has a new UUID as the id of each run', async () => {
+    const { ada } = people(conformanceServer().fetch)
+    const ids = [idOf(await ada.run('nav.home')), idOf(await ada.run('nav.home'))]
+    for (const id of ids) expect(id).toMatch(UUID)
+    expect(new Set(ids).size).toBe(2)
+  })
+})
+
+/** A host with one note for each user. A user can rename the own note, and no other note. */
+function host() {
+  const rows = new Map<string, Row>(
+    ['ada', 'bob'].map(id => [id, { id, title: 'Start', version: 1 }]),
+  )
+  const seen: [string | undefined, Context][] = []
+  const save = (id: string, title: string) => {
+    const before = rows.get(id) as Row
+    const after = { ...before, title, version: before.version + 1 }
+    rows.set(id, after)
+    record('note', before, after)
+  }
+  class Rename extends Command {
+    static id = 'note.rename'
+    static title = 'Rename'
+    static needs = ['note'] as const
+    allowed(user: Actor | null, context: Context) {
+      seen.push([user?.id, context])
+      return !context['note'] || context['note'] === user?.id
+    }
+    run({ context }: RunContext<typeof Rename>) {
+      save(context.note, 'Renamed')
+    }
+  }
+  const server = createServer({
+    commands: new CommandRegistry([Rename]),
+    store: memoryStore(),
+    scope: () => 'notes:1',
+    user: request => ({ id: request.headers.get('x-test-user') ?? '' }),
+    reverters: {
+      note: {
+        find: id => rows.get(id) ?? null,
+        put: row => void rows.set(row.id, row),
+        remove: id => void rows.delete(id),
+      },
+    },
+  })
+  /** A write of a host route, with the command of `X-Command`. */
+  const write = (command: string) =>
+    server.logged(
+      new Request('http://test/notes/ada', {
+        method: 'PATCH',
+        headers: {
+          'x-test-user': 'ada',
+          'x-command': `${command}; scope=notes:1`,
+          'x-command-client-id': CLIENT,
+        },
+      }),
+      () => {
+        save('ada', 'Written')
+        return new Response('Written')
+      },
+    )
+  return { ...people(server.fetch), rows, seen, write }
+}
+
+describe('the policy hook of an undo and a redo', () => {
+  it('refuses a user that may not run the command, and changes nothing', async () => {
+    const { ada, bob } = people(conformanceServer().fetch)
+    await ada.run('admin.purge')
+    const forbidden = { status: 403, body: { errors: [{ code: 'forbidden' }] } }
+    expect(await bob.undo('notes:1/1')).toMatchObject(forbidden)
+    expect((await ada.undo('notes:1/1')).status).toBe(201)
+    expect(await bob.redo('notes:1/1')).toMatchObject(forbidden)
+    expect((await ada.redo('notes:1/1')).status).toBe(201)
+  })
+
+  it('checks each command of a group', async () => {
+    const { ada, bob } = people(conformanceServer().fetch)
+    const headers = { 'x-command-group': GROUP }
+    await ada.run('admin.purge', {}, headers)
+    await ada.run('note.create', { arguments: { title: 'Delta' } }, headers)
+    expect((await bob.undo(GROUP)).status).toBe(403)
+    expect((await ada.undo(GROUP)).status).toBe(201)
+  })
+
+  it('answers 404 for an entry that does not exist', async () => {
+    const { bob } = people(conformanceServer().fetch)
+    expect((await bob.undo('notes:1/1')).status).toBe(404)
+  })
+
+  it('gives the context of the run of another user to the hook', async () => {
+    const { ada, bob, rows, seen } = host()
+    await ada.run('note.rename', { context: { note: 'ada' } }, { 'x-command-client-id': CLIENT })
+    seen.length = 0
+    expect((await bob.undo('notes:1/1')).status).toBe(403)
+    expect(seen).toEqual([['bob', { note: 'ada' }]])
+    expect(rows.get('ada')).toMatchObject({ title: 'Renamed', version: 2 })
+  })
+
+  it('gives an empty context to the hook for an own run', async () => {
+    const { ada, rows, seen } = host()
+    await ada.run('note.rename', { context: { note: 'ada' } }, { 'x-command-client-id': CLIENT })
+    seen.length = 0
+    expect((await ada.undo('notes:1/1')).status).toBe(201)
+    expect(seen).toEqual([['ada', {}]])
+    expect(rows.get('ada')).toMatchObject({ title: 'Start', version: 3 })
+  })
+
+  it('gives an empty context for a run with no client id, and for a write of a host route', async () => {
+    const plain = host()
+    await plain.ada.run('note.rename', { context: { note: 'ada' } })
+    const wrapped = host()
+    await wrapped.write('note.rename')
+    for (const { bob, seen } of [plain, wrapped]) {
+      seen.length = 0
+      await bob.undo('notes:1/1')
+      expect(seen).toEqual([['bob', {}]])
+    }
+  })
+
+  it('has no hook for a command that is not in the registry', async () => {
+    const { ada, seen, write } = host()
+    await write('note.local')
+    expect((await ada.undo('notes:1/1')).status).toBe(201)
+    expect(seen).toEqual([])
+  })
+})

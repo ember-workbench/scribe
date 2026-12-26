@@ -173,6 +173,73 @@ RSpec.describe "The log, undo and redo", type: :request do
     expect(titles).to eq(%w[Alpha Beta Gamma])
   end
 
+  describe "the policy hook of an undo and a redo" do
+    let(:seen) { [] }
+    let(:client) { { "X-Command-Client-Id" => uuid(4) } }
+
+    # A user can only rename the own note: 1 is the note of Ada, 2 is the note of Bob.
+    def own_notes_only
+      allow(NoteCommands::RenameNote).to receive(:allowed?) do |user, context|
+        seen << [user, context]
+        [nil, { "ada" => "1", "bob" => "2" }[user]].include?(context["note"])
+      end
+    end
+
+    it "refuses a user that may not run the command, and changes nothing" do
+      run_command("admin.purge")
+      entry = history.first["id"]
+      expect(undo(entry, user: "bob").status).to eq(403)
+      expect(error_codes).to eq(["forbidden"])
+      expect(titles).to eq([])
+      undo(entry)
+      expect(undo(entry, "redos", user: "bob").status).to eq(403)
+      expect(titles).to eq(%w[Alpha Beta Gamma])
+    end
+
+    it "checks each command of a group" do
+      headers = { "X-Command-Group" => uuid(3) }
+      run_command("admin.purge", headers: headers)
+      run_command("note.create", { title: "Delta" }, headers: headers)
+      expect(undo(uuid(3), user: "bob").status).to eq(403)
+      expect(undo(uuid(3)).status).to eq(201)
+    end
+
+    it "gets the context of the run of another user" do
+      own_notes_only
+      run_command("note.rename", { title: "A2" }, { note: "1" }, headers: client)
+      entry = history.first["id"]
+      seen.clear
+      expect(undo(entry, user: "bob").status).to eq(403)
+      expect(seen).to eq([["bob", { "note" => "1" }]])
+    end
+
+    it "gets an empty context for an own run" do
+      own_notes_only
+      run_command("note.rename", { title: "A2" }, { note: "1" }, headers: client)
+      entry = history.first["id"]
+      seen.clear
+      expect(undo(entry).status).to eq(201)
+      expect(seen).to eq([["ada", {}]])
+    end
+
+    it "gets an empty context for a write of a host controller" do
+      own_notes_only
+      { "X-Test-User" => "ada", "X-Command" => "note.rename; scope=notes:1", **client }.each { |name, value| header name, value }
+      custom_request("PATCH", "/notes/1", JSON.generate(title: "A2"))
+      entry = history.first["id"]
+      seen.clear
+      undo(entry, user: "bob")
+      expect(seen).to eq([["bob", {}]])
+    end
+
+    it "is not there for a command that is not in the configuration" do
+      header "X-Test-User", "ada"
+      header "X-Command", "note.local; scope=notes:1"
+      custom_request("PATCH", "/notes/1", JSON.generate(title: "A2"))
+      expect(undo(history.first["id"]).status).to eq(201)
+    end
+  end
+
   it "gives undoable false for an undone entry whose records are at the logged version" do
     entry = Scribe::LogEntry.create!(seq: 1, scope: "notes:1", command_id: "note.rename", entry_key: "k", undone: true)
     entry.change_rows.create!(position: 0, model: "note", record_type: "Note", record_id: "1", op: "update",

@@ -1,4 +1,5 @@
 // The runs of the commands and the jobs (docs/protocol.md, "Run", and ADR 0013).
+import { randomUUID } from 'node:crypto'
 import {
   HEADERS,
   MEDIA_TYPE,
@@ -14,6 +15,7 @@ import { HttpError, StaleError, errorObject, forbidden, invalid, notFound } from
 import { staleError } from './history'
 import { attributesOf, json, readJson, recordOf, replayResponse } from './http'
 import { append, headersOf, openCommand } from './log'
+import { userId } from './policy'
 import { withCommand } from './record'
 import { checkArguments } from './schema'
 import type { CommandStore, StoreTransaction } from './store'
@@ -21,6 +23,8 @@ import type { Actor } from './types'
 
 interface Run {
   id: string
+  /** The id of the user that started the run. Only this user gets it. */
+  user: string | null
   command: string
   args: Record<string, unknown>
   context: Record<string, string>
@@ -44,7 +48,6 @@ const scopeOf = (
 export function runRoutes(config: ScribeServerConfig) {
   const store = config.store
   const runs = new Map<string, Run>()
-  let runCount = 0
 
   /** Writes the log row and the reply of a run. Gives the answer. */
   async function logRun(tx: StoreTransaction, run: Run, call: RunCall, changes: Change[]) {
@@ -96,7 +99,7 @@ export function runRoutes(config: ScribeServerConfig) {
     const earlier = () => earlierReply(store, user?.id ?? '', headers.clientId)
     const reply = await earlier()
     if (reply) return reply
-    const run = newRun(`r${++runCount}`, command, args, context)
+    const run = newRun(user, command, args, context)
     try {
       return await commitRun(run, { command, instance, context, user, headers })
     } catch (caught) {
@@ -109,9 +112,9 @@ export function runRoutes(config: ScribeServerConfig) {
     }
   }
 
-  async function poll(id: string) {
+  async function poll(user: Actor | null, id: string) {
     const run = runs.get(id)
-    if (!run) throw notFound(`Run ${id}`)
+    if (!run || run.user !== userId(user)) throw notFound(`Run ${id}`)
     await run.step?.()
     return json(200, { data: runResource(run) })
   }
@@ -208,13 +211,14 @@ async function earlierReply(
 }
 
 function newRun(
-  id: string,
+  user: Actor | null,
   command: CommandClass,
   args: Record<string, unknown>,
   context: Record<string, string>,
 ): Run {
   return {
-    id,
+    id: randomUUID(),
+    user: userId(user),
     command: command.id,
     args,
     context,

@@ -26,6 +26,16 @@ export const replayResponse = (replay: Replay): Response => {
   return new Response(replay.body, { status: 200, headers })
 }
 
+/** The object of a JSON text, or null for another value and for a text that is not JSON. */
+export function parseJson(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text)
+    return value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
 export async function readJson(request: Request): Promise<Record<string, unknown> | null> {
   const value: unknown = await request.json().catch(() => null)
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : null

@@ -91,6 +91,24 @@ RSpec.describe "Runs", type: :request do
     expect(error_codes).to eq(["not-found"])
   end
 
+  it "gives a run to its user, and answers 404 to each other user" do
+    run_command("note.create", { title: "Delta" })
+    id = json.dig("data", "id")
+    expect(api(:get, "/command-runs/#{id}").status).to eq(200)
+    expect(json.dig("data", "attributes", "result")).to eq("id" => "4")
+    expect(api(:get, "/command-runs/#{id}", user: "bob").status).to eq(404)
+    expect(json["errors"]).to eq([{ "status" => "404", "code" => "not-found", "title" => "Run #{id} does not exist" }])
+  end
+
+  it "gives a run with no user to a request with no user" do
+    allow(Scribe.config).to receive(:current_user).and_return(->(_controller) {})
+    run_command("nav.home")
+    id = json.dig("data", "id")
+    expect(api(:get, "/command-runs/#{id}").status).to eq(200)
+    allow(Scribe.config).to receive(:current_user).and_call_original
+    expect(api(:get, "/command-runs/#{id}").status).to eq(404)
+  end
+
   it "keeps no change of a run that fails" do
     run_command("note.rename", { title: "A2" }, { note: "99" })
     expect(last_response.status).to eq(404)

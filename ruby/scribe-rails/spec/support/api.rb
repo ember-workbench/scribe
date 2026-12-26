@@ -38,8 +38,8 @@ module Api
     json.fetch("data").map { |item| item.dig("attributes", "label") }
   end
 
-  def undo(entry, kind = "undos")
-    api(:post, "/#{kind}", body: { data: { type: kind, attributes: { entry: entry } } })
+  def undo(entry, kind = "undos", **init)
+    api(:post, "/#{kind}", body: { data: { type: kind, attributes: { entry: entry } } }, **init)
   end
 
   def error_codes = json.fetch("errors").map { |e| e["code"] }

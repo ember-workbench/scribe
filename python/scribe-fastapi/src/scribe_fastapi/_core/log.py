@@ -53,6 +53,7 @@ class LoggedCommand:
     created_at: datetime
     undone: bool
     changes: list[Change] = field(default_factory=list)
+    client_id: str | None = None
 
 
 @dataclass

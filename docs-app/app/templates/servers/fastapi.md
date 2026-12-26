@@ -170,7 +170,7 @@ id.
 ## Policy hooks
 
 The [policy hook](protocol.md) of a command is its `allowed(user, context)` method. The `user`
-is the result of your `get_user` dependency.
+is the result of your `get_user` dependency. The server also checks the hook on undo and redo.
 
 ```python
 @registry.register

@@ -132,6 +132,7 @@ def _logged(log: CommandLog) -> LoggedCommand:
         actor=log.actor,
         created_at=log.created_at,
         undone=log.undone,
+        client_id=log.client_id,
         changes=[_change(row) for row in log.changes],
     )
 

@@ -58,7 +58,7 @@ const insertChange = (client: Queryable, id: unknown, change: Change) =>
 export function postgresStore(pool: Pool): CommandStore {
   async function commands(where: string, params: unknown[]): Promise<LoggedCommand[]> {
     const { rows } = await pool.query(
-      `SELECT c.id, c.scope, c.seq, c.command_id, c.actor, c.group_id, c.created_at,
+      `SELECT c.id, c.scope, c.seq, c.command_id, c.actor, c.client_id, c.group_id, c.created_at,
               coalesce(json_agg(json_build_object(
                 'model', ch.model, 'objectId', ch.object_id, 'op', ch.op,
                 'before', ch.before, 'after', ch.after,
@@ -77,6 +77,7 @@ export function postgresStore(pool: Pool): CommandStore {
       scope: String(row['scope']),
       group: row['group_id'] === null ? null : String(row['group_id']),
       actor: (row['actor'] as Actor | null) ?? null,
+      clientId: row['client_id'] === null ? null : String(row['client_id']),
       createdAt: iso(row['created_at']),
       changes: (typeof row['changes'] === 'string'
         ? JSON.parse(row['changes'])

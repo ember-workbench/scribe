@@ -95,8 +95,12 @@ describe('GET /command-runs/{id}', () => {
   })
 })
 
-/** A host with one note for each user. A user can rename the own note, and no other note. */
-function host() {
+/**
+ * A host with one note for each user. A user can rename the own note, and no other note. `userOf`
+ * makes the user object of a request from the name.
+ */
+function host(userOf: (name: string) => unknown = id => ({ id })) {
+  const names = new Map<Actor | null, string>()
   const rows = new Map<string, Row>(
     ['ada', 'bob'].map(id => [id, { id, title: 'Start', version: 1 }]),
   )
@@ -112,8 +116,9 @@ function host() {
     static title = 'Rename'
     static needs = ['note'] as const
     allowed(user: Actor | null, context: Context) {
-      seen.push([user?.id, context])
-      return !context['note'] || context['note'] === user?.id
+      const name = names.get(user)
+      seen.push([name, context])
+      return !context['note'] || context['note'] === name
     }
     run({ context }: RunContext<typeof Rename>) {
       save(context.note, 'Renamed')
@@ -123,7 +128,12 @@ function host() {
     commands: new CommandRegistry([Rename]),
     store: memoryStore(),
     scope: () => 'notes:1',
-    user: request => ({ id: request.headers.get('x-test-user') ?? '' }),
+    user: request => {
+      const name = request.headers.get('x-test-user') ?? ''
+      const user = userOf(name) as Actor
+      names.set(user, name)
+      return user
+    },
     reverters: {
       note: {
         find: id => rows.get(id) ?? null,
@@ -148,7 +158,13 @@ function host() {
         return new Response('Written')
       },
     )
-  return { ...people(server.fetch), rows, seen, write }
+  const history = async () => {
+    const url = 'http://test/scribe/history-entries?filter[scope]=notes:1'
+    const response = await server.fetch(new Request(url, { headers: { 'x-test-user': 'ada' } }))
+    const body = (await response.json()) as { data: { attributes: { actor: Actor | null } }[] }
+    return body.data
+  }
+  return { ...people(server.fetch), rows, seen, write, history }
 }
 
 describe('the policy hook of an undo and a redo', () => {
@@ -309,4 +325,96 @@ describe.each(FORMS)('a user id that is %s', (_name, ids) => {
     expect((await other.redo('notes:1/1')).status).toBe(201)
     expect(seen).toEqual([{}, { note: '7' }])
   })
+})
+
+/** The number of requests until now, so that a host can give a new form for each request. */
+let count = 0
+
+class Account {
+  constructor(readonly email: string) {}
+  get id() {
+    return this.email.slice(0, 3)
+  }
+}
+
+class Profile {
+  readonly #secret = 'hidden'
+  constructor(
+    readonly id: string,
+    readonly email: string,
+  ) {}
+  toJSON() {
+    return { email: this.email, hidden: this.#secret.length > 0 }
+  }
+}
+
+/** The user objects that a host can give for a name, and the id of Ada in the log. */
+const USERS: [name: string, userOf: (name: string) => unknown, ada: string][] = [
+  ['an object', user => ({ id: { org: 1, user } }), '{"org":1,"user":"ada"}'],
+  [
+    'an object with the keys in a different order for each request',
+    user => ({ id: count++ % 2 ? { org: 1, user } : { user, org: 1 } }),
+    '{"org":1,"user":"ada"}',
+  ],
+  ['a list with an object', user => ({ id: [{ user }] }), '[{"user":"ada"}]'],
+  [
+    'an object with no prototype',
+    user => ({ id: Object.assign(Object.create(null), { user }) as unknown }),
+    '{"user":"ada"}',
+  ],
+  ['a getter of a class', name => new Account(`${name}@example.com`), 'ada'],
+  ['a field that `toJSON` leaves out', name => new Profile(name, `${name}@example.com`), 'ada'],
+]
+
+describe.each(USERS)('two users whose id is %s', (_name, userOf, adaId) => {
+  const headers = { 'x-command-client-id': CLIENT }
+  const rename = (note: string) => ['note.rename', { context: { note } }, headers] as const
+
+  it('gives a run only to its user', async () => {
+    const { ada, bob } = host(userOf)
+    const id = idOf(await ada.run(...rename('ada')))
+    expect((await ada.poll(id)).status).toBe(200)
+    expect((await ada.poll(id)).status).toBe(200)
+    expect((await bob.poll(id)).status).toBe(404)
+  })
+
+  it('keeps one answer for each user for the same client id', async () => {
+    const { ada, bob, rows } = host(userOf)
+    const first = await ada.run(...rename('ada'))
+    const other = await bob.run(...rename('bob'))
+    expect(other.status).toBe(201)
+    expect(idOf(other)).not.toBe(idOf(first))
+    expect((await ada.run(...rename('ada'))).body).toEqual(first.body)
+    expect([...rows.values()].map(row => row.version)).toEqual([2, 2])
+  })
+
+  it('refuses the undo of the entry of the other user', async () => {
+    const { ada, bob, rows, seen } = host(userOf)
+    await ada.run(...rename('ada'))
+    seen.length = 0
+    expect((await bob.undo('notes:1/1')).status).toBe(403)
+    expect(rows.get('ada')).toMatchObject({ title: 'Renamed', version: 2 })
+    expect((await ada.undo('notes:1/1')).status).toBe(201)
+    expect(seen).toEqual([
+      ['bob', { note: 'ada' }],
+      ['ada', {}],
+    ])
+  })
+
+  it('has the id in the history and in the error of a stale record', async () => {
+    const { ada, history, rows } = host(userOf)
+    await ada.run(...rename('ada'))
+    const [entry] = await history()
+    expect(entry?.attributes.actor).toMatchObject({ id: adaId })
+    rows.set('ada', { id: 'ada', title: 'Later', version: 3 })
+    expect((await ada.undo('notes:1/1')).body.errors).toMatchObject([
+      { code: 'stale', meta: { actor: { id: adaId } } },
+    ])
+  })
+})
+
+it('refuses a user whose id has no text, and writes nothing', async () => {
+  const { ada, rows } = host(name => ({ id: new Map([['user', name]]) }))
+  expect((await ada.run('note.rename', { context: { note: 'ada' } })).status).toBe(500)
+  expect(rows.get('ada')).toMatchObject({ title: 'Start', version: 1 })
 })

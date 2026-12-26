@@ -8,28 +8,49 @@ import type { Actor, LoggedCommand } from './types'
 
 type Context = Record<string, string>
 
+/** A value for a JSON text that does not depend on the order of the keys. A bigint is text. */
+function jsonValue(_key: string, value: unknown): unknown {
+  if (typeof value === 'bigint') return String(value)
+  const fields = Object.entries(recordOf(value))
+  if (fields.length === 0) return value
+  return Object.fromEntries(fields.sort(([a], [b]) => (a < b ? -1 : 1)))
+}
+
+/**
+ * The text of an id. An object with no text of its own, such as `{ org, user }`, and a list give
+ * their JSON text. When that text is empty too, two users can have the same one, so this throws.
+ */
+function textOf(id: unknown): string {
+  if (typeof id !== 'object' || id === null) return String(id)
+  const own = !Array.isArray(id) && 'toString' in id ? String(id) : ''
+  if (own && !own.startsWith('[object ')) return own
+  const text = JSON.stringify(id, jsonValue)
+  if (text === '{}' || text === '[]') throw new Error('The id of the user has no text form.')
+  return text
+}
+
 /**
  * The id that a run, a log row and a kept reply have for a user. It is text, as in the other
  * servers, because a host with no type check can give a number or an object as the id. Requests
  * with no user have the id null.
  */
 export const userId = (user: Actor | null): string | null =>
-  user?.id == null ? null : String(user.id)
+  user?.id == null ? null : textOf(user.id)
 
 /** The user part of the key of a kept reply. Requests with no user have an empty text. */
 export const replyUser = (user: Actor | null): string => userId(user) ?? ''
 
 /**
- * The user as the log keeps it, with the id as text. A user with another form of the id becomes
- * its JSON form, which the Postgres store writes, so each store gives the same id back.
+ * The user as the log keeps it, with the id as text. A plain object with an id of text stays as
+ * it is. Any other user becomes its JSON form with the id, because the JSON of a class instance
+ * can have no `id`: a getter of the class is not in it, and `toJSON` can leave a field out.
  */
 export function loggedActor(user: Actor | null): Actor | null {
   const id = userId(user)
-  if (id === null || user?.id === id) return user
-  const text = JSON.stringify(user, (_key, value: unknown) =>
-    typeof value === 'bigint' ? String(value) : value,
-  )
-  return { ...recordOf(parseJson(text)), id }
+  if (!user || id === null) return user
+  const plain = Object.getPrototypeOf(user) === Object.prototype && !('toJSON' in user)
+  if (user.id === id && plain) return user
+  return { ...recordOf(parseJson(JSON.stringify(user, jsonValue))), id }
 }
 
 /**

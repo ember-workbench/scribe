@@ -20,13 +20,21 @@ export interface Page {
   html: string
 }
 
-const ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
+const ENTITIES = new Map([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
+  ['nbsp', ' '],
+])
+
+/** The character of a character reference (`amp`, `#8212`, `#x2014`), if it is a known one. */
+function character(name: string): string | undefined {
+  if (name[0] !== '#') return ENTITIES.get(name.toLowerCase())
+  const code = Number(/^#x/i.test(name) ? `0${name.slice(1)}` : name.slice(1))
+  // A number that is not a code point stays as it is: `String.fromCodePoint` throws for it.
+  return code <= 0x10ffff ? String.fromCodePoint(code) : undefined
 }
 
 const INLINE = /<\/?(?:a|abbr|b|code|em|i|kbd|mark|q|s|small|span|strong|sub|sup|u)\b[^>]*>/gi
@@ -36,25 +44,20 @@ const plain = (html: string) =>
   html
     .replace(INLINE, '')
     .replace(/<[^>]*>/g, ' ')
-    .replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (entity, name: string) =>
-      name[0] !== '#'
-        ? (ENTITIES[name.toLowerCase()] ?? entity)
-        : String.fromCodePoint(
-            Number(name[1] === 'x' || name[1] === 'X' ? `0${name.slice(1)}` : name.slice(1)),
-          ),
-    )
+    .replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (entity, name: string) => character(name) ?? entity)
     .replace(/\s+/g, ' ')
     .trim()
 
 const TEXT_LENGTH = 300
 
-const ID = /\bid\s*=\s*["']([^"']+)["']/i
+// The `id` attribute and its value. `data-id` and other names that end with "id" do not match.
+const ID = /(?:^|\s)id\s*=\s*(["'])(.+?)\1/i
 
 /** Updates the stack of open `<section>` ids (null: no id) with the tags of `html`. */
 function trackSections(stack: (string | null)[], html: string) {
   for (const [, close, attributes] of html.matchAll(/<(\/?)section\b([^>]*)>/gi)) {
     if (close) stack.pop()
-    else stack.push(ID.exec(attributes!)?.[1] ?? null)
+    else stack.push(ID.exec(attributes!)?.[2] ?? null)
   }
 }
 
@@ -87,7 +90,7 @@ export function indexPage(url: string, html: string): IndexEntry[] {
     trackSections(sections, main.slice(from, match.index))
     from = heading.lastIndex
     if (match[1] === '1') continue
-    const id = ID.exec(match[2]!)?.[1] ?? sections.at(-1)
+    const id = ID.exec(match[2]!)?.[2] ?? sections.at(-1)
     last = { url: id ? `${url}#${id}` : url, title: plain(match[3]!), page, text: '' }
     entries.push(last)
   }

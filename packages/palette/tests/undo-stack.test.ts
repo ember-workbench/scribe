@@ -120,4 +120,57 @@ describe('UndoStack', () => {
     stack.push({ title: 'B', group: G2, local: { undo: () => undefined } })
     expect(stack.entries.map(e => e.title)).toEqual(['B'])
   })
+
+  it('keeps the local part and the server part of one push', async () => {
+    const stack = new UndoStack({ client })
+    const log: string[] = []
+    await client.run({
+      command: 'note.rename',
+      arguments: { title: 'A2' },
+      context: { note: '1' },
+      group: G1,
+    })
+    stack.push({
+      title: 'Rename',
+      group: G1,
+      local: { undo: () => void log.push(`local undo with the title ${title('1')}`) },
+      server: { scope: 'notes:1', group: G1, seq: 1 },
+    })
+    expect(stack.entries).toHaveLength(1)
+    await stack.undo()
+    // The parts are undone newest first: the server part came after the local part.
+    expect(log).toEqual(['local undo with the title Alpha'])
+    expect(stack.refusal).toBeNull()
+  })
+
+  it('makes no entry for a push with no part', () => {
+    const stack = new UndoStack()
+    stack.push({ title: 'Nothing', group: G1 })
+    expect(stack.entries).toEqual([])
+  })
+
+  it('does not undo one entry two times when two calls come at the same time', async () => {
+    const stack = new UndoStack()
+    const log: string[] = []
+    stack.push({ title: 'A', group: G1, local: { undo: async () => void log.push('a') } })
+    stack.push({ title: 'B', group: G2, local: { undo: async () => void log.push('b') } })
+    const results = await Promise.all([stack.undo(), stack.undo()])
+    expect(log).toEqual(['b'])
+    expect(results).toEqual([true, false])
+    expect(stack.busy).toBe(false)
+    expect(stack.refusal).toBeNull()
+    await stack.undo()
+    expect(log).toEqual(['b', 'a'])
+  })
+
+  it('does not redo one entry two times when two calls come at the same time', async () => {
+    const stack = new UndoStack()
+    const log: string[] = []
+    const part = { undo: () => undefined, redo: async () => void log.push('redo') }
+    stack.push({ title: 'A', group: G1, local: part })
+    await stack.undo()
+    const results = await Promise.all([stack.redo(), stack.redo()])
+    expect(log).toEqual(['redo'])
+    expect(results).toEqual([true, false])
+  })
 })

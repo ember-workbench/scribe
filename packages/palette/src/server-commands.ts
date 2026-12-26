@@ -1,4 +1,4 @@
-import type { CommandResource, JsonSchema } from '@scribe-ts/protocol'
+import type { CommandResource, CommandRunResource, JsonSchema } from '@scribe-ts/protocol'
 import type { SearchProvider } from '@scribe-ts/core'
 import type { CommandsClient } from '@scribe-ts/commands-client'
 import { Command, type CommandSpec, type OptionLoader, type RunApi, type Step } from './command.ts'
@@ -39,6 +39,41 @@ function coerce(value: string, property: Property | undefined): unknown {
   return value
 }
 
+/** The steps of a catalog resource: its server steps, then each required argument with no step. */
+function stepsOf(resource: CommandResource, config: ServerConfig): Step[] {
+  const { client } = config
+  const { attributes } = resource
+  const properties = propertiesOf(attributes.arguments)
+  const steps: Step[] = (attributes.steps ?? []).map(step => {
+    const base = { name: step.name, title: step.title, preview: step.preview ?? false }
+    if (step.source === 'server') {
+      const options: OptionLoader = async (q, { cursor }) => {
+        const page = cursor
+          ? await client.more(cursor)
+          : await client.options(resource.id, step.name, { q })
+        return { options: page.options.map(o => o.attributes), next: page.next }
+      }
+      return { ...base, options }
+    }
+    if (step.source === 'search') {
+      const provider = config.providers?.[step.index ?? '']
+      if (provider) return { ...base, options: { search: provider, index: step.index ?? '' } }
+      const missing: OptionLoader = () =>
+        Promise.reject(new Error(`No search provider for the index "${step.index ?? ''}".`))
+      return { ...base, options: missing }
+    }
+    return { ...schemaStep(step.name, properties[step.name]), ...base }
+  })
+  const required = (attributes.arguments['required'] ?? []) as string[]
+  for (const name of required)
+    if (!steps.some(step => step.name === name)) steps.push(schemaStep(name, properties[name]))
+  return steps
+}
+
+/** The text of the error of a run that failed. */
+const failureOf = ({ attributes }: CommandRunResource) =>
+  attributes.error?.detail ?? attributes.error?.title ?? 'The command failed.'
+
 /**
  * A command of the server catalog (ADR 0018). Its settings come from the catalog resource, not
  * from static fields. Its steps come from the server steps, and then from the required
@@ -54,34 +89,9 @@ export class ServerCommand extends Command {
     super()
     this.resource = resource
     this.#config = config
-    const { client } = config
     const { attributes } = resource
-    const properties = propertiesOf(attributes.arguments)
-    this.#properties = properties
-    const steps: Step[] = (attributes.steps ?? []).map(step => {
-      const base = { name: step.name, title: step.title, preview: step.preview ?? false }
-      if (step.source === 'server') {
-        const options: OptionLoader = async (q, { cursor }) => {
-          const page = cursor
-            ? await client.more(cursor)
-            : await client.options(resource.id, step.name, { q })
-          return { options: page.options.map(o => o.attributes), next: page.next }
-        }
-        return { ...base, options }
-      }
-      if (step.source === 'search') {
-        const provider = config.providers?.[step.index ?? '']
-        if (provider) return { ...base, options: { search: provider, index: step.index ?? '' } }
-        const missing: OptionLoader = () =>
-          Promise.reject(new Error(`No search provider for the index "${step.index ?? ''}".`))
-        return { ...base, options: missing }
-      }
-      return { ...schemaStep(step.name, properties[step.name]), ...base }
-    })
-    const required = (attributes.arguments['required'] ?? []) as string[]
-    for (const name of required)
-      if (!steps.some(step => step.name === name)) steps.push(schemaStep(name, properties[name]))
-
+    this.#properties = propertiesOf(attributes.arguments)
+    const steps = stepsOf(resource, config)
     this.#spec = {
       id: resource.id,
       title: attributes.title,
@@ -117,10 +127,7 @@ export class ServerCommand extends Command {
         signal,
         onProgress: r => progress(r.attributes.progress ?? 0),
       })
-    if (run.attributes.status === 'failed')
-      throw new Error(
-        run.attributes.error?.detail ?? run.attributes.error?.title ?? 'The command failed.',
-      )
+    if (run.attributes.status === 'failed') throw new Error(failureOf(run))
     if (attributes.undoable && scope && outcome.seq !== null)
       logged({ scope, group, seq: outcome.seq })
     return run.attributes.result

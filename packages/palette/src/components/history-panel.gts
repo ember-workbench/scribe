@@ -41,6 +41,15 @@ export default class HistoryPanel extends Component<HistoryPanelSignature> {
     return this.stack.refusal ? refusalText(this.stack.refusal, this.t) : null
   }
 
+  /** No entry to undo, or an undo or a redo runs now. */
+  get cannotUndo(): boolean {
+    return this.stack.busy || !this.stack.canUndo
+  }
+
+  get cannotRedo(): boolean {
+    return this.stack.busy || !this.stack.canRedo
+  }
+
   t = (message: Message, values?: Record<string, unknown>) => translate(this, message, values)
 
   undone = (entry: UndoEntry) => (entry.undone ? 'true' : 'false')
@@ -60,13 +69,13 @@ export default class HistoryPanel extends Component<HistoryPanelSignature> {
         <Button
           @variant='outline'
           @size='sm'
-          disabled={{if this.stack.canUndo this.stack.busy true}}
+          disabled={{this.cannotUndo}}
           {{on 'click' this.undo}}
         >{{this.t messages.undo}}</Button>
         <Button
           @variant='outline'
           @size='sm'
-          disabled={{if this.stack.canRedo this.stack.busy true}}
+          disabled={{this.cannotRedo}}
           {{on 'click' this.redo}}
         >{{this.t messages.redo}}</Button>
       </div>

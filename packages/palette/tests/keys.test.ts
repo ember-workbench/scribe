@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { comboOf, isField, keyLabels, normalize, resolveKey } from '../src/keys.ts'
 import { Command } from '../src/command.ts'
 
+const NO_CONTEXT = { values: {}, surfaces: [] }
+
 describe('normalize', () => {
   it('writes Mod as Meta on macOS and as Control on other platforms', () => {
     expect(normalize('Mod+Shift+K', true)).toBe('shift+meta+k')
@@ -23,6 +25,32 @@ describe('comboOf', () => {
   it('reads the key of a letter from its code when Alt changes the letter', () => {
     const event = new KeyboardEvent('keydown', { key: 'å', code: 'KeyA', altKey: true })
     expect(comboOf(event)).toBe('alt+a')
+  })
+
+  it('reads a digit from its code when Alt or a Shift chord changes the key', () => {
+    const control = { key: '&', code: 'Digit7', ctrlKey: true, shiftKey: true }
+    expect(comboOf(new KeyboardEvent('keydown', control))).toBe(normalize('Mod+Shift+7', false))
+    const meta = { key: '&', code: 'Digit7', metaKey: true, shiftKey: true }
+    expect(comboOf(new KeyboardEvent('keydown', meta))).toBe(normalize('Mod+Shift+7', true))
+    const alt = { key: '¡', code: 'Digit1', altKey: true }
+    expect(comboOf(new KeyboardEvent('keydown', alt))).toBe('alt+1')
+  })
+
+  it('reads a digit and a letter from the key when no chord changes them', () => {
+    expect(comboOf(new KeyboardEvent('keydown', { key: '1', code: 'Digit1' }))).toBe('1')
+    // The key of the digit 1 on a French keyboard gives "&".
+    expect(comboOf(new KeyboardEvent('keydown', { key: '&', code: 'Digit1' }))).toBe('&')
+    // Shift alone gives a symbol that a binding can name.
+    const symbol = { key: '$', code: 'Digit4', shiftKey: true }
+    expect(comboOf(new KeyboardEvent('keydown', symbol))).toBe(normalize('Shift+$'))
+    // A Dvorak keyboard gives "k" for the key at the place of V.
+    const dvorak = { key: 'K', code: 'KeyV', ctrlKey: true, shiftKey: true }
+    expect(comboOf(new KeyboardEvent('keydown', dvorak))).toBe('ctrl+shift+k')
+  })
+
+  it('gives an empty binding for an event with no key', () => {
+    // Chrome sends a keydown event with no key when it fills a field.
+    expect(comboOf(new Event('keydown') as KeyboardEvent)).toBe('')
   })
 })
 
@@ -134,5 +162,30 @@ describe('resolveKey', () => {
 
   it('skips a command that the host does not allow', () => {
     expect(at('ctrl+x')).toBeUndefined()
+  })
+
+  it('gives the first command when two commands need the same number of context keys', () => {
+    class First extends Command {
+      static id = 'first'
+      static title = 'First'
+      static keys = ['Mod+G']
+      run() {
+        return undefined
+      }
+    }
+    class Second extends Command {
+      static id = 'second'
+      static title = 'Second'
+      static keys = ['Alt+G', 'Mod+G']
+      run() {
+        return undefined
+      }
+    }
+    const first = new First()
+    const second = new Second()
+    const press = { combo: 'ctrl+g', mac: false, inField: false, context: NO_CONTEXT }
+    expect(resolveKey([first, second], press)?.id).toBe('first')
+    expect(resolveKey([second, first], press)?.id).toBe('second')
+    expect(resolveKey([], press)).toBeNull()
   })
 })

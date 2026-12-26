@@ -17,24 +17,40 @@ export function isMac(): boolean {
   return /Mac|iPhone|iPad/.test(nav?.platform || nav?.userAgent || '')
 }
 
+/** The key name of one part of a binding: `Mod` made real, and an alias as its key. */
+function keyName(part: string, mac: boolean): string {
+  if (part === 'mod') return mac ? 'meta' : 'ctrl'
+  return ALIASES[part] ?? part
+}
+
 /** A key binding in one form: lower case, the modifiers in one order, `Mod` made real. */
 export function normalize(binding: string, mac = isMac()): string {
-  const parts = binding
-    .split('+')
-    .map(part => part.trim().toLowerCase())
-    .map(part => (part === 'mod' ? (mac ? 'meta' : 'ctrl') : (ALIASES[part] ?? part)))
+  const parts = binding.split('+').map(part => keyName(part.trim().toLowerCase(), mac))
   const key = parts.pop() ?? ''
-  const modifiers = ORDER.filter(name => parts.includes(name))
-  return [...modifiers, ALIASES[key] ?? key].join('+')
+  return [...ORDER.filter(name => parts.includes(name)), key].join('+')
+}
+
+/** True when Shift is one key of a chord with Ctrl or Meta, as in `Mod+Shift+7`. */
+const shiftsChord = (event: KeyboardEvent) => event.shiftKey && (event.ctrlKey || event.metaKey)
+
+/**
+ * The key of a keyboard event. With Alt (Option on macOS) the key of a letter is another
+ * letter, and with Alt or a Shift chord the key of a digit is a symbol: read them from the
+ * code. Shift alone keeps the symbol, so a binding can name it (`Shift+$`).
+ */
+function keyOf(event: KeyboardEvent): string {
+  const letter = /^Key([A-Z])$/.exec(event.code)?.[1]
+  const digit = /^Digit(\d)$/.exec(event.code)?.[1]
+  if (event.altKey && letter) return letter
+  if ((event.altKey || shiftsChord(event)) && digit) return digit
+  // Chrome sends a keydown event with no key when it fills a field.
+  return event.key ?? ''
 }
 
 /** The binding of a keyboard event, in the form of `normalize()`. */
 export function comboOf(event: KeyboardEvent): string {
-  // With Alt (Option on macOS) the key is another letter: read the letter from the code.
-  const fromCode = /^Key([A-Z])$/.exec(event.code)?.[1] ?? /^Digit(\d)$/.exec(event.code)?.[1]
-  const key = event.altKey && fromCode ? fromCode : event.key
   const modifiers = ORDER.filter(name => event[`${name}Key`])
-  const name = key.toLowerCase()
+  const name = keyOf(event).toLowerCase()
   return [...modifiers, ALIASES[name] ?? name].join('+')
 }
 
@@ -100,13 +116,17 @@ export interface KeyPress {
  * - if two commands match, the command that needs the most context keys wins.
  */
 export function resolveKey<C extends Command>(commands: readonly C[], press: KeyPress): C | null {
-  let winner: C | null = null
-  for (const command of commands) {
-    if (!(command.keys ?? []).some(key => normalize(key, press.mac) === press.combo)) continue
-    if (press.inField && !command.inFields) continue
-    if (command.surface && !press.context.surfaces.includes(command.surface)) continue
-    if (!available(command, press.context)) continue
-    if (!winner || (command.needs?.length ?? 0) > (winner.needs?.length ?? 0)) winner = command
-  }
-  return winner
+  const needs = (command: C) => command.needs?.length ?? 0
+  // Of two commands that need the same number of keys, the first command wins.
+  return commands
+    .filter(command => answers(command, press))
+    .reduce<C | null>((best, next) => (best && needs(best) >= needs(next) ? best : next), null)
+}
+
+/** True when the command answers the key press: its key, its field rule, its surface. */
+function answers(command: Command, press: KeyPress): boolean {
+  if (!command.keys?.some(key => normalize(key, press.mac) === press.combo)) return false
+  if (press.inField && !command.inFields) return false
+  if (command.surface && !press.context.surfaces.includes(command.surface)) return false
+  return available(command, press.context)
 }

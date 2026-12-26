@@ -55,12 +55,12 @@ def test_a_logged_write(api):
 
 
 def test_stale_if_match(api):
-    first = api.run("note.rename", {"title": "A2"}, {"note": "1"}, **{"If-Match": "1"})
-    second = api.run("note.rename", {"title": "A3"}, {"note": "1"}, user="bob",
-                     **{"If-Match": 'W/"1"'})
+    first = api.run("note.rename", {"title": "A2"}, {"note": "1"}, user="bob",
+                    **{"If-Match": "1"})
+    second = api.run("note.rename", {"title": "A3"}, {"note": "1"}, **{"If-Match": 'W/"1"'})
     assert second.status_code == 409
     meta = second.json()["errors"][0]["meta"]
-    assert meta == {"actor": {"id": "ada"}, "seq": int(first.headers["X-Command-Seq"]),
+    assert meta == {"actor": {"id": "bob"}, "seq": int(first.headers["X-Command-Seq"]),
                     "version": 2}
 
 
@@ -115,7 +115,13 @@ def test_undo_refused_when_stale(api):
     assert response.json()["errors"][0]["meta"]["actor"] == {"id": "bob"}
 
 
-def test_bob_cannot_undo_a_purge(api):
+@pytest.fixture
+def open_history(api):
+    """Each user reads the history of all users, so only the hook of the command refuses."""
+    api.scribe.config.reads_all_history = lambda user, scope: True
+
+
+def test_bob_cannot_undo_a_purge(api, open_history):
     api.run("admin.purge")
     [entry] = api.history()
     assert api.undo(entry["id"], user="bob").status_code == 403
@@ -208,7 +214,7 @@ def test_only_the_user_of_a_run_moves_its_job_on(api):
 
 
 @pytest.fixture
-def seen(monkeypatch):
+def seen(monkeypatch, open_history):
     """The calls of the policy hook of `note.rename`. A user can only rename the own note: 1 is
     the note of Ada, 2 is the note of Bob.
     """

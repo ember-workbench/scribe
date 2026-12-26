@@ -9,8 +9,9 @@ MEDIA = "application/vnd.api+json"
 class Api:
     """A JSON:API client on the FastAPI test client."""
 
-    def __init__(self, client):
+    def __init__(self, client, scribe=None):
         self.client = client
+        self.scribe = scribe
 
     def get(self, path, user="ada"):
         return self.client.get(f"/scribe{path}", headers={"X-Test-User": user})
@@ -29,8 +30,8 @@ class Api:
         body = {"data": {"type": "command-runs", "attributes": attributes}}
         return self.post("/command-runs", body, user=user, **headers)
 
-    def history(self):
-        return self.get("/history-entries?filter[scope]=notes:1").json()["data"]
+    def history(self, user="ada", scope="notes:1"):
+        return self.get(f"/history-entries?filter[scope]={scope}", user).json()["data"]
 
     def titles(self):
         response = self.get("/commands/note.open/options?filter[step]=note&page[size]=100")
@@ -44,8 +45,8 @@ class Api:
 
 @pytest.fixture
 def api():
-    app, _ = make_app("sqlite://")
+    app, scribe = make_app("sqlite://")
     with TestClient(app) as client:
-        api = Api(client)
+        api = Api(client, scribe)
         assert api.post("/test/reset").status_code == 204
         yield api

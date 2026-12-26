@@ -16,6 +16,10 @@ def actor(user: TestUser) -> str:
     return user.pk
 
 
+def reads_all_history(user: TestUser, scope: str) -> bool:
+    return user.pk == "ada" or scope == "team:1"
+
+
 class TestUserMiddleware:
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]):
         self.get_response = get_response

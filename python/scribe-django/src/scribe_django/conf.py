@@ -7,6 +7,7 @@ SCRIBE = {
     "TOKENS": "myapp.scribe.TOKENS",        # a TokenConfig, for POST /search-tokens
     "JOBS": "scribe_django.jobs.THREADS",   # a Jobs object: THREADS or CELERY
     "SEARCH": "myapp.scribe.INDEXES",       # {name: SearchIndex}, for POST /search-results
+    "READS_ALL_HISTORY": "myapp.scribe.reads_all_history",  # (user, scope) -> bool, ADR 0019
 }
 ```
 
@@ -42,4 +43,5 @@ def config() -> Config:
         tokens=_load(options.get("TOKENS")),
         jobs=_load(options.get("JOBS", THREADS)),
         search=_load(options.get("SEARCH", {})),
+        reads_all_history=_load(options.get("READS_ALL_HISTORY")),
     )

@@ -50,12 +50,11 @@ def test_a_logged_write(api):
 
 
 def test_stale_if_match(api):
-    first = api.run("note.rename", {"title": "A2"}, {"note": "1"}, HTTP_IF_MATCH="1")
-    second = api.run("note.rename", {"title": "A3"}, {"note": "1"}, user="bob",
-                     HTTP_IF_MATCH='W/"1"')
+    first = api.run("note.rename", {"title": "A2"}, {"note": "1"}, user="bob", HTTP_IF_MATCH="1")
+    second = api.run("note.rename", {"title": "A3"}, {"note": "1"}, HTTP_IF_MATCH='W/"1"')
     assert second.status_code == 409
     meta = second.json()["errors"][0]["meta"]
-    assert meta == {"actor": {"id": "ada"}, "seq": int(first["X-Command-Seq"]), "version": 2}
+    assert meta == {"actor": {"id": "bob"}, "seq": int(first["X-Command-Seq"]), "version": 2}
 
 
 def test_a_failed_command_rolls_back(api, monkeypatch):
@@ -109,7 +108,13 @@ def test_undo_refused_when_stale(api):
     assert response.json()["errors"][0]["meta"]["actor"] == {"id": "bob"}
 
 
-def test_bob_cannot_undo_a_purge(api):
+@pytest.fixture
+def open_history(settings):
+    """Each user reads the history of all users, so only the hook of the command refuses."""
+    settings.SCRIBE = {**settings.SCRIBE, "READS_ALL_HISTORY": lambda user, scope: True}
+
+
+def test_bob_cannot_undo_a_purge(api, open_history):
     api.run("admin.purge")
     [entry] = api.history()
     assert api.post("/undos", {"data": {"attributes": {"entry": entry["id"]}}}, user="bob")\
@@ -196,7 +201,7 @@ def test_only_the_user_of_a_run_moves_its_job_on(api):
 
 
 @pytest.fixture
-def seen(monkeypatch):
+def seen(monkeypatch, open_history):
     """The calls of the policy hook of `note.rename`. A user can only rename the own note: 1 is
     the note of Ada, 2 is the note of Bob.
     """

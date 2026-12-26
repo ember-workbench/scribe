@@ -215,18 +215,20 @@ class SqlStore:
         )
         return self.session.scalar(query.order_by(CommandLog.id).limit(1))
 
-    def last_write(self, label: str, object_id: str) -> tuple[str, int] | None:
+    def last_write(self, label: str, object_id: str) -> tuple[str, int, str] | None:
         query = (
-            select(CommandLog.actor, CommandLog.seq)
+            select(CommandLog.actor, CommandLog.seq, CommandLog.scope)
             .join(CommandChange, CommandChange.log_id == CommandLog.id)
             .where(CommandChange.label == label, CommandChange.object_id == object_id)
             .order_by(CommandChange.id.desc())
             .limit(1)
         )
         row = self.session.execute(query).first()
-        return (row[0], row[1]) if row else None
+        return (row[0], row[1], row[2]) if row else None
 
-    def history_keys(self, scope: str, start: int, count: int) -> list[str]:
+    def history_keys(
+        self, scope: str, start: int, count: int, actor: str | None = None
+    ) -> list[str]:
         top = func.max(CommandLog.seq)
         query = (
             select(CommandLog.group_key)
@@ -236,6 +238,8 @@ class SqlStore:
             .offset(start)
             .limit(count)
         )
+        if actor is not None:
+            query = query.where(CommandLog.actor == actor)
         return list(self.session.scalars(query))
 
     def group(self, key: str) -> list[LoggedCommand]:

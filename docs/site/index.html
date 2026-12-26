@@ -18,7 +18,7 @@
       content="Scribe is one search component with providers that you can change, a command palette with undo and history, and command servers for Rails, Django, FastAPI, Next.js, Node and Laravel."
     />
     <link rel="canonical" href="https://ember-workbench.dev/scribe/" />
-    <!-- Link previews (Slack, X, LinkedIn, iMessage). The source of the card is docs/social-card.html. -->
+    <!-- Link previews (Slack, X, LinkedIn, iMessage). card.mjs of the footer kit renders the image from this page. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Scribe" />
     <meta property="og:title" content="Scribe: search and a command palette for Ember" />
@@ -30,10 +30,7 @@
     <meta property="og:image" content="https://ember-workbench.dev/scribe/social-card.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta
-      property="og:image:alt"
-      content="Scribe: search and a command palette for Ember. One search component, any provider, any back end."
-    />
+    <meta property="og:image:alt" content="Scribe: Search and a command palette for Ember." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#1b1c1e" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -678,7 +675,8 @@ export const PATCH = logged(server, async request =&gt; updateNote(request))</co
             <code>npx @scribe-ts/cli add search</code> copies the source of
             <code>&lt;Search&gt;</code>, its parts and its search state into your app, so that you
             can change them. The copy still uses Joinery components and
-            <code>@scribe-ts/core</code>, and <code>SearchHarness</code> still tests it.
+            <code>@scribe-ts/core</code>, and <code>SearchHarness</code> still tests it. The CLI
+            comes to npm with the next release of Scribe.
           </p>
           <div class="pair">
             <div class="win">

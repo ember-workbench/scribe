@@ -3,7 +3,7 @@
 Scribe for Rails: the command server, the command log with undo, the search endpoint, scoped
 search keys and indexers.
 
-Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet.
+Part of [Scribe](https://ember-workbench.dev/scribe/).
 
 ## Install
 

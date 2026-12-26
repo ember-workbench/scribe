@@ -43,8 +43,8 @@ module('Palette | messages', function (hooks) {
       translatorOf({ [messages.sectionApp.id]: 'Application' }),
       { instantiate: false },
     )
-    const commands = localCommands()
-    await render(<template><Cheatsheet @commands={{commands}} @mac={{false}} /></template>)
+    const palette = new PaletteMachine({ commands: localCommands() })
+    await render(<template><Cheatsheet @palette={{palette}} @mac={{false}} /></template>)
     await new CheatsheetHarness(ember()).sections.should.eql(['Go to', 'Application'])
   })
 

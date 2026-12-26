@@ -15,6 +15,7 @@ import hmac
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urlencode
 
@@ -57,14 +58,21 @@ def _scalar(value: Any) -> str:
     return _json(value) if isinstance(value, bool) else str(value)
 
 
+def _typesense_value(value: Any) -> str:
+    """Typesense quotes a text with backticks. Each value but a number or a boolean is a text."""
+    if isinstance(value, bool | int | float | Decimal):
+        return _scalar(value)
+    text = f"{value}"
+    if "`" in text:
+        raise ValueError("A policy filter for Typesense cannot have a backtick.")
+    return f"`{text}`"
+
+
 def engine_filter(provider: str, filter: Filter) -> str:
     """The policy filter in the filter syntax of each engine."""
     terms = _terms(filter)
     if provider == "typesense":
-        return " && ".join(
-            f"{name}:=`{value}`" if isinstance(value, str) else f"{name}:={_scalar(value)}"
-            for name, value in terms
-        )
+        return " && ".join(f"{name}:={_typesense_value(value)}" for name, value in terms)
     if provider == "meilisearch":
         return " AND ".join(f"{name} = {_json(value)}" for name, value in terms)
     return " AND ".join(f"{name}:{_json(value)}" for name, value in terms)

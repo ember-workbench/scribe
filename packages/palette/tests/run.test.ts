@@ -1,7 +1,7 @@
 // The run of a command: what the palette keeps when the run ends late, fails, or runs again.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { waitFor } from '@switchyard-ts/core'
-import { defineCommand, type OptionLoader, type RunApi } from '../src/command.ts'
+import { Command, CommandRegistry, type OptionLoader, type Run } from '../src/command.ts'
 import { PaletteMachine, PaletteState } from '../src/machine.ts'
 import { UndoStack } from '../src/undo-stack.ts'
 
@@ -14,32 +14,46 @@ const pets: OptionLoader = async () => ({
   options: ['Ant', 'Bee', 'Cat'].map(label => ({ label, value: label.toLowerCase() })),
   next: null,
 })
-const other = () => [
-  defineCommand({ id: 'theme.toggle', title: 'Toggle the theme', run: () => undefined }),
-  defineCommand({
-    id: 'pet.pick',
-    title: 'Pick a pet',
-    steps: [{ name: 'pet', title: 'Choose a pet', options: pets }],
-    run: () => undefined,
-  }),
-]
+class ThemeToggle extends Command {
+  static id = 'theme.toggle'
+  static title = 'Toggle the theme'
+  run() {
+    return undefined
+  }
+}
+class PickPet extends Command {
+  static id = 'pet.pick'
+  static title = 'Pick a pet'
+  static steps = [{ name: 'pet', title: 'Choose a pet', options: pets }]
+  run() {
+    return undefined
+  }
+}
+const other = [ThemeToggle, PickPet]
 
 /** A command whose run the test ends. `apis` has what each run got. */
 function slow() {
-  const apis: RunApi[] = []
+  const apis: Run[] = []
   let resolve: (value: unknown) => void = () => undefined
   let reject: (error: Error) => void = () => undefined
-  const command = defineCommand({
-    id: 'slow',
-    title: 'Slow',
-    section: 'go-to',
-    run: api => {
+  class Slow extends Command {
+    static id = 'slow'
+    static title = 'Slow'
+    static section = 'go-to'
+    run(api: Run) {
       apis.push(api)
       return new Promise((yes, no) => ((resolve = yes), (reject = no)))
-    },
-    undo: () => undefined,
-  })
-  return { command, apis, resolve: (v?: unknown) => resolve(v), reject: (e: Error) => reject(e) }
+    }
+    undo() {
+      return undefined
+    }
+  }
+  return {
+    command: Slow,
+    apis,
+    resolve: (v?: unknown) => resolve(v),
+    reject: (e: Error) => reject(e),
+  }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -47,7 +61,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('a run that ends after Escape', () => {
   it('does not change the palette when it fails after the palette opens again', async () => {
     const run = slow()
-    const m = new PaletteMachine({ commands: [run.command, ...other()] })
+    const m = new PaletteMachine({ commands: new CommandRegistry([run.command, ...other]) })
     m.open()
     m.enter()
     expect(m.matches(PaletteState.Running)).toBe(true)
@@ -65,7 +79,7 @@ describe('a run that ends after Escape', () => {
 
   it('does not show its progress in the palette', async () => {
     const run = slow()
-    const m = new PaletteMachine({ commands: [run.command] })
+    const m = new PaletteMachine({ commands: new CommandRegistry([run.command]) })
     m.open()
     m.enter()
     run.apis[0]?.progress(0.25)
@@ -81,7 +95,7 @@ describe('a run that ends after Escape', () => {
     const undo = new UndoStack()
     const results: unknown[] = []
     const m = new PaletteMachine({
-      commands: [run.command],
+      commands: new CommandRegistry([run.command]),
       undo,
       onResult: (_command, result) => void results.push(result),
     })
@@ -97,15 +111,15 @@ describe('a run that ends after Escape', () => {
 
 describe('a run that fails', () => {
   it('goes back to the command list, with the first command active', async () => {
-    const broken = defineCommand({
-      id: 'broken',
-      title: 'Break things',
-      steps: [{ name: 'pet', title: 'Choose a pet', options: pets }],
-      run: () => {
+    class Broken extends Command {
+      static id = 'broken'
+      static title = 'Break things'
+      static steps = [{ name: 'pet', title: 'Choose a pet', options: pets }]
+      run() {
         throw new Error('It broke')
-      },
-    })
-    const m = new PaletteMachine({ commands: [...other(), broken] })
+      }
+    }
+    const m = new PaletteMachine({ commands: new CommandRegistry([...other, Broken]) })
     m.open()
     m.choose(m.items.find(item => item.label === 'Break things')!)
     await at(m, PaletteState.Ready)
@@ -120,7 +134,7 @@ describe('a run that fails', () => {
 
   it('shows the error when the browser gives no random UUID', async () => {
     vi.stubGlobal('crypto', {})
-    const m = new PaletteMachine({ commands: other() })
+    const m = new PaletteMachine({ commands: new CommandRegistry(other) })
     m.open()
     m.enter()
     await at(m, PaletteState.Commands)
@@ -133,14 +147,18 @@ describe('the redo of a local command', () => {
   it('gives the result of the last run to the next undo', async () => {
     let made = 0
     const undone: unknown[] = []
-    const create = defineCommand({
-      id: 'note.create',
-      title: 'Make a note',
-      run: () => ++made,
-      undo: id => void undone.push(id),
-    })
+    class CreateNote extends Command {
+      static id = 'note.create'
+      static title = 'Make a note'
+      run() {
+        return ++made
+      }
+      undo(id: unknown) {
+        undone.push(id)
+      }
+    }
     const undo = new UndoStack()
-    const m = new PaletteMachine({ commands: [create], undo })
+    const m = new PaletteMachine({ commands: new CommandRegistry([CreateNote]), undo })
     m.open()
     m.enter()
     await at(m, PaletteState.Closed)
@@ -153,7 +171,7 @@ describe('the redo of a local command', () => {
   it('gets a signal that is not aborted, also after Escape ended the first run', async () => {
     const run = slow()
     const undo = new UndoStack()
-    const m = new PaletteMachine({ commands: [run.command], undo })
+    const m = new PaletteMachine({ commands: new CommandRegistry([run.command]), undo })
     m.open()
     m.enter()
     m.escape()
@@ -172,7 +190,7 @@ describe('the redo of a local command', () => {
   it('does not show its progress in the palette', async () => {
     const run = slow()
     const undo = new UndoStack()
-    const m = new PaletteMachine({ commands: [run.command], undo })
+    const m = new PaletteMachine({ commands: new CommandRegistry([run.command]), undo })
     m.open()
     m.enter()
     run.resolve()

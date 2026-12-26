@@ -37,7 +37,6 @@ export default class Demo extends Component {
   visitor = visitor
 
   palette = new PaletteMachine({
-    commands: [],
     server: {
       client,
       scope: context => (context['visitor'] ? `visitor:${context['visitor']}` : null),

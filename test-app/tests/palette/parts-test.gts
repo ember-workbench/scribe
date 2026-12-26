@@ -8,11 +8,12 @@ import { role, testId } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
 import {
   Cheatsheet,
+  Command,
   CommandPalette,
+  CommandRegistry,
   ContextRegistry,
   PaletteMachine,
   commandContext,
-  defineCommand,
   isMac,
   type OptionLoader,
 } from '@scribe-ts/palette'
@@ -74,7 +75,7 @@ module('Palette | CommandPalette | parts', function (hooks) {
 
   test('shows the command that runs and its progress, and takes no text', async function () {
     const slow = slowCommand()
-    const palette = new PaletteMachine({ commands: [slow.command] })
+    const palette = new PaletteMachine({ commands: new CommandRegistry([slow.command]) })
     await render(<template><CommandPalette @palette={{palette}} /></template>)
     palette.open()
     palette.pick(slow.command)
@@ -106,7 +107,6 @@ module('Palette | CommandPalette | parts', function (hooks) {
   test('does not say "No results" while the Search section searches', async function () {
     const provider = new HeldBooks()
     const palette = new PaletteMachine({
-      commands: [],
       search: { provider, index: 'books', onSelect: () => undefined },
       debounce: 0,
     })
@@ -129,13 +129,15 @@ module('Palette | CommandPalette | parts', function (hooks) {
 
   test('shows the error of a step that does not load', async function () {
     const options: OptionLoader = () => Promise.reject(new Error('No colors'))
-    const paint = defineCommand({
-      id: 'paint',
-      title: 'Paint',
-      steps: [{ name: 'color', title: 'Choose a color', options }],
-      run: () => undefined,
-    })
-    const palette = new PaletteMachine({ commands: [paint] })
+    class Paint extends Command {
+      static id = 'paint'
+      static title = 'Paint'
+      static steps = [{ name: 'color', title: 'Choose a color', options }]
+      run() {
+        return undefined
+      }
+    }
+    const palette = new PaletteMachine({ commands: new CommandRegistry([Paint]) })
     await render(<template><CommandPalette @palette={{palette}} /></template>)
     palette.open()
     const h = new PaletteHarness(ember())
@@ -172,13 +174,17 @@ module('Palette | CommandPalette | parts', function (hooks) {
   })
 
   test('names the group of a section whose id has a space', async function () {
-    const tool = defineCommand({
-      id: 'tools.measure',
-      title: 'Measure',
-      section: 'My tools',
-      run: () => undefined,
+    class Measure extends Command {
+      static id = 'tools.measure'
+      static title = 'Measure'
+      static section = 'My tools'
+      run() {
+        return undefined
+      }
+    }
+    const palette = new PaletteMachine({
+      commands: new CommandRegistry([...localCommands(), Measure]),
     })
-    const palette = new PaletteMachine({ commands: [...localCommands(), tool] })
     await render(<template><CommandPalette @palette={{palette}} /></template>)
     palette.open()
     const h = new PaletteHarness(ember())
@@ -256,15 +262,17 @@ module('Palette | CommandPalette | arguments', function (hooks) {
 
   test('answers the key of a surface command only while its surface has the focus', async function () {
     const runs = new RunLog()
-    const bold = defineCommand({
-      id: 'text.bold',
-      title: 'Bold',
-      keys: ['Mod+B'],
-      surface: 'editor',
-      inFields: true,
-      run: () => void runs.push('text.bold'),
-    })
-    const palette = new PaletteMachine({ commands: [bold] })
+    class Bold extends Command {
+      static id = 'text.bold'
+      static title = 'Bold'
+      static keys = ['Mod+B']
+      static surface = 'editor'
+      static inFields = true
+      run() {
+        runs.push('text.bold')
+      }
+    }
+    const palette = new PaletteMachine({ commands: new CommandRegistry([Bold]) })
     await render(
       <template>
         <CommandPalette @palette={{palette}} /><output data-test-runs>{{runs.text}}</output>
@@ -304,12 +312,12 @@ module('Palette | cleanup', function (hooks) {
   })
 
   test('{{commandContext}} removes its values when its element leaves the page', async function () {
-    const commands = localCommands()
+    const palette = new PaletteMachine({ commands: localCommands() })
     const shown = new Flag()
     await render(
       <template>
         {{#if shown.on}}<div {{commandContext note="1"}}></div>{{/if}}
-        <Cheatsheet @commands={{commands}} @mac={{false}} />
+        <Cheatsheet @palette={{palette}} @mac={{false}} />
       </template>,
     )
     const h = new CheatsheetHarness(ember())

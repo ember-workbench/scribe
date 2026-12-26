@@ -33,8 +33,12 @@ module Scribe
       @reverters = {}
     end
 
+    # The command classes (ADR 0018). It refuses a class with no id or no title, and a second
+    # class with the same id.
     def command_classes
-      Array(commands).map { |command| command.is_a?(String) ? command.constantize : command }
+      classes = Array(commands).map { |command| command.is_a?(String) ? command.constantize : command }
+      check_commands(classes)
+      classes
     end
 
     def find_command(id)
@@ -49,6 +53,24 @@ module Scribe
 
     def reverter_for(change)
       @reverters[change.model] || Reverter.new(change.record_type.constantize)
+    end
+
+    private
+
+    def check_commands(classes)
+      classes.each_with_object({}) do |command, seen|
+        id = command.command_id
+        raise ArgumentError, "Scribe: #{command.name || command.inspect} has no id." if id.blank?
+
+        other = seen[id]
+        if other
+          raise ArgumentError,
+                %(Scribe: #{command.name || command.inspect} and #{other.name || other.inspect} have the same id "#{id}".)
+        end
+        raise ArgumentError, %(Scribe: "#{id}" has no title.) if command.command_title.blank?
+
+        seen[id] = command
+      end
     end
   end
 

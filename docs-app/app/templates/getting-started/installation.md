@@ -7,16 +7,16 @@ your app uses.
 
 The npm packages need Ember 6.12 or later and `@glimmer/component` 2 or later.
 
-| Package                      | Use it for                                                               |
-| ---------------------------- | ------------------------------------------------------------------------ |
-| `@scribe-ts/core`            | `defineScribe`, `defineIndex`, the query model and the types.            |
-| `@scribe-ts/ember`           | `<Search>`, `searchResource`, `searchQueryParams` and `pushHits`.        |
-| `@scribe-ts/palette`         | The palette, `defineCommand`, `commandContext`, the undo stack.          |
-| `@scribe-ts/commands-client` | The client of the command protocol. The palette needs it for a server.   |
-| `@scribe-ts/protocol`        | The types and the header names of the protocol.                          |
-| `@scribe-ts/test-support`    | The harnesses, `FakeSearchProvider` and `FakeCommandServer`.             |
-| `@scribe-ts/conformance`     | The test suites for new adapters and servers. Most apps do not need it.  |
-| `@scribe-ts/cli`             | The `scribe` CLI. It copies the source into your app. Use it with `npx`. |
+| Package                      | Use it for                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| `@scribe-ts/core`            | `defineScribe`, `defineIndex`, the query model and the types.                |
+| `@scribe-ts/ember`           | `<Search>`, `searchResource`, `searchQueryParams` and `pushHits`.            |
+| `@scribe-ts/palette`         | The palette, `Command`, `CommandRegistry`, `commandContext`, the undo stack. |
+| `@scribe-ts/commands-client` | The client of the command protocol. The palette needs it for a server.       |
+| `@scribe-ts/protocol`        | The types and the header names of the protocol.                              |
+| `@scribe-ts/test-support`    | The harnesses, `FakeSearchProvider` and `FakeCommandServer`.                 |
+| `@scribe-ts/conformance`     | The test suites for new adapters and servers. Most apps do not need it.      |
+| `@scribe-ts/cli`             | The `scribe` CLI. It copies the source into your app. Use it with `npx`.     |
 
 ```bash
 pnpm add @scribe-ts/core @scribe-ts/ember @scribe-ts/palette

@@ -4,6 +4,7 @@ import { on } from '@ember/modifier'
 import { guidFor } from '@ember/object/internals'
 import { registerDestructor } from '@ember/destroyable'
 import { waitForPromise } from '@ember/test-waiters'
+import { setOwner } from '@ember/owner'
 import type Owner from '@ember/owner'
 import { modifier } from 'ember-modifier'
 import type { Message } from '../message.ts'
@@ -83,6 +84,7 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
     super(owner, args)
     this.args.palette.start()
     this.args.palette.track = waitForPromise
+    this.args.palette.adopt(command => setOwner(command, owner))
     document.addEventListener('keydown', this.onDocumentKey)
     registerDestructor(this, () => document.removeEventListener('keydown', this.onDocumentKey))
   }
@@ -222,11 +224,10 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
   /** The key of a command opens the palette on that command (ADR 0008). */
   private runKey(event: KeyboardEvent, combo: string): void {
     const context = this.contexts.contextFor(document.activeElement)
-    const commands = [...this.palette.config.commands, ...this.palette.serverCommands]
     const mac = this.args.mac === undefined ? {} : { mac: this.args.mac }
     // The key of a field in a shadow root belongs to that field too.
     const press = { combo, inField: isField(origin(event)), context, ...mac }
-    const command = resolveKey(commands, press)
+    const command = resolveKey(this.palette.allCommands, press)
     if (!command) return
     event.preventDefault()
     this.open()

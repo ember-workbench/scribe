@@ -5,7 +5,7 @@ Add `"scribe_django"` to `INSTALLED_APPS`, and mount `scribe_django.urls`. The R
 details.
 """
 
-from ._core.commands import Command, Registry, RunContext, command, registry
+from ._core.commands import Command, Registry, RunContext, registry
 from ._core.indexers import (
     AlgoliaEngine,
     ElasticsearchEngine,
@@ -37,7 +37,6 @@ __all__ = [
     "Stale",
     "TokenConfig",
     "TypesenseEngine",
-    "command",
     "current_command",
     "registry",
     "tsvector_column_sql",

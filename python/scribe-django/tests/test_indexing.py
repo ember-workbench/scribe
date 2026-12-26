@@ -56,7 +56,7 @@ def test_the_reindex_command_sends_all_records_in_batches(api, settings):
 
 @pytest.mark.django_db
 def test_a_reindex_is_the_job_of_a_command(api):
-    from scribe_django._core.commands import Registry
+    from scribe_django._core.commands import Command, Registry
     from scribe_django._core.jobs import start, step
     from scribe_django._core.log import Run
     from scribe_django.store import DjangoStore
@@ -66,9 +66,13 @@ def test_a_reindex_is_the_job_of_a_command(api):
                       source=lambda: QuerySetSource(Note.objects.all()))
     registry = Registry()
 
-    @registry.command("notes.reindex", "Reindex the notes")
-    def reindex_notes(ctx):
-        return (yield from indexer.reindex())
+    @registry.register
+    class ReindexNotes(Command):
+        id = "notes.reindex"
+        title = "Reindex the notes"
+
+        def run(self, ctx):
+            return (yield from indexer.reindex())
 
     store = DjangoStore()
     run = Run(id="r1", command="notes.reindex", arguments={}, context={}, actor="ada",

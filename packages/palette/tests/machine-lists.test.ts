@@ -6,7 +6,7 @@ import { createCommandsClient, type CommandsClient } from '@scribe-ts/commands-c
 import type { SearchProvider } from '@scribe-ts/core'
 import type { CommandResource } from '@scribe-ts/protocol'
 import { FakeCommandServer, FakeSearchProvider, conformanceApp } from '@scribe-ts/test-support'
-import { defineCommand, type OptionLoader } from '../src/command.ts'
+import { Command, CommandRegistry, type OptionLoader } from '../src/command.ts'
 import { PaletteMachine, PaletteState } from '../src/machine.ts'
 
 const books = new FakeSearchProvider({
@@ -51,20 +51,35 @@ function letters(failures: { more: number } = { more: 0 }): OptionLoader {
   }
 }
 
-const run = () => undefined
-const local = (options: OptionLoader = letters()) => [
-  defineCommand({ id: 'go.settings', title: 'Go to settings', section: 'go-to', run }),
-  defineCommand({ id: 'theme.toggle', title: 'Toggle the theme', run }),
-  defineCommand({
-    id: 'pet.pick',
-    title: 'Pick a pet',
-    steps: [
+class GoSettings extends Command {
+  static id = 'go.settings'
+  static title = 'Go to settings'
+  static section = 'go-to'
+  run() {
+    return undefined
+  }
+}
+class ThemeToggle extends Command {
+  static id = 'theme.toggle'
+  static title = 'Toggle the theme'
+  run() {
+    return undefined
+  }
+}
+function local(options: OptionLoader = letters()) {
+  class PickPet extends Command {
+    static id = 'pet.pick'
+    static title = 'Pick a pet'
+    static steps = [
       { name: 'pet', title: 'Choose a pet', options },
       { name: 'book', title: 'Choose a book', options: { search: books, index: 'books' } },
-    ],
-    run,
-  }),
-]
+    ]
+    run() {
+      return undefined
+    }
+  }
+  return new CommandRegistry([GoSettings, ThemeToggle, PickPet])
+}
 
 describe('the catalog of the server', () => {
   let client: CommandsClient
@@ -74,7 +89,7 @@ describe('the catalog of the server', () => {
   })
 
   it('keeps the catalog when the user types before it arrives', async () => {
-    const m = new PaletteMachine({ commands: [], server: { client } })
+    const m = new PaletteMachine({ server: { client } })
     m.open({ values: { note: '1' }, surfaces: [] })
     // The key press ends the actor that started the load.
     m.type('re')
@@ -96,7 +111,7 @@ describe('the catalog of the server', () => {
     const answers = [first.promise, Promise.resolve([])]
     const slow = { ...client, catalog: () => answers.shift() ?? Promise.resolve([]) }
     const real = await client.catalog()
-    const m = new PaletteMachine({ commands: [], server: { client: slow } })
+    const m = new PaletteMachine({ server: { client: slow } })
     m.open()
     m.close()
     m.open()
@@ -141,7 +156,7 @@ describe('the hits of the Search section', () => {
   })
 
   it('makes the first item active when the active item is not in the new list', async () => {
-    const m = new PaletteMachine({ commands: [], search, debounce: 0 })
+    const m = new PaletteMachine({ search, debounce: 0 })
     m.open()
     m.type('d')
     await until(() => m.hits.length === 2)
@@ -154,7 +169,7 @@ describe('the hits of the Search section', () => {
   })
 
   it('says that it searches until the hits arrive', async () => {
-    const m = new PaletteMachine({ commands: [], search, debounce: 0 })
+    const m = new PaletteMachine({ search, debounce: 0 })
     m.open()
     expect(m.searching).toBe(false)
     m.type('dune')
@@ -182,7 +197,7 @@ describe('the hits of the Search section', () => {
       search: () => Promise.reject(new Error('No index')),
       multiSearch: () => Promise.resolve([]),
     }
-    const m = new PaletteMachine({ commands: [], search: { ...search, provider }, debounce: 0 })
+    const m = new PaletteMachine({ search: { ...search, provider }, debounce: 0 })
     m.open()
     m.type('d')
     await until(() => m.error !== null)

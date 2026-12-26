@@ -58,6 +58,18 @@ RSpec.describe "Runs", type: :request do
     expect(titles.count("Once")).to eq(1)
   end
 
+  # Two requests with one client id at the same time: the second one does not see the reply of
+  # the first, and the unique index stops it.
+  it "keeps no change of a retry that runs at the same time as the first request" do
+    headers = { "X-Command-Client-Id" => uuid(1) }
+    run_command("note.create", { title: "Once" }, nil, headers: headers)
+    allow(Scribe::Reply).to receive(:for).and_return(nil)
+    expect(run_command("note.create", { title: "Once" }, nil, headers: headers).status).to eq(500)
+    expect(titles.count("Once")).to eq(1)
+    expect(history.size).to eq(1)
+    expect(Scribe::Run.count).to eq(1)
+  end
+
   it "does not share a retry between users" do
     headers = { "X-Command-Client-Id" => uuid(1) }
     run_command("note.create", { title: "Once" }, nil, headers: headers)
@@ -83,5 +95,24 @@ RSpec.describe "Runs", type: :request do
     run_command("note.rename", { title: "A2" }, { note: "99" })
     expect(last_response.status).to eq(404)
     expect(history).to eq([])
+  end
+
+  # The command writes and records, then it takes its work back.
+  it "keeps no change and no log row of a command that raises ActiveRecord::Rollback" do
+    allow(Scribe).to receive(:record).and_wrap_original do |record, *args|
+      record.call(*args)
+      raise ActiveRecord::Rollback
+    end
+    expect(run_command("note.rename", { title: "A2" }, { note: "1" }).status).to eq(201)
+    expect(json.dig("data", "attributes")).to include("status" => "done", "result" => nil)
+    expect(last_response.headers["X-Command-Seq"]).to be_nil
+    expect(titles).to eq(%w[Alpha Beta Gamma])
+    expect(history).to eq([])
+  end
+
+  it "reads a body with no arguments as an empty object" do
+    api(:post, "/command-runs", body: { data: { type: "command-runs", attributes: { command: "nav.home" } } })
+    expect(last_response.status).to eq(201)
+    expect(json.dig("data", "attributes", "arguments")).to eq({})
   end
 end

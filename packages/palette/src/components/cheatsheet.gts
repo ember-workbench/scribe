@@ -1,15 +1,19 @@
 import Component from '@glimmer/component'
+import { setOwner } from '@ember/owner'
+import type Owner from '@ember/owner'
 import { Kbd } from '@ember-joinery/ember'
-import { available, type Command } from '../command.ts'
+import { available } from '../command.ts'
 import { contexts as pageContexts, type ContextRegistry } from '../context.ts'
 import { keyLabels } from '../keys.ts'
+import type { PaletteMachine } from '../machine.ts'
 import { bySection, mergeSections, sectionOf, type Section } from '../sections.ts'
 import { sectionTitle, translate } from '../i18n.ts'
 import { messages } from '../messages.ts'
 
 export interface CheatsheetSignature {
   Args: {
-    commands: readonly Command[]
+    /** The palette: its local commands and the commands of its server catalog. */
+    palette: PaletteMachine
     contexts?: ContextRegistry
     /** More sections, as for the palette. */
     sections?: readonly Section[]
@@ -26,9 +30,14 @@ interface Row {
 
 /** The cheatsheet: the keys of the commands that the current page allows, by section. */
 export default class Cheatsheet extends Component<CheatsheetSignature> {
+  constructor(owner: Owner, args: CheatsheetSignature['Args']) {
+    super(owner, args)
+    args.palette.adopt(command => setOwner(command, owner))
+  }
+
   get groups(): { title: string; rows: Row[] }[] {
     const context = (this.args.contexts ?? pageContexts).contextFor(document.activeElement)
-    const commands = this.args.commands.filter(
+    const commands = this.args.palette.allCommands.filter(
       command => command.keys?.length && !command.surface && available(command, context),
     )
     // As in the palette: a section that is not known comes after the known sections.

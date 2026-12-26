@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import { comboOf, isField, keyLabels, normalize, resolveKey } from '../src/keys.ts'
-import { defineCommand } from '../src/command.ts'
+import { Command } from '../src/command.ts'
 
-const run = () => undefined
 const NO_CONTEXT = { values: {}, surfaces: [] }
 
 describe('normalize', () => {
@@ -76,25 +75,62 @@ describe('isField', () => {
 })
 
 describe('resolveKey', () => {
-  const rename = defineCommand({
-    id: 'note.rename',
-    title: 'Rename',
-    keys: ['Mod+E'],
-    needs: ['note'],
-    run,
-  })
-  const edit = defineCommand({ id: 'page.edit', title: 'Edit', keys: ['Mod+E'], run })
-  const both = defineCommand({
-    id: 'comment.edit',
-    title: 'Edit comment',
-    keys: ['Mod+E'],
-    needs: ['note', 'comment'],
-    run,
-  })
-  const save = defineCommand({ id: 'save', title: 'Save', keys: ['Mod+S'], inFields: true, run })
-  const bold = defineCommand({ id: 'bold', title: 'Bold', keys: ['Mod+B'], surface: 'editor', run })
-  const hidden = defineCommand({ id: 'x', title: 'X', keys: ['Mod+X'], allowed: () => false, run })
-  const commands = [edit, rename, both, save, bold, hidden]
+  class Rename extends Command {
+    static id = 'note.rename'
+    static title = 'Rename'
+    static keys = ['Mod+E']
+    static needs = ['note']
+    run() {
+      return undefined
+    }
+  }
+  class Edit extends Command {
+    static id = 'page.edit'
+    static title = 'Edit'
+    static keys = ['Mod+E']
+    run() {
+      return undefined
+    }
+  }
+  class EditComment extends Command {
+    static id = 'comment.edit'
+    static title = 'Edit comment'
+    static keys = ['Mod+E']
+    static needs = ['note', 'comment']
+    run() {
+      return undefined
+    }
+  }
+  class Save extends Command {
+    static id = 'save'
+    static title = 'Save'
+    static keys = ['Mod+S']
+    static inFields = true
+    run() {
+      return undefined
+    }
+  }
+  class Bold extends Command {
+    static id = 'bold'
+    static title = 'Bold'
+    static keys = ['Mod+B']
+    static surface = 'editor'
+    run() {
+      return undefined
+    }
+  }
+  class Hidden extends Command {
+    static id = 'x'
+    static title = 'X'
+    static keys = ['Mod+X']
+    run() {
+      return undefined
+    }
+    allowed() {
+      return false
+    }
+  }
+  const commands = [Edit, Rename, EditComment, Save, Bold, Hidden].map(C => new C())
   const at = (combo: string, values: Record<string, string> = {}, extra = {}) =>
     resolveKey(commands, {
       combo,
@@ -129,8 +165,24 @@ describe('resolveKey', () => {
   })
 
   it('gives the first command when two commands need the same number of context keys', () => {
-    const first = defineCommand({ id: 'first', title: 'First', keys: ['Mod+G'], run })
-    const second = defineCommand({ id: 'second', title: 'Second', keys: ['Alt+G', 'Mod+G'], run })
+    class First extends Command {
+      static id = 'first'
+      static title = 'First'
+      static keys = ['Mod+G']
+      run() {
+        return undefined
+      }
+    }
+    class Second extends Command {
+      static id = 'second'
+      static title = 'Second'
+      static keys = ['Alt+G', 'Mod+G']
+      run() {
+        return undefined
+      }
+    }
+    const first = new First()
+    const second = new Second()
     const press = { combo: 'ctrl+g', mac: false, inField: false, context: NO_CONTEXT }
     expect(resolveKey([first, second], press)?.id).toBe('first')
     expect(resolveKey([second, first], press)?.id).toBe('second')

@@ -1,16 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { defineCommand } from '../src/command.ts'
+import { Command } from '../src/command.ts'
 import { SECTIONS, bySection, mergeSections, sectionOf } from '../src/sections.ts'
-
-const run = () => undefined
 
 describe('sectionOf', () => {
   it('gives the section of the command, else Page for a command with needs, else App', () => {
-    const tools = defineCommand({ id: 'a', title: 'A', section: 'tools', needs: ['note'], run })
-    expect(sectionOf(tools)).toBe('tools')
-    expect(sectionOf(defineCommand({ id: 'b', title: 'B', needs: ['note'], run }))).toBe('page')
-    expect(sectionOf(defineCommand({ id: 'c', title: 'C', needs: [], run }))).toBe('app')
-    expect(sectionOf(defineCommand({ id: 'd', title: 'D', run }))).toBe('app')
+    class Plain extends Command {
+      static id = 'plain'
+      static title = 'Plain'
+      run() {
+        return undefined
+      }
+    }
+    class NoNeeds extends Plain {
+      static needs: readonly string[] = []
+    }
+    class Needs extends Plain {
+      static needs = ['note']
+    }
+    class Tools extends Needs {
+      static section = 'tools'
+    }
+    expect(sectionOf(new Tools())).toBe('tools')
+    expect(sectionOf(new Needs())).toBe('page')
+    expect(sectionOf(new NoNeeds())).toBe('app')
+    expect(sectionOf(new Plain())).toBe('app')
   })
 })
 

@@ -40,6 +40,29 @@ RSpec.describe "The controller concern", type: :request do
     expect(history).to eq([])
   end
 
+  # The action writes and records, then it takes its work back.
+  it "keeps no change and no log row of an action that raises ActiveRecord::Rollback" do
+    allow(Scribe).to receive(:record).and_wrap_original do |record, *args|
+      record.call(*args)
+      raise ActiveRecord::Rollback
+    end
+    response = patch_note("1", "A2", "X-Command" => "note.rename; scope=notes:1")
+    expect(response.headers["X-Command-Seq"]).to be_nil
+    expect(titles).to eq(%w[Alpha Beta Gamma])
+    expect(history).to eq([])
+  end
+
+  # The action writes, and then it answers 422. The host has a transaction around the action.
+  it "keeps no change and no log row of a 422 answer in a transaction of the host" do
+    allow_any_instance_of(NotesController).to receive(:render).and_wrap_original do |render, options|
+      render.call(options.merge(status: 422))
+    end
+    ActiveRecord::Base.transaction { patch_note("1", "A2", "X-Command" => "note.rename; scope=notes:1") }
+    expect(last_response.status).to eq(422)
+    expect(titles).to eq(%w[Alpha Beta Gamma])
+    expect(history).to eq([])
+  end
+
   it "answers a retry with the first result" do
     headers = { "X-Command" => "note.rename; scope=notes:1", "X-Command-Client-Id" => uuid(9) }
     first = patch_note("1", "A2", headers)
@@ -47,6 +70,15 @@ RSpec.describe "The controller concern", type: :request do
     expect(retry_response.status).to eq(200)
     expect(retry_response.body).to eq(first.body)
     expect(retry_response.headers["X-Command-Seq"]).to eq(first.headers["X-Command-Seq"])
+    expect(history.size).to eq(1)
+  end
+
+  it "keeps no change of a retry that runs at the same time as the first request" do
+    headers = { "X-Command" => "note.rename; scope=notes:1", "X-Command-Client-Id" => uuid(9) }
+    patch_note("1", "A2", headers)
+    allow(Scribe::Reply).to receive(:for).and_return(nil)
+    expect(patch_note("1", "A3", headers).status).to eq(500)
+    expect(titles("a2")).to eq(["A2"])
     expect(history.size).to eq(1)
   end
 end

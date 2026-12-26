@@ -1,5 +1,5 @@
 import type { Hit } from '@scribe-ts/core'
-import type { OptionPage, Step } from './command.ts'
+import type { CommandInstance, OptionPage, Step } from './command.ts'
 
 /** The text of a hit or a document: its `title`, its `name`, or its id. */
 export const labelOf = (hit: Hit): string => {
@@ -15,8 +15,19 @@ export interface PageQuery {
   signal: AbortSignal
 }
 
-/** One page of the options of a step: from its function, or from its search provider. */
-export async function loadPage(step: Step, { q, cursor, signal }: PageQuery): Promise<OptionPage> {
+/**
+ * One page of the options of a step: from its function, from its search provider, or from the
+ * `options` hook of the command when the step has no `options`.
+ */
+export async function loadPage(
+  command: CommandInstance,
+  step: Step,
+  { q, cursor, signal }: PageQuery,
+): Promise<OptionPage> {
+  if (!step.options) {
+    if (!command.options) throw new Error(`The step "${step.name}" has no options.`)
+    return command.options(step.name, q, { cursor, signal })
+  }
   if (typeof step.options === 'function') return step.options(q, { cursor, signal })
   const { search, index, toOption, perPage = 20 } = step.options
   const page = Number(cursor ?? 1)

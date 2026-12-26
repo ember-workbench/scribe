@@ -7,40 +7,49 @@ to Express, Fastify, Hono or Next.js.
 ## Create the server
 
 ```ts
-import { createServer, defineCommand, memoryStore, record } from '@scribe-ts/server'
+import {
+  Command,
+  CommandRegistry,
+  createServer,
+  memoryStore,
+  record,
+  type RunContext,
+} from '@scribe-ts/server'
+
+class RenameNote extends Command {
+  static id = 'note.rename'
+  static title = 'Rename the note'
+  static needs = ['note'] as const
+  static schema = {
+    type: 'object',
+    properties: { title: { type: 'string', minLength: 1, maxLength: 80 } },
+    required: ['title'],
+  }
+  static undoable = true
+
+  async run({ args, context, checkVersion }: RunContext<typeof RenameNote>) {
+    const before = await notes.find(context.note)
+    checkVersion('note', before)
+    const after = await notes.update(before, { title: args['title'] })
+    record('note', before, after)
+  }
+}
 
 export const server = createServer({
   store: memoryStore(),
   user: request => currentUser(request),
   reverters: { note: { find, put, remove } },
-  commands: [
-    defineCommand({
-      id: 'note.rename',
-      title: 'Rename the note',
-      needs: ['note'],
-      arguments: {
-        type: 'object',
-        properties: { title: { type: 'string', minLength: 1, maxLength: 80 } },
-        required: ['title'],
-      },
-      undoable: true,
-      run: async ({ args, context, checkVersion }) => {
-        const before = await notes.find(context['note'])
-        checkVersion('note', before)
-        const after = await notes.update(before, { title: args['title'] })
-        record('note', before, after)
-      },
-    }),
-  ],
+  commands: new CommandRegistry([RenameNote]),
 })
 ```
 
-This `defineCommand` comes from `@scribe-ts/server`, not from `@scribe-ts/palette`. Both check
-the `id`. This one also refuses a command that has both `run` and `job`.
+This `Command` and this `CommandRegistry` come from `@scribe-ts/server`, not from
+`@scribe-ts/palette`. The registry refuses a bad id, a second class with the same id, a class
+with no title, and a class with both `run` and `job` or with neither.
 
 | Config option | Meaning                                                                     |
 | ------------- | --------------------------------------------------------------------------- |
-| `commands`    | The commands. Required.                                                     |
+| `commands`    | The `CommandRegistry` of the commands. Required.                            |
 | `store`       | The command log. `memoryStore()` or `postgresStore(pool)`. Required.        |
 | `user`        | A function of the `Request`. It gives the user (`{ id, name? }`) or `null`. |
 | `reverters`   | The reverter of each logged model, for undo and redo.                       |
@@ -50,22 +59,50 @@ the `id`. This one also refuses a command that has both `run` and `job`.
 | `search`      | The indexes of `POST /search-results`.                                      |
 | `tokens`      | The configuration of `POST /search-tokens`.                                 |
 
-A command has `id`, `title`, `section`, `aliases`, `keys`, `needs`, `arguments` (a JSON Schema),
-`steps`, `undoable`, `allowed`, `options`, `run` and `job`. The server checks the arguments with
-Ajv before the command runs.
+The static fields of a command are `id`, `title`, `section`, `aliases`, `keys`, `needs`,
+`schema`, `steps` and `undoable`. `schema` is the JSON Schema of the arguments, and the catalog
+sends it as `arguments`. (A static field with the name `arguments` collides with
+`Function.arguments`.) The methods are `run`, `job`, `allowed` and `options`. The server checks
+the arguments with Ajv before the command runs.
+
+`RunContext<typeof RenameNote>` gives `context.note` the type `string`, because `needs` has
+`note`. Write `as const` after `needs`.
+
+## Instances and dependencies
+
+The server makes a new instance of the class for each call: a run, a page of options or a
+policy check. The `create` option of the registry makes the instance. Use it to give the
+commands their dependencies. A parent class declares them:
+
+```ts
+abstract class NoteCommand extends Command {
+  declare notes: Notes
+}
+
+const commands = new CommandRegistry([RenameNote, OpenNote], {
+  create: command => Object.assign(new command(), { notes }),
+})
+```
+
+The default `create` is `new command()`.
+
+## Steps and options
 
 A step is `{ name, title, source: 'server' | 'search' | 'schema', index?, preview? }`. For the
-source `server`, the `options` hook gives all options for the typed text. The server cuts them
+source `server`, the `options` method gives all options for the typed text. The server cuts them
 into pages.
 
 ```ts
-defineCommand({
-  id: 'note.open',
-  title: 'Open a note',
-  arguments: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
-  steps: [{ name: 'note', title: 'Choose a note', source: 'server', preview: true }],
-  options: ({ q }) =>
-    notes
+class OpenNote extends NoteCommand {
+  static id = 'note.open'
+  static title = 'Open a note'
+  static schema = { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] }
+  static steps = [
+    { name: 'note', title: 'Choose a note', source: 'server' as const, preview: true },
+  ]
+
+  options({ q }: OptionsInput) {
+    return this.notes
       .all()
       .filter(note => note.title.toLowerCase().includes(q.toLowerCase()))
       .map(note => ({
@@ -73,9 +110,13 @@ defineCommand({
         value: note.id,
         kind: 'Note',
         preview: { body: note.body },
-      })),
-  run: ({ args }) => ({ href: `/notes/${args['note']}` }),
-})
+      }))
+  }
+
+  run({ args }: RunContext) {
+    return { href: `/notes/${args['note']}` }
+  }
+}
 ```
 
 ## Mount it on a host
@@ -202,22 +243,23 @@ reverters: {
 }
 ```
 
-A command can be undone when it has `undoable: true` and writes through `record()`.
+A command can be undone when it has `static undoable = true` and writes through `record()`.
 
 ## Jobs
 
-A command with `job` is a long command. A job is an async generator. Each `yield` gives the
-progress, from 0 to 1. The return value is the result.
+A command with a `job` method is a long command. A job is an async generator. Each `yield`
+gives the progress, from 0 to 1. The return value is the result.
 
 ```ts
-defineCommand({
-  id: 'note.export',
-  title: 'Export the notes',
-  job: async function* () {
+class ExportNotes extends NoteCommand {
+  static id = 'note.export'
+  static title = 'Export the notes'
+
+  async *job() {
     yield 0.5
-    return { count: await notes.count() }
-  },
-})
+    return { count: await this.notes.count() }
+  }
+}
 ```
 
 The runs are in the memory of the process.
@@ -230,15 +272,21 @@ The runs are in the memory of the process.
 ## Policy hooks
 
 The server has no authentication. The `user` function of the config gives the user. The
-command hook `allowed(user, context)` is the [policy hook](protocol.md).
+command method `allowed(user, context)` is the [policy hook](protocol.md).
 
 ```ts
-defineCommand({
-  id: 'admin.purge',
-  title: 'Delete all notes',
-  allowed: user => user?.id === 'ada',
-  run: () => notes.clear(),
-})
+class PurgeNotes extends NoteCommand {
+  static id = 'admin.purge'
+  static title = 'Delete all notes'
+
+  allowed(user: Actor | null) {
+    return user?.id === 'ada'
+  }
+
+  run() {
+    return this.notes.clear()
+  }
+}
 ```
 
 ## The search endpoint
@@ -310,7 +358,7 @@ An indexer sends the records of your app to a search engine. `defineIndexer` tak
 `map` function that makes the document of a record, and a `batchSize` (default 100).
 
 ```ts
-import { defineCommand, defineIndexer, typesenseEngine } from '@scribe-ts/server'
+import { Command, defineIndexer, typesenseEngine } from '@scribe-ts/server'
 
 const books = defineIndexer({
   engine: typesenseEngine({
@@ -324,12 +372,14 @@ const books = defineIndexer({
 await books.upsert([book])
 await books.delete([book.id])
 
-defineCommand({
-  id: 'books.reindex',
-  title: 'Reindex the books',
-  job: () =>
-    books.reindex({ count: () => db.books.count(), batches: size => db.books.batches(size) }),
-})
+class ReindexBooks extends Command {
+  static id = 'books.reindex'
+  static title = 'Reindex the books'
+
+  job() {
+    return books.reindex({ count: () => db.books.count(), batches: size => db.books.batches(size) })
+  }
+}
 ```
 
 - The engines are `typesenseEngine`, `meilisearchEngine`, `algoliaEngine`,

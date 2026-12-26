@@ -1,10 +1,10 @@
-import type { Command, RunApi } from './command.ts'
+import type { CommandInstance, RunApi } from './command.ts'
 import type { PaletteConfig } from './machine.ts'
 import type { LocalPart, ServerPart } from './undo-stack.ts'
 
 /** One run of a command: the command, and what its `run()` gets from the palette. */
-export interface Run extends Pick<RunApi, 'args' | 'context' | 'signal' | 'progress'> {
-  command: Command
+export interface PaletteRun extends Pick<RunApi, 'args' | 'context' | 'signal' | 'progress'> {
+  command: CommandInstance
 }
 
 /**
@@ -12,7 +12,7 @@ export interface Run extends Pick<RunApi, 'args' | 'context' | 'signal' | 'progr
  * result of that run. The redo runs after the palette closed, so it gets a signal of its own
  * and its progress does not show.
  */
-function localPart(command: Command, api: RunApi, first: unknown): LocalPart {
+function localPart(command: CommandInstance, api: RunApi, first: unknown): LocalPart {
   let result = first
   const again = { ...api, signal: new AbortController().signal, progress: () => undefined }
   return {
@@ -34,7 +34,7 @@ const scopeOf = (config: PaletteConfig, context: Record<string, string>) =>
  */
 export async function runCommand(
   config: PaletteConfig,
-  { command, ...values }: Run,
+  { command, ...values }: PaletteRun,
 ): Promise<void> {
   const { session, undo } = config
   const group = crypto.randomUUID()

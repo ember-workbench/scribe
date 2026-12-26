@@ -2,7 +2,16 @@ import { tracked } from '@glimmer/tracking'
 import { Machine, State, invoke, transition } from '@switchyard-ts/core'
 import type { Hit, SearchProvider } from '@scribe-ts/core'
 import type { CommandSession } from '@scribe-ts/commands-client'
-import { available, type Command, type CommandContext, type Option, type Step } from './command.ts'
+import {
+  available,
+  type Command,
+  type CommandClass,
+  type CommandContext,
+  type CommandInstance,
+  type CommandRegistry,
+  type Option,
+  type Step,
+} from './command.ts'
 import { labelOf, loadPage } from './options.ts'
 import type { Recents } from './recents.ts'
 import { runCommand } from './run.ts'
@@ -39,8 +48,8 @@ export interface SearchSection {
 }
 
 export interface PaletteConfig {
-  /** The local commands, from `defineCommand()`. */
-  commands: readonly Command[]
+  /** The local command classes (ADR 0018). The palette makes one instance of each. */
+  commands?: CommandRegistry
   /** More sections, or other titles and ranks for the built-in sections (same id). */
   sections?: readonly Section[]
   recents?: Recents
@@ -56,7 +65,7 @@ export interface PaletteConfig {
   /** The log scope of a run (`<kind>:<id>`). The default is `server.scope`. */
   scope?: (context: Record<string, string>) => string | null
   /** Called after each run with the return value of the command. */
-  onResult?: (command: Command, result: unknown) => void
+  onResult?: (command: CommandInstance, result: unknown) => void
   /** The wait in milliseconds after a key press before a search. The default is 150. */
   debounce?: number
 }
@@ -68,7 +77,7 @@ export interface PaletteItem {
   description?: string
   kind?: string
   keys?: readonly string[]
-  command?: Command
+  command?: CommandInstance
   option?: Option
   hit?: Hit
 }
@@ -101,14 +110,14 @@ export class PaletteMachine extends Machine<PaletteState> {
   @tracked query = ''
   @tracked context: CommandContext = NO_CONTEXT
   /** The chosen command, while its steps show or it runs. */
-  @tracked command: Command | null = null
+  @tracked command: CommandInstance | null = null
   @tracked stepIndex = 0
   @tracked args: Record<string, string> = {}
   @tracked options: Option[] = []
   @tracked next: string | null = null
   @tracked activeIndex = 0
   @tracked hits: Hit[] = []
-  @tracked serverCommands: Command[] = []
+  @tracked serverCommands: CommandInstance[] = []
   @tracked error: string | null = null
   /** True while the catalog of the server loads. */
   @tracked loadingCatalog = false
@@ -119,6 +128,9 @@ export class PaletteMachine extends Machine<PaletteState> {
   private catalogLoaded = false
   /** The number of opens. A catalog that arrives after the next open is not for that open. */
   private opens = 0
+  /** The instance of each local command class. */
+  private readonly instances = new Map<CommandClass, CommandInstance>()
+  private setUp: ((command: Command) => void) | null = null
   /**
    * Sees each load that is not an actor promise. `<CommandPalette>` sets it to the
    * `waitForPromise` of `@ember/test-waiters`, so `settled()` waits for the loads.
@@ -146,11 +158,37 @@ export class PaletteMachine extends Machine<PaletteState> {
     return mergeSections(this.config.sections)
   }
 
+  /**
+   * Sets up each local command instance, now and later. `<CommandPalette>` and `<Cheatsheet>`
+   * call it to give each instance the owner of the app, so `@service` works. The first setup
+   * wins.
+   */
+  adopt(setUp: (command: Command) => void): void {
+    if (this.setUp) return
+    this.setUp = setUp
+    for (const command of this.instances.values()) setUp(command)
+  }
+
+  /** The instance of a local command class. The palette makes it on the first read. */
+  instanceOf(command: CommandClass): CommandInstance {
+    let instance = this.instances.get(command)
+    if (!instance) {
+      instance = new command()
+      this.instances.set(command, instance)
+      this.setUp?.(instance)
+    }
+    return instance
+  }
+
+  /** The local commands and the commands of the server catalog, before the context filter. */
+  get allCommands(): CommandInstance[] {
+    const local = [...(this.config.commands ?? [])].map(command => this.instanceOf(command))
+    return [...local, ...this.serverCommands]
+  }
+
   /** The commands that the context and the host allow. */
-  get commands(): Command[] {
-    return [...this.config.commands, ...this.serverCommands].filter(command =>
-      available(command, this.context),
-    )
+  get commands(): CommandInstance[] {
+    return this.allCommands.filter(command => available(command, this.context))
   }
 
   get sections(): PaletteSection[] {
@@ -190,7 +228,7 @@ export class PaletteMachine extends Machine<PaletteState> {
   private commandSections(): PaletteSection[] {
     const recents = this.config.recents?.ids ?? []
     const commands = this.commands
-    const item = (command: Command, section = sectionOf(command)): PaletteItem => ({
+    const item = (command: CommandInstance, section = sectionOf(command)): PaletteItem => ({
       key: `command:${command.id}`,
       label: command.title,
       section,
@@ -263,11 +301,15 @@ export class PaletteMachine extends Machine<PaletteState> {
     else this.execute(step.name, option.value)
   }
 
-  /** Starts a command: its first step, or its run. The keys of the command call it too. */
-  pick(command: Command): void {
+  /**
+   * Starts a command: its first step, or its run. It takes an instance or a local command
+   * class. The keys of the command call it too.
+   */
+  pick(command: CommandInstance | CommandClass): void {
     if (!this.matches(PaletteState.Commands)) return
-    if (command.steps?.length) this.begin(command)
-    else this.runNow(command)
+    const instance = typeof command === 'function' ? this.instanceOf(command) : command
+    if (instance.steps?.length) this.begin(instance)
+    else this.runNow(instance)
   }
 
   enter(): void {
@@ -339,7 +381,7 @@ export class PaletteMachine extends Machine<PaletteState> {
   }
 
   @transition({ from: PaletteState.Commands, to: PaletteState.Loading })
-  begin(command: Command) {
+  begin(command: CommandInstance) {
     this.command = command
     this.stepIndex = 0
     this.args = {}
@@ -374,7 +416,7 @@ export class PaletteMachine extends Machine<PaletteState> {
   }
 
   @transition({ from: PaletteState.Commands, to: PaletteState.Running })
-  runNow(command: Command) {
+  runNow(command: CommandInstance) {
     this.command = command
     this.args = {}
   }
@@ -442,12 +484,12 @@ export class PaletteMachine extends Machine<PaletteState> {
 
   @invoke(PaletteState.Loading, { onDone: PaletteState.Ready })
   async load(signal: AbortSignal) {
-    const step = this.step
+    const { command, step } = this
     this.error = null
     this.activeIndex = 0
-    if (!step) return
+    if (!command || !step) return
     try {
-      const page = await loadPage(step, { q: this.query, cursor: null, signal })
+      const page = await loadPage(command, step, { q: this.query, cursor: null, signal })
       if (signal.aborted) return
       this.options = page.options
       this.next = page.next
@@ -460,11 +502,11 @@ export class PaletteMachine extends Machine<PaletteState> {
 
   @invoke(PaletteState.LoadingMore, { onDone: PaletteState.Ready })
   async loadMore(signal: AbortSignal) {
-    const step = this.step
-    if (!step || !this.next) return
+    const { command, step } = this
+    if (!command || !step || !this.next) return
     this.error = null
     try {
-      const page = await loadPage(step, { q: this.query, cursor: this.next, signal })
+      const page = await loadPage(command, step, { q: this.query, cursor: this.next, signal })
       if (signal.aborted) return
       this.options = [...this.options, ...page.options]
       this.next = page.next

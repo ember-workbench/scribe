@@ -8,7 +8,7 @@ import { modifier } from 'ember-modifier'
 import { Button } from '@ember-joinery/ember'
 import { role, testId } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
-import { CommandPalette, PaletteMachine, defineCommand, isMac } from '@scribe-ts/palette'
+import { Command, CommandPalette, CommandRegistry, PaletteMachine, isMac } from '@scribe-ts/palette'
 import { PaletteHarness, ScribeHarness } from '@scribe-ts/test-support'
 import { RunLog, books, localCommands } from './fixtures.ts'
 
@@ -71,7 +71,6 @@ module('Palette | CommandPalette | focus', function (hooks) {
   test('gives the focus back after Enter on a hit of the Search section', async function () {
     const runs = new RunLog()
     const palette = new PaletteMachine({
-      commands: [],
       search: { provider: books, index: 'books', onSelect: hit => void runs.push(`hit ${hit.id}`) },
       debounce: 0,
     })
@@ -93,14 +92,16 @@ module('Palette | CommandPalette | focus', function (hooks) {
 
   test('gives the focus back to the field after the command of a key ran', async function () {
     const runs = new RunLog()
-    const save = defineCommand({
-      id: 'note.save',
-      title: 'Save the note',
-      keys: ['Mod+S'],
-      inFields: true,
-      run: () => void runs.push('note.save'),
-    })
-    const palette = new PaletteMachine({ commands: [save] })
+    class SaveNote extends Command {
+      static id = 'note.save'
+      static title = 'Save the note'
+      static keys = ['Mod+S']
+      static inFields = true
+      run() {
+        runs.push('note.save')
+      }
+    }
+    const palette = new PaletteMachine({ commands: new CommandRegistry([SaveNote]) })
     await render(
       <template>
         <CommandPalette @palette={{palette}} /><output data-test-runs>{{runs.text}}</output>
@@ -120,12 +121,14 @@ module('Palette | CommandPalette | focus', function (hooks) {
     const keep = modifier((element: HTMLElement) => {
       target = element
     })
-    const jump = defineCommand({
-      id: 'jump',
-      title: 'Go to the target',
-      run: () => target?.focus(),
-    })
-    const palette = new PaletteMachine({ commands: [jump] })
+    class Jump extends Command {
+      static id = 'jump'
+      static title = 'Go to the target'
+      run() {
+        target?.focus()
+      }
+    }
+    const palette = new PaletteMachine({ commands: new CommandRegistry([Jump]) })
     const open = () => palette.open()
     await render(
       <template>

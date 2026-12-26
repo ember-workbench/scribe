@@ -57,7 +57,7 @@ def test_stale_if_match(api):
 def test_a_failed_command_rolls_back(api, monkeypatch):
     from scribe_django import registry
 
-    def broken(ctx):
+    def broken(self, ctx):
         from tests.conformance.notes.models import Note
         from scribe_django.writes import record, snapshot
 
@@ -143,3 +143,32 @@ def test_tokens(api):
     assert api.post("/search-tokens", body, user="bob").status_code == 403
     body["data"]["attributes"]["provider"] = "pinecone"
     assert api.post("/search-tokens", body).status_code == 404
+
+def test_a_page_of_history_reads_the_log_with_one_query_for_each_table(
+    api,
+):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    for title in ("N1", "N2", "N3"):
+        api.run("note.create", {"title": title})
+
+    def queries(size):
+        with CaptureQueriesContext(connection) as seen:
+            page = api.get(f"/history-entries?filter[scope]=notes:1&page[size]={size}").json()
+        assert len(page["data"]) == size
+        return sum("scribe_command" in query["sql"] for query in seen.captured_queries)
+
+    assert queries(3) == queries(1)
+
+
+def test_a_cursor_above_the_largest_integer_gives_an_empty_page(api):
+    response = api.get(f"/history-entries?filter[scope]=notes:1&page[cursor]={10**30}")
+    assert (response.status_code, response.json()["data"]) == (200, [])
+
+
+def test_a_run_with_no_arguments_has_an_empty_object(api):
+    body = {"data": {"type": "command-runs", "attributes": {"command": "nav.home"}}}
+    response = api.post("/command-runs", body)
+    assert response.status_code == 201
+    assert response.json()["data"]["attributes"]["arguments"] == {}

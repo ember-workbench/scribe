@@ -1,5 +1,15 @@
-export { defineCommand } from './command'
-export type { CommandDefinition, Job, OptionsInput, RunContext } from './command'
+export { Command, CommandRegistry } from './command'
+export type {
+  CommandClass,
+  CommandHooks,
+  CommandInstance,
+  CommandRegistryOptions,
+  CommandSpec,
+  Context,
+  Job,
+  OptionsInput,
+  RunContext,
+} from './command'
 export { HttpError, StaleError } from './errors'
 export { currentCommand, record, withCommand } from './record'
 export type { OpenCommand } from './record'

@@ -93,6 +93,19 @@ def _change(row: CommandChange) -> Change:
     )
 
 
+def _logged(log: CommandLog) -> LoggedCommand:
+    return LoggedCommand(
+        seq=log.seq,
+        command=log.command,
+        scope=log.scope,
+        group=log.group,
+        actor=log.actor,
+        created_at=log.created_at,
+        undone=log.undone,
+        changes=[_change(row) for row in sorted(log.changes.all(), key=lambda r: r.pk)],
+    )
+
+
 def _run(row: CommandRun) -> Run:
     return Run(
         id=row.id,
@@ -169,20 +182,14 @@ class DjangoStore:
         return [row["group_key"] for row in rows]
 
     def group(self, key: str) -> list[LoggedCommand]:
-        logs = CommandLog.objects.filter(group_key=key).order_by("id").prefetch_related("changes")
-        return [
-            LoggedCommand(
-                seq=log.seq,
-                command=log.command,
-                scope=log.scope,
-                group=log.group,
-                actor=log.actor,
-                created_at=log.created_at,
-                undone=log.undone,
-                changes=[_change(row) for row in sorted(log.changes.all(), key=lambda r: r.pk)],
-            )
-            for log in logs
-        ]
+        return self.groups([key]).get(key, [])
+
+    def groups(self, keys: list[str]) -> dict[str, list[LoggedCommand]]:
+        logs = CommandLog.objects.filter(group_key__in=keys)
+        found: dict[str, list[LoggedCommand]] = {}
+        for log in logs.order_by("id").prefetch_related("changes"):
+            found.setdefault(log.group_key, []).append(_logged(log))
+        return found
 
     def save_group(self, key: str, undone: bool, changes: list[Change]) -> None:
         CommandLog.objects.filter(group_key=key).update(undone=undone)

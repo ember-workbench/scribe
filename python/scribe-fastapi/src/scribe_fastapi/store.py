@@ -123,6 +123,19 @@ def _change(row: CommandChange) -> Change:
     )
 
 
+def _logged(log: CommandLog) -> LoggedCommand:
+    return LoggedCommand(
+        seq=log.seq,
+        command=log.command,
+        scope=log.scope,
+        group=log.group,
+        actor=log.actor,
+        created_at=log.created_at,
+        undone=log.undone,
+        changes=[_change(row) for row in log.changes],
+    )
+
+
 def _run(row: CommandRun) -> Run:
     return Run(
         id=row.id,
@@ -225,26 +238,20 @@ class SqlStore:
         return list(self.session.scalars(query))
 
     def group(self, key: str) -> list[LoggedCommand]:
+        return self.groups([key]).get(key, [])
+
+    def groups(self, keys: list[str]) -> dict[str, list[LoggedCommand]]:
         query = (
             select(CommandLog)
-            .where(CommandLog.group_key == key)
+            .where(CommandLog.group_key.in_(keys))
             .order_by(CommandLog.id)
             .options(selectinload(CommandLog.changes))
             .execution_options(populate_existing=True)
         )
-        return [
-            LoggedCommand(
-                seq=log.seq,
-                command=log.command,
-                scope=log.scope,
-                group=log.group,
-                actor=log.actor,
-                created_at=log.created_at,
-                undone=log.undone,
-                changes=[_change(row) for row in log.changes],
-            )
-            for log in self.session.scalars(query)
-        ]
+        found: dict[str, list[LoggedCommand]] = {}
+        for log in self.session.scalars(query):
+            found.setdefault(log.group_key, []).append(_logged(log))
+        return found
 
     def save_group(self, key: str, undone: bool, changes: list[Change]) -> None:
         self.session.execute(

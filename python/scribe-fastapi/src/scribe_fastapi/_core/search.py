@@ -174,9 +174,13 @@ def _check_semantic(query: dict[str, Any], pointer: str) -> None:
     semantic = query.get("semantic")
     if semantic is None:
         return
-    vector = semantic.get("vector") if isinstance(semantic, dict) else None
-    if vector is not None and not (isinstance(vector, list) and all(_number(v) for v in vector)):
+    if not isinstance(semantic, dict):
+        raise _bad("semantic is an object", f"{pointer}/semantic")
+    vector, ratio = semantic.get("vector"), semantic.get("ratio")
+    if vector is not None and not _numbers(vector):
         raise _bad("semantic.vector is a list of numbers", f"{pointer}/semantic/vector")
+    if ratio is not None and not (_number(ratio) and 0 <= ratio <= 1):
+        raise _bad("semantic.ratio is a number from 0 to 1", f"{pointer}/semantic/ratio")
 
 
 def check_query(index: SearchIndex, value: Any, pointer: str) -> dict[str, Any]:
@@ -201,11 +205,17 @@ def _number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
+def _numbers(value: Any) -> bool:
+    return isinstance(value, list) and all(_number(item) for item in value)
+
+
 def _check_filter(filter: Any, known: set[str], pointer: str) -> None:
     if not isinstance(filter, dict):
         raise _bad("a filter", pointer)
     for key in ("and", "or"):
-        if isinstance(filter.get(key), list):
+        if key in filter:
+            if not isinstance(filter[key], list):
+                raise _bad("a list of filters", f"{pointer}/{key}")
             for i, part in enumerate(filter[key]):
                 _check_filter(part, known, f"{pointer}/{key}/{i}")
             return
@@ -216,12 +226,23 @@ def _check_filter(filter: Any, known: set[str], pointer: str) -> None:
 
 
 def _check_leaf(filter: dict[str, Any], known: set[str], pointer: str) -> None:
-    if filter.get("field") not in known:
-        raise _bad(f"the index has no field {filter.get('field')}", f"{pointer}/field")
+    name = filter.get("field")
+    if not isinstance(name, str) or name not in known:
+        raise _bad(f"the index has no field {name}", f"{pointer}/field")
     if filter.get("op") not in OPS:
         raise _bad(f"no operator {filter.get('op')}", f"{pointer}/op")
-    if (filter["op"] in ("in", "nin")) != isinstance(filter.get("value"), list):
+    value = filter.get("value")
+    if (filter["op"] in ("in", "nin")) != isinstance(value, list):
         raise _bad("in and nin take a list, other operators a value", f"{pointer}/value")
+    if not all(_parameter(item) for item in (value if isinstance(value, list) else [value])):
+        raise _bad("a value is a text, a number or a boolean", f"{pointer}/value")
+
+
+def _parameter(value: Any) -> bool:
+    """Postgres takes no object, no nested list and no null character as a parameter."""
+    if isinstance(value, str):
+        return "\0" not in value
+    return not isinstance(value, dict | list)
 
 
 @dataclass
@@ -236,6 +257,17 @@ class Keyword:
     config: Callable[[], str]
 
 
+def _weighted_sql(index: SearchIndex, fields: list[str], config: str) -> str:
+    """The weighted tsvector of the fields: the stored column when it has just these fields."""
+    if index.tsvector and fields == index.searchable:
+        return f"t.{ident(index.tsvector)}"
+    return " || ".join(
+        f"setweight(to_tsvector({config}, coalesce(t.{ident(f)}::text, '')), "
+        f"'{WEIGHTS[min(i, 3)]}')"
+        for i, f in enumerate(fields)
+    )
+
+
 def fts(
     index: SearchIndex, fields: list[str], terms: list[str], typo: bool, params: Params
 ) -> Keyword:
@@ -243,16 +275,7 @@ def fts(
     prefix). With typos on, a word of four or more letters also matches by `word_similarity`.
     """
     config = f"{params.p(index.language)}::regconfig"
-    stored = index.tsvector and fields == index.searchable
-    vector = (
-        f"t.{ident(index.tsvector)}"
-        if stored and index.tsvector
-        else " || ".join(
-            f"setweight(to_tsvector({config}, coalesce(t.{ident(f)}::text, '')), "
-            f"'{WEIGHTS[min(i, 3)]}')"
-            for i, f in enumerate(fields)
-        )
-    )
+    vector = _weighted_sql(index, fields, config)
     text = "concat_ws(' ', " + ", ".join(f"t.{ident(f)}::text" for f in fields) + ")"
 
     def term_sql(i: int, term: str) -> str:
@@ -290,6 +313,10 @@ def _check_features(index: SearchIndex, terms: list[str], vector: Any) -> None:
         raise _unsupported("vector (the index has no vector column)")
 
 
+def _search_fields(index: SearchIndex, query: dict[str, Any]) -> list[str]:
+    return [f for f in (query.get("fields") or index.searchable) if f in index.searchable]
+
+
 class _Statements:
     """The SQL statements of one checked query: the hits, the total and the facets."""
 
@@ -301,12 +328,9 @@ class _Statements:
         self.vector = self.semantic.get("vector")
         self.terms = words(query["q"])
         _check_features(index, self.terms, self.vector)
-        self.fields = [
-            f for f in (query.get("fields") or index.searchable) if f in index.searchable
-        ]
+        self.fields = _search_fields(index, query)
         self.typo = query.get("typo", True) is not False
-        self.page = query.get("page") or 1
-        self.per_page = query.get("perPage") or 20
+        self.page, self.per_page = query.get("page") or 1, query.get("perPage") or 20
         self.sort = query.get("sort") or []
         self.source = f"{table_sql(index.table)} t"
         self.vector_column = f"t.{ident(index.vector)}" if index.vector else ""
@@ -315,7 +339,8 @@ class _Statements:
     def _highlight_fields(self) -> list[str]:
         if self.query.get("highlight") is False:
             return []
-        return self.query.get("highlight") or self.fields
+        given = self.query.get("highlight")
+        return self.fields if given is None else given
 
     def parts(self, params: Params) -> tuple[list[str], Keyword | None]:
         query = self.query
@@ -359,7 +384,8 @@ class _Statements:
         self, params: Params, conditions: list[str], keyword: Keyword, extra: str
     ) -> str:
         # Hybrid: reciprocal rank fusion of the keyword list and the vector list (ADR 0003).
-        ratio = self.semantic.get("ratio", 0.5)
+        given = self.semantic.get("ratio")
+        ratio = 0.5 if given is None else given
         distance = f"{self.vector_column} <=> {params.p(vector_literal(self.vector))}::vector"
         also = f"AND {' AND '.join(conditions)}" if conditions else ""
         source = self.source

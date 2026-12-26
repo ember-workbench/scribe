@@ -51,8 +51,31 @@ run checks the hooks again, and a refusal gives 403 `forbidden`. Each server pag
 form of its hooks.
 
 An undo and a redo check the hooks of each command of the history entry. For a run of another
-user, the hooks get the context of that run. For a run of the same user, they get an empty
-context, as for the catalog, because a deleted record is not there to look up.
+user, the hooks get the context of that run. The hooks get an empty context, as for the catalog,
+in these cases:
+
+- a run of the same user
+- a run with no `X-Command-Client-Id`
+- a run whose first answer is no longer in the tables of the server
+- a write of your own app, through the write wrapper.
+
+A command that is not in the registry has no hook, for example after you rename it.
+
+The record of a context can be gone, for example after a delete. So a hook must not fail when it
+does not find the record.
+
+The server does not ask the hooks for `GET /history-entries`, so your app must protect this route
+itself.
+
+## What your app must do
+
+- Give the same user id on each request, and a different id for each person. An admin with the
+  id 1 and a customer with the id 1 are one user for the server. If your user has no `id`, set
+  the option that gives it: `user_id` for Rails, `ACTOR` for Django or `actor` for FastAPI.
+- Accept 404 for a run after the user signs in, signs out or changes the account. A job page
+  that is open at that time cannot get its run again.
+- Make each hook accept an empty context. The server also asks the hooks for the catalog, an
+  undo and a redo.
 
 ## The headers
 

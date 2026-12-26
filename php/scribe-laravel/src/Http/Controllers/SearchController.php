@@ -136,9 +136,15 @@ final class SearchController
         }
         $value = $filter['value'] ?? null;
         $list = in_array($op, ['in', 'nin'], true);
-        if ($list !== (is_array($value) && array_is_list($value)) || ($list ? array_filter($value, fn ($v) => ! is_scalar($v)) !== [] : ! is_scalar($value) && $value !== null)) {
+        if ($list !== (is_array($value) && array_is_list($value)) || ($list ? array_filter($value, fn ($v) => ! self::isValue($v)) !== [] : ! self::isValue($value) && $value !== null)) {
             throw self::invalid("{$pointer}/value", $list ? 'a list of values' : 'one value');
         }
+    }
+
+    /** Postgres takes no object, no nested list and no null character as a value. */
+    private static function isValue(mixed $value): bool
+    {
+        return is_string($value) ? ! str_contains($value, "\0") : is_scalar($value);
     }
 
     private static function invalid(string $pointer, string $detail): ScribeException

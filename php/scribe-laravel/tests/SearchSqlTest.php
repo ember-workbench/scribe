@@ -61,6 +61,13 @@ it('binds a boolean as a Postgres boolean literal', function () {
     expect($bindings['p1'])->toBe('false');
 });
 
+it('refuses a value with a null character, also in the policy filter of an index', function () {
+    $error = sqlError(fn () => (new PostgresSearch(booksIndex(), ['q' => '', 'filter' => ['field' => 'genre', 'op' => 'eq', 'value' => "x\0"]]))->hits());
+
+    expect($error->status)->toBe(422);
+    expect($error->errors[0]['code'])->toBe('invalid-arguments');
+});
+
 it('refuses a filter on a field that the index does not have', function () {
     $error = sqlError(fn () => (new PostgresSearch(booksIndex(), ['q' => '', 'filter' => ['field' => 'colour', 'op' => 'eq', 'value' => 'red']]))->hits());
 

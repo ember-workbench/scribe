@@ -57,58 +57,6 @@ html {
   scroll-padding-top: 5rem;
 }
 
-/* ---- header and layout --------------------------------------------------------------- */
-
-.guide-header {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.7rem clamp(var(--g-gutter), 3vw, 2rem);
-  background: color-mix(in srgb, var(--g-bg) 85%, transparent);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--g-border);
-}
-
-.guide-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: inherit;
-  text-decoration: none;
-}
-
-.guide-tag {
-  padding: 0.05rem 0.5rem;
-  border-radius: 999px;
-  background: var(--g-accent-soft);
-  color: var(--g-accent);
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
-.guide-header nav {
-  display: flex;
-  gap: 1.25rem;
-}
-
-.guide-header nav a {
-  color: var(--g-muted);
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.guide-header nav a:hover {
-  color: var(--g-fg);
-}
-
-.guide-header nav {
-  align-items: center;
-}
-
 /* ---- the Scribe palette (guide-palette.gts) ------------------------------------------- */
 
 /* Joinery's tokens take the guide's colours, so the palette follows the light and dark guide. */
@@ -127,32 +75,12 @@ html {
   --ring: var(--g-accent);
 }
 
-/* The header's backdrop-filter holds fixed children in its box: let the backdrop cover the page. */
-.guide-header:has(.scribe-palette-backdrop) {
-  backdrop-filter: none;
+/* The guide is dark, so the backdrop is darker than the page. */
+:root:not(.light) .scribe-palette-backdrop {
+  background: rgb(0 0 0 / 0.55);
 }
 
-.guide-search {
-  gap: 0.75rem;
-  color: var(--g-muted);
-}
-
-.guide-search-keys {
-  display: inline-flex;
-  gap: 0.15rem;
-}
-
-/* A phone has no keyboard shortcut to show. */
-@media (max-width: 760px) {
-  .guide-search-keys,
-  .guide-search-more {
-    display: none;
-  }
-
-  .guide-header nav {
-    gap: 0.75rem;
-  }
-}
+/* ---- layout --------------------------------------------------------------------------- */
 
 .guide-layout {
   display: grid;
@@ -226,10 +154,9 @@ html {
   padding: 1.5rem 0 5rem;
 }
 
-/* The shared Ember Workbench footer (workbench-footer.css): the guide accent and width. */
-.wb-footer {
-  --wb-accent: var(--g-accent);
-  --wb-max: calc(1240px - 4rem); /* .guide-layout, less its side padding */
+/* The light blue of the Scribe page, for the links of the guide (workbench-guide.css). */
+:root {
+  --wb-tool: #93b0ee;
 }
 
 @media (max-width: 860px) {

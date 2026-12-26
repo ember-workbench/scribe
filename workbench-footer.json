@@ -1,6 +1,7 @@
 {
   "slug": "scribe",
   "name": "Scribe",
+  "header": true,
   "links": [
     ["Guide", "guide/"],
     ["Stories", "stories/"],
@@ -16,6 +17,7 @@
     {
       "type": "gts",
       "file": "docs-app/app/components/workbench-footer.gts",
+      "header": "docs-app/app/components/workbench-header.gts",
       "base": "https://ember-workbench.dev/scribe/",
       "css": "docs-app/app/styles/workbench-footer.css"
     }

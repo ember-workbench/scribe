@@ -22,7 +22,7 @@ use Scribe\Laravel\Http\Middleware\WriteCommand;
  */
 final class ScribeServiceProvider extends ServiceProvider
 {
-    public const VERSION = '1.0.0';
+    public const VERSION = '2.0.0';
 
     public function register(): void
     {

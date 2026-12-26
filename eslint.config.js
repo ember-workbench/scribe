@@ -29,6 +29,7 @@ export default tseslint.config(
       // scripts/workbench-footer.test.mjs.
       'scripts/workbench-footer/**',
       'docs-app/app/components/workbench-footer.gts',
+      'docs-app/app/components/workbench-header.gts',
       // The Ember Workbench "Works on" kit: a copy, checked by scripts/workbench-works-on.test.mjs.
       'scripts/workbench-works-on/**',
       // The registry of the CLI: copies of the package sources, written by its build.

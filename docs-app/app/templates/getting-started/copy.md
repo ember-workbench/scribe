@@ -9,6 +9,9 @@ this. Its command is `scribe`.
 
 ## Add a part
 
+**Not on npm yet.** The `@scribe-ts/cli` package comes with the next release of Scribe. Until then, `npx` cannot
+find it.
+
 ```bash
 npx @scribe-ts/cli add search
 ```

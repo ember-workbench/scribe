@@ -1,6 +1,6 @@
 [project]
 name = "scribe-fastapi"
-version = "1.0.0"
+version = "2.0.0"
 description = "Scribe for FastAPI: the command router, the command log with undo, the search route, scoped search keys and indexers."
 readme = "README.md"
 license = "MIT"

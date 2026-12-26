@@ -3,7 +3,7 @@
 The Scribe command palette for Ember: commands, key bindings, steps, the preview pane, the
 cheatsheet, undo and history.
 
-Part of [Scribe](https://ember-workbench.dev/scribe/). Not released yet. The decisions are in ADR
+Part of [Scribe](https://ember-workbench.dev/scribe/). The decisions are in ADR
 0007, 0008, 0010 and 0030.
 
 ## Commands

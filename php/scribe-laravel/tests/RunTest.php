@@ -68,13 +68,13 @@ it('does not log a command that writes nothing', function () {
 });
 
 it('checks If-Match and answers 409 stale with the actor, seq and version', function () {
-    $first = $this->postJson('/scribe/command-runs', runBody('note.rename', ['title' => 'Alpha 2'], ['note' => '1']), api(['If-Match' => '1']));
+    $first = $this->postJson('/scribe/command-runs', runBody('note.rename', ['title' => 'Alpha 2'], ['note' => '1']), api(['If-Match' => '1', 'X-Test-User' => 'bob']));
     $first->assertStatus(201);
 
-    $this->postJson('/scribe/command-runs', runBody('note.rename', ['title' => 'Alpha 3'], ['note' => '1']), api(['If-Match' => 'W/"1"', 'X-Test-User' => 'bob']))
+    $this->postJson('/scribe/command-runs', runBody('note.rename', ['title' => 'Alpha 3'], ['note' => '1']), api(['If-Match' => 'W/"1"']))
         ->assertStatus(409)
         ->assertJsonPath('errors.0.code', 'stale')
-        ->assertJsonPath('errors.0.meta', ['actor' => ['id' => 'ada'], 'seq' => (int) $first->headers->get('X-Command-Seq'), 'version' => 2]);
+        ->assertJsonPath('errors.0.meta', ['actor' => ['id' => 'bob'], 'seq' => (int) $first->headers->get('X-Command-Seq'), 'version' => 2]);
     expect(Note::query()->find(1)->title)->toBe('Alpha 2');
 });
 

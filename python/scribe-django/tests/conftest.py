@@ -38,9 +38,10 @@ class Api:
         response = self.get("/commands/note.open/options?filter[step]=note&page[size]=100")
         return [item["attributes"]["label"] for item in response.json()["data"]]
 
-    def undo(self, entry, redo=False):
+    def undo(self, entry, redo=False, user="ada"):
         kind = "redos" if redo else "undos"
-        return self.post(f"/{kind}", {"data": {"type": kind, "attributes": {"entry": entry}}})
+        body = {"data": {"type": kind, "attributes": {"entry": entry}}}
+        return self.post(f"/{kind}", body, user=user)
 
 
 @pytest.fixture

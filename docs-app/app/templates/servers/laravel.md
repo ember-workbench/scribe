@@ -148,6 +148,8 @@ A command is allowed when each of these [policy hooks](protocol.md) allows the u
 2. Each closure of `Scribe::authorize(fn ($user, Command $command, array $context) => ...)`.
 3. The method `allowed($user, $context)` of the command.
 
+The server also checks them on undo and redo.
+
 ## The search endpoint
 
 `POST /search-results` runs the search SQL on the tables that you register. The strategies are

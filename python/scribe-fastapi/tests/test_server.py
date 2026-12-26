@@ -1,3 +1,11 @@
+import json
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from scribe_fastapi import Scribe
+
 ALL = ["admin.purge", "nav.home", "note.create", "note.delete", "note.export", "note.open",
        "note.rename"]
 GROUP = "00000000-0000-4000-8000-000000000002"
@@ -180,3 +188,80 @@ def test_a_run_with_no_arguments_has_an_empty_object(api):
     response = api.post("/command-runs", body)
     assert response.status_code == 201
     assert response.json()["data"]["attributes"]["arguments"] == {}
+
+
+def test_a_run_is_only_for_its_user(api):
+    run = api.run("note.create", {"title": "Delta"}).json()["data"]["id"]
+    assert api.get(f"/command-runs/{run}").json()["data"]["attributes"]["result"] == {"id": "4"}
+    other = api.get(f"/command-runs/{run}", user="bob")
+    missing = api.get("/command-runs/nope", user="bob")
+    assert other.status_code == missing.status_code == 404
+    assert other.json() == json.loads(missing.text.replace("nope", run))
+
+
+def test_only_the_user_of_a_run_moves_its_job_on(api):
+    run = api.run("note.export").json()["data"]["id"]
+    for _ in range(3):
+        assert api.get(f"/command-runs/{run}", user="bob").status_code == 404
+    poll = api.get(f"/command-runs/{run}").json()["data"]["attributes"]
+    assert (poll["status"], poll["progress"]) == ("running", 0.5)
+
+
+@pytest.fixture
+def seen(monkeypatch):
+    """The calls of the policy hook of `note.rename`. A user can only rename the own note: 1 is
+    the note of Ada, 2 is the note of Bob.
+    """
+    from scribe_fastapi import registry
+
+    calls = []
+
+    def allowed(self, user, context):
+        name = user
+        calls.append((name, context))
+        return context.get("note") in (None, {"ada": "1", "bob": "2"}[name])
+
+    monkeypatch.setattr(registry.commands["note.rename"], "allowed", allowed)
+    return calls
+
+
+CLIENT = {"X-Command-Client-Id": "00000000-0000-4000-8000-000000000003"}
+
+
+def test_the_hook_of_an_undo_gets_the_context_of_the_run_of_another_user(api, seen):
+    api.run("note.rename", {"title": "A2"}, {"note": "1"}, **CLIENT)
+    [entry] = api.history()
+    seen.clear()
+    assert api.undo(entry["id"], user="bob").status_code == 403
+    assert seen == [("bob", {"note": "1"})]
+    assert api.titles() == ["A2", "Beta", "Gamma"]
+
+
+def test_the_hook_of_an_undo_gets_an_empty_context_for_an_own_run(api, seen):
+    api.run("note.rename", {"title": "A2"}, {"note": "1"}, **CLIENT)
+    [entry] = api.history()
+    seen.clear()
+    assert api.undo(entry["id"]).status_code == 201
+    assert api.undo(entry["id"], redo=True).status_code == 201
+    assert seen == [("ada", {}), ("ada", {})]
+
+
+def test_the_hook_of_an_undo_gets_an_empty_context_for_a_run_with_no_client_id(api, seen):
+    api.run("note.rename", {"title": "A2"}, {"note": "1"})
+    [entry] = api.history()
+    seen.clear()
+    api.undo(entry["id"], user="bob")
+    assert seen == [("bob", {})]
+
+
+def test_each_route_uses_the_user_dependency():
+    def no_user():
+        raise HTTPException(401)
+
+    app = FastAPI()
+    Scribe(session_factory=lambda: None, get_user=no_user).mount(app)
+    client = TestClient(app)
+    for path in ["/commands", "/command-runs/x", "/history-entries?filter[scope]=notes:1"]:
+        assert client.get(f"/scribe{path}").status_code == 401
+    for path in ["/command-runs", "/undos", "/redos", "/search-results", "/search-tokens"]:
+        assert client.post(f"/scribe{path}", json={}).status_code == 401

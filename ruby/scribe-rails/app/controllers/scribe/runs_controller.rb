@@ -22,8 +22,9 @@ module Scribe
       render_document(status, body, seq: run.seq)
     end
 
+    # A run of another user is the same as a run that does not exist.
     def show
-      run = Run.find_by(id: params[:id])
+      run = Run.find_by(id: params[:id], actor_id: scribe_user_id)
       raise HttpError.one(404, "not-found", "Run #{params[:id]} does not exist") unless run
 
       render_document(200, { data: run.resource })

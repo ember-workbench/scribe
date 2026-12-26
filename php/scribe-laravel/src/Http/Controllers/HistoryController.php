@@ -8,12 +8,14 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Scribe\Laravel\History;
 use Scribe\Laravel\Http\JsonApi;
+use Scribe\Laravel\Models\LoggedCommand;
+use Scribe\Laravel\Scribe;
 use Scribe\Laravel\ScribeException;
 
 /** `GET /history-entries`, `POST /undos` and `POST /redos` (ADR 0010). */
 final class HistoryController
 {
-    public function __construct(private readonly History $history) {}
+    public function __construct(private readonly History $history, private readonly Scribe $scribe) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -31,12 +33,20 @@ final class HistoryController
 
     public function undo(Request $request): JsonResponse
     {
-        return JsonApi::response(201, ['data' => $this->history->apply($this->entry($request), true)]);
+        return $this->change($request, true);
     }
 
     public function redo(Request $request): JsonResponse
     {
-        return JsonApi::response(201, ['data' => $this->history->apply($this->entry($request), false)]);
+        return $this->change($request, false);
+    }
+
+    private function change(Request $request, bool $undo): JsonResponse
+    {
+        $user = $this->scribe->user($request);
+        $allowed = fn (LoggedCommand $log): bool => $this->history->allows($user, $log);
+
+        return JsonApi::response(201, ['data' => $this->history->apply($this->entry($request), $undo, $allowed)]);
     }
 
     private function entry(Request $request): string

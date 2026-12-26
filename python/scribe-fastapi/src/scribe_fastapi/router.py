@@ -159,10 +159,10 @@ class Scribe:
             return await self._reply(lambda s: s.run(user, body, request.headers.get), tasks)
 
         @router.get("/command-runs/{id}")
-        async def command_run(id: str) -> Response:
-            return await self._reply(lambda s: s.poll(id))
+        async def command_run(id: str, user: Any = user_dependency) -> Response:
+            return await self._reply(lambda s: s.poll(user, id))
 
-        @router.get("/history-entries")
+        @router.get("/history-entries", dependencies=[user_dependency])
         async def history_entries(request: Request) -> Response:
             params = request.query_params.get
             return await self._reply(lambda s: s.history(request.url.path, params))

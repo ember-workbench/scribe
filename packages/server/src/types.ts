@@ -28,6 +28,8 @@ export interface LoggedCommand {
   scope: string
   group: string | null
   actor: Actor | null
+  /** The `X-Command-Client-Id` of the write. A store can leave it out. */
+  clientId?: string | null
   createdAt: string
   changes: Change[]
 }

@@ -18,6 +18,16 @@ final class CommandRun extends Model
 
     protected $casts = ['progress' => 'float', 'seq' => 'integer'];
 
+    /**
+     * The context of a run as the policy hooks get it: each value is a string.
+     *
+     * @return array<string, string>
+     */
+    public static function strings(object $context): array
+    {
+        return array_map(fn ($value) => is_scalar($value) ? (string) $value : '', (array) $context);
+    }
+
     /** The run as a `command-runs` resource. */
     public function toJsonApi(): array
     {

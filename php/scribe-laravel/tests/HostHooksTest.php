@@ -44,6 +44,42 @@ it('gives the context of the run to allowed()', function () {
     $this->postJson('/scribe/command-runs', runBody('note.only_one', [], ['note' => '2']), api())->assertStatus(403);
 });
 
+it('gives the context of the run of another user to the hooks of an undo, and an empty one for an own run', function () {
+    $seen = new ArrayObject;
+    Scribe::authorize(function ($user, Command $command, array $context) use ($seen) {
+        $id = $user->getAuthIdentifier();
+        $seen[] = [$id, $context];
+
+        // A user can only rename the own note: 1 is the note of Ada, 2 is the note of Bob.
+        return $command->id !== 'note.rename' || in_array($context['note'] ?? null, [null, ['ada' => '1', 'bob' => '2'][$id]], true);
+    });
+    $this->postJson('/scribe/command-runs', runBody('note.rename', ['title' => 'A2'], ['note' => '1']), api(['X-Command-Client-Id' => '00000000-0000-4000-8000-000000000001']))->assertStatus(201);
+    $entry = $this->get('/scribe/history-entries?filter[scope]=notes:1', api())->json('data.0.id');
+    $body = ['data' => ['type' => 'undos', 'attributes' => ['entry' => $entry]]];
+    $seen->exchangeArray([]);
+
+    $this->postJson('/scribe/undos', $body, api(['X-Test-User' => 'bob']))->assertStatus(403);
+    $this->postJson('/scribe/undos', $body, api())->assertStatus(201);
+    expect($seen->getArrayCopy())->toBe([['bob', ['note' => '1']], ['ada', []]]);
+});
+
+it('has no hook for an undo of a command that is not registered', function () {
+    $this->postJson('/scribe/command-runs', runBody('note.create', ['title' => 'Delta']), api());
+    LoggedCommand::query()->update(['command' => 'note.local']);
+    $entry = $this->get('/scribe/history-entries?filter[scope]=notes:1', api())->json('data.0.id');
+
+    $this->postJson('/scribe/undos', ['data' => ['type' => 'undos', 'attributes' => ['entry' => $entry]]], api())->assertStatus(201);
+});
+
+it('gives a run with no user to a request with no user', function () {
+    Scribe::resolveUserUsing(fn () => null);
+    $id = $this->postJson('/scribe/command-runs', runBody('nav.home'), api())->json('data.id');
+
+    $this->get("/scribe/command-runs/{$id}", api())->assertStatus(200);
+    Scribe::resolveUserUsing(fn () => new GenericUser(['id' => 'carol']));
+    $this->get("/scribe/command-runs/{$id}", api())->assertStatus(404);
+});
+
 it('takes the user from a custom resolver', function () {
     Scribe::resolveUserUsing(fn () => new GenericUser(['id' => 'carol']));
 

@@ -65,5 +65,16 @@ describe('postgresStore', () => {
     await next.commit()
   })
 
+  it('gives the client id of each command of an entry', async () => {
+    const clientId = '00000000-0000-4000-8000-000000000010'
+    const tx = await store.open()
+    const entry = { command: 'x', scope: 'a:1', group: null, actor: { id: 'ada' }, changes: [] }
+    await tx.append({ ...entry, clientId })
+    await tx.append({ ...entry, clientId: null })
+    await tx.commit()
+    expect(await store.members('a:1/1')).toMatchObject([{ ...entry, seq: 1, clientId }])
+    expect(await store.members('a:1/2')).toMatchObject([{ ...entry, seq: 2, clientId: null }])
+  })
+
   for (const testCase of commandCases()) it(testCase.name, () => testCase.run(client))
 })

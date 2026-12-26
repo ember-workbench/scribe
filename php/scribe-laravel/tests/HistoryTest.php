@@ -9,9 +9,9 @@ function history(): array
     return test()->get('/scribe/history-entries?filter[scope]=notes:1', api())->json('data');
 }
 
-function undo(string $entry, string $route = 'undos')
+function undo(string $entry, string $route = 'undos', string $user = 'ada')
 {
-    return test()->postJson("/scribe/{$route}", ['data' => ['type' => $route, 'attributes' => ['entry' => $entry]]], api());
+    return test()->postJson("/scribe/{$route}", ['data' => ['type' => $route, 'attributes' => ['entry' => $entry]]], api(['X-Test-User' => $user]));
 }
 
 const GROUP = '00000000-0000-4000-8000-000000000002';
@@ -107,6 +107,25 @@ it('refuses to undo an entry twice, and to redo an entry that is not undone', fu
     undo($entry, 'redos')->assertStatus(409)->assertJsonPath('errors.0.code', 'not-writable');
     undo($entry)->assertStatus(201);
     undo($entry)->assertStatus(409)->assertJsonPath('errors.0.code', 'not-writable');
+});
+
+it('refuses an undo and a redo of a command that the user may not run', function () {
+    $this->postJson('/scribe/command-runs', runBody('admin.purge'), api());
+    $entry = history()[0]['id'];
+
+    undo($entry, user: 'bob')->assertStatus(403)->assertJsonPath('errors.0.code', 'forbidden');
+    expect(Note::query()->count())->toBe(0);
+    undo($entry)->assertStatus(201);
+    undo($entry, 'redos', 'bob')->assertStatus(403);
+    expect(Note::query()->count())->toBe(3);
+});
+
+it('checks the policy hooks of each command of a group', function () {
+    $this->postJson('/scribe/command-runs', runBody('admin.purge'), api(['X-Command-Group' => GROUP]));
+    $this->postJson('/scribe/command-runs', runBody('note.create', ['title' => 'Delta']), api(['X-Command-Group' => GROUP]));
+
+    undo(GROUP, user: 'bob')->assertStatus(403);
+    undo(GROUP)->assertStatus(201);
 });
 
 it('answers 404 for an entry that does not exist', function () {

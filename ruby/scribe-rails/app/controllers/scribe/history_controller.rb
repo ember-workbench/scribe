@@ -15,8 +15,18 @@ module Scribe
       render_document(200, { data: entries, links: { next: link || nil } })
     end
 
-    def undo = render_document(201, { data: Log.undo(attributes["entry"].to_s, undo: true) })
+    def undo = change_entry(undo: true)
 
-    def redo = render_document(201, { data: Log.undo(attributes["entry"].to_s, undo: false) })
+    def redo = change_entry(undo: false)
+
+    private
+
+    # The policy hook of each command of the entry must allow the user.
+    def change_entry(undo:)
+      entry = Log.undo(attributes["entry"].to_s, undo: undo) do |members|
+        forbidden! unless members.all? { |member| member.allowed?(scribe_user) }
+      end
+      render_document(201, { data: entry })
+    end
   end
 end

@@ -3,9 +3,10 @@ import type { Change, HistoryEntryAttributes } from '@scribe-ts/protocol'
 import type { ScribeServerConfig } from './config'
 import { HttpError, errorObject, notFound } from './errors'
 import { attributesOf, json, pageSize, pageStart, readJson } from './http'
+import { assertAllowed } from './policy'
 import { withCommand } from './record'
 import type { CommandStore } from './store'
-import type { GroupState, LoggedCommand, Reverter, Row } from './types'
+import type { Actor, GroupState, LoggedCommand, Reverter, Row } from './types'
 
 export const reverterOf = (config: ScribeServerConfig, model: string): Reverter => {
   const found = config.reverters?.[model]
@@ -105,10 +106,11 @@ export function historyRoutes(config: ScribeServerConfig, mount: string) {
     throw await staleError(store, change.model, change.objectId, row?.version ?? null)
   }
 
-  async function undoOrRedo(request: Request, undo: boolean) {
+  async function undoOrRedo(user: Actor | null, request: Request, undo: boolean) {
     const target = String(attributesOf(await readJson(request))['entry'] ?? '')
     const members = await store.members(target)
     if (members.length === 0) throw notFound(`History entry ${target}`)
+    await assertAllowed(config, user, members)
     const state = await store.groupState(target)
     if (state.undone === undo) throw notWritable(undo)
     const changes = members.flatMap(member => member.changes)

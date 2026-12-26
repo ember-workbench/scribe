@@ -103,6 +103,15 @@ it('runs a long command as a job that the client polls', function () {
     $this->get("/scribe/command-runs/{$id}", api())->assertJsonPath('data.attributes.status', 'done')->assertJsonPath('data.attributes.result', ['count' => 3]);
 });
 
+it('gives a run to its user, and answers 404 to each other user', function () {
+    $id = $this->postJson('/scribe/command-runs', runBody('note.create', ['title' => 'Delta']), api())->json('data.id');
+
+    $this->get("/scribe/command-runs/{$id}", api())->assertStatus(200)->assertJsonPath('data.attributes.result', ['id' => '4']);
+    $this->get("/scribe/command-runs/{$id}", api(['X-Test-User' => 'bob']))
+        ->assertStatus(404)
+        ->assertExactJson(['errors' => [['status' => '404', 'code' => 'not-found', 'title' => "Run {$id} does not exist"]]]);
+});
+
 it('answers 404 for a run that does not exist', function () {
     $this->get('/scribe/command-runs/nope', api())->assertStatus(404)->assertJsonPath('errors.0.code', 'not-found');
 });

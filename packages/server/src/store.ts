@@ -85,8 +85,7 @@ export function memoryStore(): CommandStore & { clear(): void } {
         async append(command) {
           // The sequence number is taken now, so it is gapless only if the write commits.
           const seq = (seqs.get(command.scope) ?? 0) + 1
-          const { clientId: _clientId, ...rest } = command
-          const row: LoggedCommand = { ...rest, seq, createdAt: new Date().toISOString() }
+          const row: LoggedCommand = { ...command, seq, createdAt: new Date().toISOString() }
           pending.push(() => {
             seqs.set(command.scope, seq)
             log.push(row)

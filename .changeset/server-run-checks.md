@@ -13,8 +13,9 @@ The server checks the user of a run, and the policy of an undo and a redo.
   of a host route. A command that is not in the registry has no hook.
 - The record of a context can be gone, for example after a delete. A hook must not fail when it
   does not find the record.
-- The server compares and keeps the id of a user as text. An id that is a number on one request
-  and text on the next is one user.
+- The server now compares and keeps the id of a user as text. The id 1 is `"1"` in a new log row,
+  in the history and in the `stale` error. The log row also has the id when it is a getter of a
+  class.
 - `LoggedCommand` has an optional `clientId`. The memory store and the Postgres store give it.
   A `CommandStore` of your own that gives it also gives the hook the context of a run.
 

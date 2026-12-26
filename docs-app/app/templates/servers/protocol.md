@@ -71,7 +71,8 @@ itself.
 
 - Give the same user id on each request, and a different id for each person. An admin with the
   id 1 and a customer with the id 1 are one user for the server. If your user has no `id`, set
-  the option that gives it: `user_id` for Rails, `ACTOR` for Django or `actor` for FastAPI.
+  the option that gives it: `user_id` for Rails, `ACTOR` for Django or `actor` for FastAPI. For
+  Node, the `user` function must give an `id`.
 - Accept 404 for a run after the user signs in, signs out or changes the account. A job page
   that is open at that time cannot get its run again.
 - Make each hook accept an empty context. The server also asks the hooks for the catalog, an

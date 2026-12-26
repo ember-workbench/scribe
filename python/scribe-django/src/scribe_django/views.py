@@ -62,7 +62,7 @@ def command_runs(service: Service, request: HttpRequest) -> Reply:
 @require_GET
 @_route
 def command_run(service: Service, request: HttpRequest, id: str) -> Reply:
-    return service.poll(id)
+    return service.poll(_user(request), id)
 
 
 @require_GET

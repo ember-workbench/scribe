@@ -236,14 +236,22 @@ class Service:
             ) from caught
         return Reply(201, {"data": run.resource()}, run.seq)
 
-    def poll(self, id: str) -> Reply:
-        if self.store.find_run(id) is None:
+    def _is_actor(self, user: Any, actor: str) -> bool:
+        # The log keeps the id as a text, and the `actor` function of a host can give a number.
+        return str(self.config.actor(user)) == actor
+
+    def _run_of(self, user: Any, id: str) -> Run:
+        """The run of the user. A run of another user is the same as a run that does not exist."""
+        run = self.store.find_run(id)
+        if run is None or not self._is_actor(user, run.actor):
             raise not_found(f"Run {id}")
+        return run
+
+    def poll(self, user: Any, id: str) -> Reply:
+        self._run_of(user, id)
         if self.config.jobs:
             self.config.jobs.poll(id)
-        run = self.store.find_run(id)
-        assert run is not None
-        return Reply(200, {"data": run.resource()})
+        return Reply(200, {"data": self._run_of(user, id).resource()})
 
     def stale(self, label: str, object_id: str, version: int | None) -> ScribeError:
         last = self.store.last_write(label, object_id)
@@ -302,6 +310,18 @@ class Service:
                 return change
         return None
 
+    def _policy_context(self, user: Any, member: LoggedCommand) -> dict[str, str]:
+        """The context that the policy hook gets for an undo or a redo of a logged command.
+
+        For a run of another user, it is the context of that run. For an own run, it is empty,
+        as in the catalog: the run already had this check, and the record can be gone now, for
+        example after a delete. A host write has no context.
+        """
+        if member.client_id is None or self._is_actor(user, member.actor):
+            return {}
+        run = self.store.find_retry(member.actor, member.client_id)
+        return run.context if run and run.command == member.command else {}
+
     def _members_to_change(self, user: Any, key: str, undo: bool) -> list[LoggedCommand]:
         members = self.store.group(key)
         if not members:
@@ -309,7 +329,8 @@ class Service:
         for member in members:
             if member.command not in self.config.registry:
                 continue
-            if not self.config.registry.get(member.command).allows(user, {}):
+            command = self.config.registry.get(member.command)
+            if not command.allows(user, self._policy_context(user, member)):
                 raise forbidden()
         if members[0].undone == undo:
             title = "The entry is already undone" if undo else "The entry is not undone"

@@ -1,6 +1,6 @@
 [project]
 name = "scribe-django"
-version = "1.0.0"
+version = "2.0.0"
 description = "Scribe for Django: the command server, the command log with undo, the search view, scoped search keys and indexers."
 readme = "README.md"
 license = "MIT"

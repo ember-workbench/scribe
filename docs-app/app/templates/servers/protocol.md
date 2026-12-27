@@ -80,13 +80,13 @@ it is an error on Django and FastAPI.
 Node and FastAPI wait for the answer of an asynchronous hook, and then the same table applies. Django
 gives an error for an `async def` hook.
 
-The hook has one place on each server, and another place is an error. This is also so when a parent class
-has a hook:
+The hook has one place on each server, and another place is an error:
 
 - In Node, `allowed` is a method of the instance. The registry refuses a static `allowed` in the place of
-  the method. A static value that the method reads is no error.
+  the method, also when a parent class has the method. A static value that the method reads is no error.
 - In Rails, `allowed` takes a block. The server refuses a command with a method `allowed` in the place of
-  the block. A method next to the block is no error.
+  the block. The server knows such a method by its two parameters, so test each hook with a user that it
+  must refuse. A method next to the block is no error.
 - In Django and FastAPI, a class is not a hook, because its instance counts as true. It is an error,
   unless the class has a `__bool__`.
 

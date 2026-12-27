@@ -80,17 +80,33 @@ module Scribe
     end
 
     # The policy hook is the block of the macro `allowed` or the policy of `policy`. A method with
-    # that name is not a hook, so a class with such a method and no hook is an error.
+    # that name is not a hook, so a method in the place of the hook is an error.
     def check_hook(command)
-      return if command.command_policy
-
+      giver = hook_class(command)
       on_instance = %i[allowed allowed?].any? do |name|
-        command.method_defined?(name) || command.private_method_defined?(name)
+        (command.method_defined?(name) || command.private_method_defined?(name)) &&
+          misplaced?(command.instance_method(name), giver, any: command.command_policy.nil?)
       end
-      return unless on_instance || command.method(:allowed).owner != Command.singleton_class
+      return unless on_instance || misplaced?(command.method(:allowed), giver.singleton_class)
 
-      raise ArgumentError, %(Scribe: "#{command.command_id}" has a method `allowed` and no hook. ) +
+      raise ArgumentError, %(Scribe: "#{command.command_id}" has a method `allowed` in the place of its hook. ) +
                            "Give the hook as a block: allowed { … }."
+    end
+
+    # The class that gives the hook of the command: the command or a parent. With no hook, `Command`.
+    def hook_class(command)
+      policy = command.command_policy
+      return Command if policy.nil?
+
+      command = command.superclass while command < Command && command.superclass.command_policy.equal?(policy)
+      command
+    end
+
+    # True when the command, or a parent below the class of the hook, gives the method. The method has
+    # the two parameters of a hook, or `any` parameters. A host can extend the macro with other
+    # parameters.
+    def misplaced?(method, giver, any: false)
+      (any || method.arity == 2) && !(giver <= method.owner)
     end
   end
 

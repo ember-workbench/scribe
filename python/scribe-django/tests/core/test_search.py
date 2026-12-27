@@ -56,6 +56,30 @@ def test_a_filter_tree_is_sql_with_named_parameters():
     assert filter_sql({"or": []}, FIELDS, Params()) == "(false)"
 
 
+EMPTY_IN = {"field": "genre", "op": "in", "value": []}
+MYSTERY = {"field": "genre", "op": "eq", "value": "mystery"}
+
+
+@pytest.mark.parametrize(
+    ("tree", "sql"),
+    [
+        ({"or": []}, "(false)"),
+        ({"and": []}, "(true)"),
+        ({"not": {"or": []}}, "(NOT (false))"),
+        ({"not": {"and": []}}, "(NOT (true))"),
+        ({"and": [{"or": []}, {"and": []}]}, "((false) AND (true))"),
+        ({"or": [{"or": []}, {"or": []}]}, "((false) OR (false))"),
+        ({"and": [MYSTERY, {"or": []}]}, '(t."genre" = %(p1)s AND (false))'),
+        ({"or": [MYSTERY, {"or": []}]}, '(t."genre" = %(p1)s OR (false))'),
+        # An empty list of Postgres has no equal value, so `in` is false and `nin` is true.
+        (EMPTY_IN, 't."genre" = ANY(%(p1)s)'),
+        ({**EMPTY_IN, "op": "nin"}, 'NOT (t."genre" = ANY(%(p1)s))'),
+    ],
+)
+def test_an_empty_or_matches_nothing_and_an_empty_and_everything(tree, sql):
+    assert filter_sql(tree, FIELDS, Params()) == sql
+
+
 def test_a_filter_on_an_unknown_field_is_a_bad_query():
     with pytest.raises(ScribeError) as caught:
         filter_sql({"field": "colour", "op": "eq", "value": "red"}, FIELDS, Params())

@@ -55,6 +55,16 @@ it('gives SQL for each operator, and for empty lists', function () {
     expect($where(['or' => []]))->toContain('WHERE (false)');
 });
 
+it('matches nothing for an empty or, and each document for an empty and, also in a group', function (array $filter, string $sql) {
+    expect((new PostgresSearch(booksIndex(), ['q' => '', 'filter' => $filter]))->hits()[0])->toContain("WHERE {$sql}");
+})->with([
+    'a not of an empty or' => [['not' => ['or' => []]], '(NOT (false))'],
+    'a not of an empty and' => [['not' => ['and' => []]], '(NOT (true))'],
+    'a not of an empty in' => [['not' => ['field' => 'genre', 'op' => 'in', 'value' => []]], '(NOT false)'],
+    'an or of two empty ors' => [['or' => [['or' => []], ['or' => []]]], '((false) OR (false))'],
+    'an and with an empty or' => [['and' => [['field' => 'genre', 'op' => 'eq', 'value' => 'x'], ['or' => []]]], '(t."genre" = :p1 AND (false))'],
+]);
+
 it('binds a boolean as a Postgres boolean literal', function () {
     [, $bindings] = (new PostgresSearch(booksIndex(), ['q' => '', 'filter' => ['field' => 'genre', 'op' => 'eq', 'value' => false]]))->hits();
 

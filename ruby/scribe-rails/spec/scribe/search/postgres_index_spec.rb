@@ -50,6 +50,15 @@ RSpec.describe Scribe::Search::PostgresIndex do
       expect(where({ "or" => [] }).first).to eq("(false)")
     end
 
+    it "matches nothing for an empty or, and each document for an empty and, also in a group" do
+      expect(where({ "not" => { "or" => [] } })).to eq(["(NOT (false))", []])
+      expect(where({ "not" => { "and" => [] } })).to eq(["(NOT (true))", []])
+      expect(where({ "not" => { "field" => "genre", "op" => "in", "value" => [] } })).to eq(["(NOT false)", []])
+      expect(where({ "or" => [{ "or" => [] }, { "or" => [] }] })).to eq(["((false) OR (false))", []])
+      expect(where({ "and" => [{ "field" => "genre", "op" => "eq", "value" => "a" }, { "or" => [] }] }))
+        .to eq(['(t."genre" = $1 AND (false))', ["a"]])
+    end
+
     it "quotes the field names" do
       expect(where({ "field" => 'a"b', "op" => "eq", "value" => 1 }).first).to eq('t."a""b" = $1')
     end

@@ -79,6 +79,13 @@ const notFound = (what: string) =>
 const forbidden = () => new HttpError(403, [error(403, 'forbidden', 'Not allowed')])
 
 /**
+ * True when the command has no policy hook, or when its hook gives `true`. The fake server takes no
+ * other value: it is the least that docs/protocol.md asks for ("The policy hooks").
+ */
+const permits = (command: FakeCommand, user: string, context: Record<string, string>): boolean =>
+  command.allowed == null || command.allowed(user, context) === true
+
+/**
  * An in-memory command server that speaks the command protocol (docs/protocol.md). Its
  * `fetch` takes a `Request` and gives a `Response`, so a test or a demo uses it in place of a
  * real server. It passes the command suite of `@scribe-ts/conformance` with `conformanceApp()`.
@@ -164,7 +171,7 @@ export class FakeCommandServer {
             .map(key => key.trim())
             .filter(Boolean)
     const data = this.config.commands
-      .filter(command => command.allowed?.(user, {}) ?? true)
+      .filter(command => permits(command, user, {}))
       .filter(command => have === null || (command.needs ?? []).every(key => have.includes(key)))
       .map(command => this.resource(command))
     return this.json(200, { data })
@@ -189,7 +196,7 @@ export class FakeCommandServer {
 
   private options(user: string, id: string, q: URLSearchParams): Response {
     const command = this.command(id)
-    if (!(command.allowed?.(user, {}) ?? true)) throw forbidden()
+    if (!permits(command, user, {})) throw forbidden()
     const step = q.get('filter[step]') ?? ''
     const text = q.get('filter[q]') ?? ''
     const all = command.options?.(step, text, this.store) ?? []
@@ -223,7 +230,7 @@ export class FakeCommandServer {
     const command = this.command(String(attributes.command ?? ''))
     const context = attributes.context ?? {}
     const args = attributes.arguments ?? {}
-    if (!(command.allowed?.(user, context) ?? true)) throw forbidden()
+    if (!permits(command, user, context)) throw forbidden()
     const missing = (command.needs ?? []).filter(key => !context[key])
     if (missing.length > 0)
       throw new HttpError(422, [
@@ -479,7 +486,7 @@ export class FakeCommandServer {
    */
   private mayRevert(user: string, row: LoggedCommand): boolean {
     const command = this.config.commands.find(c => c.id === row.command)
-    return command?.allowed?.(user, row.actor === user ? {} : row.context) ?? true
+    return !command || permits(command, user, row.actor === user ? {} : row.context)
   }
 
   private staleFor(user: string, changes: Change[]): HttpError {
@@ -568,7 +575,7 @@ export class FakeCommandServer {
             source: { pointer: `/data/${n}/attributes/index` },
           }),
         ])
-      if (!(index.allowed?.(user) ?? true)) throw forbidden()
+      if (index.allowed != null && index.allowed(user) !== true) throw forbidden()
       const query = checkQuery(index, attributes.query, `/data/${n}/attributes/query`)
       const policy = index.filter?.(user)
       if (policy) query.filter = query.filter ? { and: [policy, query.filter] } : policy
@@ -614,7 +621,7 @@ export class FakeCommandServer {
     if (!tokens || !isTokenProvider(provider) || !tokens.keys[provider])
       throw notFound(`Token minting for ${provider}`)
     if (!tokens.indexes.includes(index)) throw notFound(`Index ${index}`)
-    if (!(tokens.allowed?.(user, provider, index) ?? true)) throw forbidden()
+    if (tokens.allowed != null && tokens.allowed(user, provider, index) !== true) throw forbidden()
     const expiresAt = Math.floor(Date.now() / 1000) + (tokens.ttl ?? 3600)
     const token = await mintToken(tokens, provider, index, user, expiresAt)
     return this.json(201, {

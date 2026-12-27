@@ -59,6 +59,15 @@ class Notes {
   }
 }
 
+/**
+ * An answer of a policy hook that is not a boolean. The type of a hook is a boolean, but an app with
+ * no type check can give any value.
+ */
+const untyped = (answer: unknown) => answer as boolean
+
+/** The policy hook of the index `books`. For Bob, it gives nothing. */
+export const maySearch = (user: Actor | null) => (user?.id === 'bob' ? untyped(undefined) : true)
+
 /** A command that uses the notes of the app. */
 abstract class NoteCommand extends Command {
   declare notes: Notes
@@ -105,6 +114,7 @@ class DeleteNote extends NoteCommand {
   static needs = ['note'] as const
   static undoable = true
   allowed(user: Actor | null, context: Context) {
+    if (user?.id === 'bob' && context['note'] === '1') return untyped(undefined)
     return !(user?.id === 'bob' && context['note'] === '3')
   }
   run({ context, checkVersion }: RunContext<typeof DeleteNote>) {
@@ -162,6 +172,15 @@ class PurgeNotes extends NoteCommand {
   }
 }
 
+class NoAnswer extends Command {
+  static id = 'policy.none'
+  static title = 'Run a command whose hook gives nothing'
+  allowed() {
+    return untyped(undefined)
+  }
+  run() {}
+}
+
 export interface ConformanceOptions {
   /** The log store. The default is `memoryStore()`. */
   store?: CommandStore
@@ -185,7 +204,8 @@ export function conformanceServer(options: ConformanceOptions = {}) {
     jobs: options.jobs ?? 'poll',
     user: request => ({ id: request.headers.get('x-test-user') || 'ada' }),
     scope: () => 'notes:1',
-    readsAllHistory: (user, scope) => user?.id === 'ada' || scope === 'team:1',
+    readsAllHistory: (user, scope) =>
+      user?.id === 'ada' || scope === 'team:1' || (scope === 'text:1' && untyped('yes')),
     reverters: {
       note: {
         find: id => notes.rows.get(id) ?? null,
@@ -202,10 +222,13 @@ export function conformanceServer(options: ConformanceOptions = {}) {
       },
       indexes: ['books'],
       filter: user => ({ field: 'owner', op: 'eq', value: user?.id ?? '' }),
-      allowed: (user, provider) => !(user?.id === 'bob' && provider === 'algolia'),
+      allowed: (user, provider) =>
+        user?.id === 'bob' && provider === 'meilisearch'
+          ? untyped(undefined)
+          : !(user?.id === 'bob' && provider === 'algolia'),
     },
     commands: new CommandRegistry(
-      [NavHome, CreateNote, RenameNote, DeleteNote, OpenNote, ExportNotes, PurgeNotes],
+      [NavHome, CreateNote, RenameNote, DeleteNote, OpenNote, ExportNotes, PurgeNotes, NoAnswer],
       { create: command => Object.assign(new command(), { notes }) },
     ),
   }

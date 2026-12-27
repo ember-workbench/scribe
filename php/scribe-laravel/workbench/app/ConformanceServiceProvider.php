@@ -16,6 +16,7 @@ use Workbench\App\Commands\CreateNote;
 use Workbench\App\Commands\DeleteNote;
 use Workbench\App\Commands\ExportNotes;
 use Workbench\App\Commands\NavHome;
+use Workbench\App\Commands\NoAnswer;
 use Workbench\App\Commands\OpenNote;
 use Workbench\App\Commands\PurgeNotes;
 use Workbench\App\Commands\RenameNote;
@@ -33,9 +34,16 @@ final class ConformanceServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         Relation::morphMap(['note' => Note::class]);
         Gate::define('admin-purge', fn ($user) => $user?->getAuthIdentifier() === 'ada');
+        Gate::define('note-delete', fn ($user, $command, array $context) => $user->getAuthIdentifier() === 'bob' && ($context['note'] ?? null) === '1' ? null : true);
+        Gate::define('policy-none', fn ($user) => null);
 
-        Scribe::commands([NavHome::class, CreateNote::class, RenameNote::class, DeleteNote::class, OpenNote::class, ExportNotes::class, PurgeNotes::class]);
-        Scribe::readsAllHistory(fn ($user, string $scope) => $user?->getAuthIdentifier() === 'ada' || $scope === 'team:1');
+        Scribe::commands([NavHome::class, CreateNote::class, RenameNote::class, DeleteNote::class, OpenNote::class, ExportNotes::class, PurgeNotes::class, NoAnswer::class]);
+        // For Bob, the answer for the scope `text:1` is a text.
+        Scribe::readsAllHistory(fn ($user, string $scope) => match (true) {
+            $user?->getAuthIdentifier() === 'ada', $scope === 'team:1' => true,
+            $scope === 'text:1' => 'yes',
+            default => false,
+        });
         Scribe::tokens(new Tokens(
             keys: [
                 'typesense' => 'conformance-typesense-key',
@@ -44,8 +52,12 @@ final class ConformanceServiceProvider extends ServiceProvider
             ],
             indexes: ['books'],
             filter: fn ($user) => ['owner' => $user->getAuthIdentifier()],
-            // The closure policy hook of ADR 0012: Bob may not get an Algolia token.
-            allowed: fn ($user, string $provider) => ! ($user->getAuthIdentifier() === 'bob' && $provider === 'algolia'),
+            // The closure policy hook of ADR 0012: Bob gets no token for Algolia (`false`) and for Meilisearch (nothing).
+            allowed: fn ($user, string $provider) => match ([$user->getAuthIdentifier(), $provider]) {
+                ['bob', 'algolia'] => false,
+                ['bob', 'meilisearch'] => null,
+                default => true,
+            },
         ));
 
         // The books index of docs/protocol.md. Its table is only on Postgres (ConformanceApp::loadBooks).
@@ -53,6 +65,8 @@ final class ConformanceServiceProvider extends ServiceProvider
         Scribe::searchIndex('books', new SearchIndex(
             table: 'books', searchable: $schema['searchable'], facets: $schema['facets'], sortable: $schema['sortable'],
             strategy: 'hybrid', vector: $schema['vector'],
+            // For Bob, the hook gives nothing.
+            allowed: fn ($user) => $user->getAuthIdentifier() === 'bob' ? null : true,
         ));
 
         $this->app->make(Kernel::class)->pushMiddleware(TestRoutes::class);

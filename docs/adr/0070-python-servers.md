@@ -35,8 +35,11 @@ host write answers a retry, or what the id of a history entry is.
   because it is always true. FastAPI waits for an `async` hook, and for an `async` `filter`: the
   service runs in a worker thread, and the hook runs on the event loop of the app. These threads have
   a limit of their own, so a hook can also use the thread pool of the app. Django refuses an
-  `async` hook when the host registers the command or makes the configuration, and at the first call
-  for the hook of the history.
+  `async` hook when the host registers the command, or makes the `TokenConfig` or the `SearchIndex`.
+  Django reads the setting `SCRIBE` at each request. So an `async` `READS_ALL_HISTORY` or `ACTOR`
+  stops each Scribe route with an error, also the catalog and a run.
+- **A class is not an `allowed` hook** (added on 2026-12-27). A call of a class gives an instance, and
+  an instance counts as true. So it is an error, unless the class has a `__bool__`.
 - **A write with no scope** (no scope in `X-Command`, and no `scope` on the command) goes in
   the log with the scope `""`. It is on no undo list.
 - **The default reverter** of a model sets `version` itself. A model whose `save()` changes

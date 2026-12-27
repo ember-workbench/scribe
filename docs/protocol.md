@@ -49,7 +49,7 @@ The request body:
 The server checks, in this order:
 
 1. The command exists. Else 404 `not-found`.
-2. The policy hook allows the user. Else 403 `forbidden`.
+2. The [policy hook](#the-policy-hooks) allows the user. Else 403 `forbidden`.
 3. Each key in `needs` is in `context`. Else 422 `invalid-arguments` with
    `source.pointer` `/data/attributes/context`.
 4. The arguments match the JSON Schema. Else 422 `invalid-arguments`, one error for each
@@ -61,13 +61,45 @@ A run is only for the user that started it. For another user, `GET /command-runs
 not do it for another user. A request with no user gets only a run that a request with no user
 started.
 
+### The policy hooks
+
+The app decides with hooks what a user may do (ADR 0012). There is a hook for a command, for a search
+index, for the search tokens and for the history (see "What a user may read"). A hook permits only when
+it says yes:
+
+| The hook            | A command, an index or the tokens                    | The history                         |
+| ------------------- | ---------------------------------------------------- | ----------------------------------- |
+| gives `true`        | Permits.                                             | Permits all log rows of the scope.  |
+| gives `false`       | Refuses with 403 `forbidden`.                        | Permits only the own log rows.      |
+| gives nothing       | Refuses, as `false` does.                            | Permits only the own log rows.      |
+| gives another value | The server decides: see below.                       | Permits only the own log rows.      |
+| fails with an error | Refuses. The server gives an error and does no work. | Refuses. The server gives an error. |
+| is not there        | Permits.                                             | Permits only the own log rows.      |
+
+- "Nothing" is the empty value of the language: `undefined`, `null`, `nil` or `None`. A function that
+  ends with no answer gives it.
+- The language can make nothing impossible, for example with the type `bool` of a method in PHP. Then
+  it is an error, and an error refuses.
+- A server must take `true`, and it must refuse `false` and nothing. For another value, the languages
+  are different. A server can permit a value that its language counts as true, for example a record.
+  It can also permit only `true`, as Rails does for a command. So an app that uses more than one
+  server gives `true` or `false`.
+- In a language with asynchronous functions, a promise or a coroutine is not an answer. The server waits
+  for the answer, or it gives an error.
+- Something that is not a function is not a hook, for example `false`. It is an error, and it does not
+  mean "no hook".
+
+A command that its hook refuses is not in the catalog. The options of its steps and a run give 403
+`forbidden`, and so do an undo and a redo of its entry.
+
 ### What a user may read
 
 The app decides who reads the history of a scope (ADR 0019). A server has one hook for it. The
 hook gets the user and the scope.
 
 - `true`: the user may read the log rows of all users in the scope.
-- Another answer, or an app with no hook: the user may read only the own log rows. These are the
+- Another answer, or an app with no hook: the user may read only the own log rows. A value that
+  counts as true is another answer too, for example `1` or a text. The own log rows are the
   rows whose actor has the id of the user. A request with no user has no own log rows.
 
 A server applies this rule to each answer that has data of the log:
@@ -136,10 +168,18 @@ model, `note` (`id`, `title`, `body`, `version`), in a store that starts with th
 | `3` | `Gamma` | `three` | 1       |
 
 The app has two users. A request with the header `X-Test-User: ada` is Ada. A request with
-`X-Test-User: bob` is Bob. A request without the header is Ada. Bob may not run
-`admin.purge`, and he may not run `note.delete` with the context `{ "note": "3" }`. Ada may run
-all commands. Ada may read the history of each scope. Bob may read the history of all users only
-in the scope `team:1`.
+`X-Test-User: bob` is Bob. A request without the header is Ada. The policy hooks give these answers:
+
+| The hook                                  | Ada     | Bob                                                                                               |
+| ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `admin.purge`                             | `true`  | `false`                                                                                           |
+| `note.delete`                             | `true`  | Nothing for the context `{ "note": "1" }`, `false` for the context `{ "note": "3" }`, else `true` |
+| `policy.none`                             | Nothing | Nothing                                                                                           |
+| The history                               | `true`  | `true` for the scope `team:1`, the text `yes` for the scope `text:1`, else `false`                |
+| The [search tokens](#post-search-tokens)  | `true`  | `false` for `algolia`, nothing for `meilisearch`, else `true`                                     |
+| The search index `books`, if there is one | `true`  | Nothing                                                                                           |
+
+The other commands have no hook.
 
 `POST /test/reset` puts the store and the log back to the start rows. Only the conformance app
 has this route.
@@ -152,6 +192,7 @@ has this route.
 | `note.delete` | `note` | `{}`                                     |                                       | yes      | Deletes the context note.                                                                                                                                                                                           |
 | `note.open`   |        | `note`: string, required                 | `note`, source `server`, preview true | no       | Result `{ "href": "/notes/<id>" }`. Options: the notes whose title has `q`, case-insensitive, ordered by id. Option `label` is the title, `value` is the id, `kind` is `Note`, `preview` is `{ "body": "<body>" }`. |
 | `note.export` |        | `{}`                                     |                                       | no       | A job. The first GET answers `running` with progress 0.5. The second GET answers `done` with result `{ "count": <number of notes> }`.                                                                               |
+| `policy.none` |        | `{}`                                     |                                       | no       | Its policy hook gives nothing, so no user may run it.                                                                                                                                                               |
 | `admin.purge` |        | `{}`                                     |                                       | yes      | Only Ada. Deletes all notes.                                                                                                                                                                                        |
 
 The scope of each write is `notes:1`, unless `X-Command` gives another scope. The suite uses
@@ -230,7 +271,7 @@ Errors:
 | Status | Code                | When                                                                       |
 | ------ | ------------------- | -------------------------------------------------------------------------- |
 | 404    | `not-found`         | No index with that name. `source.pointer` is `/data/<n>/attributes/index`. |
-| 403    | `forbidden`         | The policy hook refuses the user for that index.                           |
+| 403    | `forbidden`         | The [policy hook](#the-policy-hooks) refuses the user for that index.      |
 | 422    | `invalid-arguments` | A field that the index does not have, or a bad filter, sort or page.       |
 | 422    | `unsupported`       | The query needs a feature that the index strategy does not have.           |
 
@@ -297,4 +338,4 @@ The conformance app also configures token minting for `typesense` (search key
 `conformance-typesense-key`), `meilisearch` (key `conformance-meili-key`, key uid
 `00000000-0000-4000-8000-000000000001`) and `algolia` (search key
 `conformance-algolia-key`), on the index `books`. The policy filter is `owner = <user>`. Bob
-may not get a token for `algolia`.
+may not get a token for `algolia` or `meilisearch`.

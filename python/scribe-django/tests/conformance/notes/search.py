@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 from django.db import connection
 
@@ -10,7 +11,16 @@ from scribe_django._core.search import SearchIndex
 FIXTURE = Path(__file__).resolve().parents[5] / "packages/conformance/fixtures/books.json"
 _data = json.loads(FIXTURE.read_text())
 _schema = {key: value for key, value in _data["schema"].items() if key != "name"}
-INDEXES = {"books": SearchIndex(table="books", strategy="hybrid", **_schema)}
+
+
+def may_search(user: Any) -> bool | None:
+    """For Bob, the hook gives nothing."""
+    return None if user.pk == "bob" else True
+
+
+INDEXES = {
+    "books": SearchIndex(table="books", strategy="hybrid", allowed=may_search, **_schema)
+}
 
 
 def load_books() -> None:

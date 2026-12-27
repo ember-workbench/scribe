@@ -167,7 +167,7 @@ end
 
 A command has one [policy hook](protocol.md), in one of two forms:
 
-- `allowed { |user, context| ... }` is a block. It must return `true` to allow. Each other value
+- `allowed { |user, context| ... }` is a block, not a method. It must return `true` to allow. Each other value
   refuses, also a record.
 - `policy NotePolicy, :update?` takes a Pundit policy class. Scribe calls
   `NotePolicy.new(user, context).update?`. The Pundit gem is not necessary.

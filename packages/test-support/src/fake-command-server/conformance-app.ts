@@ -8,6 +8,12 @@ const START = [
 ]
 
 /**
+ * An answer of a policy hook that is not a boolean. The type of a hook is a boolean, but an app with
+ * no type check can give any value.
+ */
+const untyped = (answer: unknown) => answer as boolean
+
+/**
  * The conformance app of docs/protocol.md, on the fake server. Each real server ships the same
  * app, and the command suite runs against all of them.
  */
@@ -23,10 +29,14 @@ export function conformanceApp(): FakeServerConfig {
       },
       indexes: ['books'],
       filter: user => ({ field: 'owner', op: 'eq', value: user }),
-      allowed: (user, provider) => !(user === 'bob' && provider === 'algolia'),
+      allowed: (user, provider) =>
+        user === 'bob' && provider === 'meilisearch'
+          ? untyped(undefined)
+          : !(user === 'bob' && provider === 'algolia'),
     },
     scopeOf: () => 'notes:1',
-    readsAllHistory: (user, scope) => user === 'ada' || scope === 'team:1',
+    readsAllHistory: (user, scope) =>
+      user === 'ada' || scope === 'team:1' || (scope === 'text:1' && untyped('yes')),
     seed(store) {
       for (const row of START) store.put('note', { ...row, version: 1 })
     },
@@ -63,7 +73,10 @@ export function conformanceApp(): FakeServerConfig {
         title: 'Delete the note',
         needs: ['note'],
         undoable: true,
-        allowed: (user, context) => !(user === 'bob' && context['note'] === '3'),
+        allowed: (user, context) =>
+          user === 'bob' && context['note'] === '1'
+            ? untyped(undefined)
+            : !(user === 'bob' && context['note'] === '3'),
         run: ({ context, store, ifMatch }) => {
           store.delete('note', context['note'] as string, ifMatch)
         },
@@ -103,6 +116,11 @@ export function conformanceApp(): FakeServerConfig {
         run: ({ store }) => {
           for (const row of store.all('note')) store.delete('note', row.id)
         },
+      },
+      {
+        id: 'policy.none',
+        title: 'Run a command whose hook gives nothing',
+        allowed: () => untyped(undefined),
       },
     ],
   }

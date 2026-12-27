@@ -52,7 +52,12 @@ module NoteCommands
     title "Delete the note"
     needs :note
     undoable
-    allowed { |user, context| !(user == "bob" && context["note"] == "3") }
+    # For Bob, the hook gives nothing for the note 1, and `false` for the note 3.
+    allowed do |user, context|
+      next if user == "bob" && context["note"] == "1"
+
+      !(user == "bob" && context["note"] == "3")
+    end
 
     def call
       note = Note.find(context["note"])
@@ -107,5 +112,12 @@ module NoteCommands
       end
       nil
     end
+  end
+
+  # Its hook gives nothing, so no user may run it.
+  class NoAnswer < Base
+    id "policy.none"
+    title "Run a command whose hook gives nothing"
+    allowed { nil }
   end
 end

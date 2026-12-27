@@ -35,7 +35,8 @@ DECLARE
   part jsonb;
   parts text[] := '{}';
   field text := filter ->> 'field';
-  value jsonb := filter -> 'value';
+  -- A null of JSON is no value. A comparison with NULL matches nothing, as in the other servers.
+  value jsonb := nullif(filter -> 'value', 'null'::jsonb);
 BEGIN
   IF jsonb_typeof(filter) <> 'object' THEN
     PERFORM scribe_search_refuse('A filter is an object');

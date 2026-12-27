@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { SearchError } from '@scribe-ts/core'
-import { searchCases } from '../../conformance/src/index.ts'
+import { SearchError, type Filter } from '@scribe-ts/core'
+import { BOOKS, searchCases, type Book } from '../../conformance/src/index.ts'
+import { EVERYTHING, NOTHING, NULL_IN_SQL, ONLY_MYSTERY } from '../../core/tests/empty-filters.ts'
 import { loadBooks } from '../../server/tests/conformance/books.ts'
 import { SEARCH_MIGRATION, postgrest } from '../src/index.ts'
 import { postgrestStandIn } from './postgrest-stand-in.ts'
@@ -179,5 +180,34 @@ describe('postgrest on the shipped SQL function (PGlite)', () => {
     await expect(
       provider.search('books', { q: '', filter: { field: 'colour', op: 'eq', value: 'red' } }),
     ).rejects.toMatchObject({ kind: 'bad-query' })
+  })
+
+  describe('empty groups', () => {
+    const ids = async (filter: Filter) => {
+      const result = await provider.search('books', { q: '', filter, perPage: 100 })
+      expect(result.total).toBe(result.hits.length)
+      return result.hits.map(hit => hit.id).sort()
+    }
+    const books = (test: (book: Book) => boolean) =>
+      BOOKS.filter(test)
+        .map(book => book.id)
+        .sort()
+
+    it.each(NOTHING)('matches nothing: %s', async (_name, filter) => {
+      expect(await ids(filter)).toEqual([])
+    })
+
+    it.each(EVERYTHING)('matches each document: %s', async (_name, filter) => {
+      expect(await ids(filter)).toEqual(books(() => true))
+    })
+
+    it.each(ONLY_MYSTERY)('keeps the other part: %s', async (_name, filter) => {
+      expect(await ids(filter)).toEqual(books(book => book.genre === 'mystery'))
+    })
+
+    // JSON has no `undefined`: the value is not there. A comparison with null matches nothing.
+    it.each(NULL_IN_SQL)('matches nothing when the value is missing: %s', async (_name, filter) => {
+      expect(await ids(filter)).toEqual([])
+    })
   })
 })

@@ -12,8 +12,12 @@ export const commandById = (config: ScribeServerConfig, id: string): CommandClas
   return command
 }
 
+/**
+ * True when the command has no policy hook, or when its hook says yes. An empty answer refuses, also
+ * `undefined` from a hook with no `return`.
+ */
 export const allowed = async (command: CommandInstance, user: Actor | null, context = {}) =>
-  (await command.allowed?.(user, context)) ?? true
+  !command.allowed || Boolean(await command.allowed(user, context))
 
 /** The handlers of the catalog routes. `mount` is the path of the next link. */
 export function catalogRoutes(config: ScribeServerConfig, mount: string) {

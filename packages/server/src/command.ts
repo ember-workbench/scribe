@@ -65,7 +65,7 @@ export type Job<C = unknown> = (context: RunContext<C>) => AsyncGenerator<number
  * has `run` or `job`, not both.
  */
 export interface CommandHooks {
-  /** The policy hook (ADR 0012). The default allows every user. */
+  /** The policy hook (ADR 0012). With no hook, every user may run it. An empty answer refuses. */
   allowed?(user: Actor | null, context: Context): boolean | Promise<boolean>
   /** All options of a step for the typed text. The server cuts them into pages. */
   options?(input: OptionsInput): CommandOptionAttributes[] | Promise<CommandOptionAttributes[]>

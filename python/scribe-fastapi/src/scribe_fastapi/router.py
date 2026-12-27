@@ -13,7 +13,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from anyio import from_thread, to_thread
+from anyio import CapacityLimiter, from_thread, to_thread
+from anyio.lowlevel import RunVar
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
@@ -37,16 +38,25 @@ def _wait(awaitable: Awaitable[Any]) -> Any:
     """
 
     async def settle() -> Any:
-        # The thread does no work while it waits. So the pool gets one more thread for that time.
-        # Else a hook that needs a thread can wait for ever, when each thread waits for a hook.
-        pool = to_thread.current_default_thread_limiter()
-        pool.total_tokens += 1
-        try:
-            return await awaitable
-        finally:
-            pool.total_tokens -= 1
+        return await awaitable
 
     return from_thread.run(settle)
+
+
+_threads: RunVar[CapacityLimiter] = RunVar("scribe_threads")
+
+
+async def _in_thread(function: Callable[..., Any], *args: Any) -> Any:
+    """Runs a function that can ask a policy hook in a worker thread.
+
+    These threads have a limit of their own, as large as that of the thread pool of the app. Else a
+    hook that needs a thread of the pool can wait for ever, when each thread waits for a hook.
+    """
+    limiter = _threads.get(None)
+    if limiter is None:
+        limiter = CapacityLimiter(to_thread.current_default_thread_limiter().total_tokens)
+        _threads.set(limiter)
+    return await to_thread.run_sync(function, *args, limiter=limiter)
 
 
 set_waiter(_wait)
@@ -157,7 +167,7 @@ class Scribe:
     async def _reply(
         self, handler: Callable[[Service], Reply], tasks: BackgroundTasks | None = None
     ) -> Response:
-        reply = await run_in_threadpool(self._call, handler)
+        reply = await _in_thread(self._call, handler)
         if isinstance(reply, ScribeError):
             return error_response(reply)
         if reply.job and tasks is not None and self.config.jobs:
@@ -286,7 +296,7 @@ class Scribe:
                 user = getattr(request.state, "scribe_user", None)
                 return service.stale(user, caught.model, caught.object_id, caught.version)
 
-        return error_response(await run_in_threadpool(build))
+        return error_response(await _in_thread(build))
 
     async def _retry(self, request: Request, caught: Exception) -> Response:
         assert isinstance(caught, Retry)

@@ -8,7 +8,7 @@ from anyio import to_thread
 from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
 
-from scribe_fastapi import Command, Registry, SearchIndex, TokenConfig, registry
+from scribe_fastapi import Command, Registry, Scribe, SearchIndex, TokenConfig, registry
 from tests.conformance.app import make_app
 from tests.conftest import Api
 
@@ -114,7 +114,7 @@ def test_an_async_generator_permits_nothing(api, monkeypatch):
         yield True
 
     monkeypatch.setattr(registry.commands["admin.purge"], "allowed", steps)
-    with pytest.raises(TypeError, match="gave an async generator"):
+    with pytest.raises(TypeError, match="gave a generator"):
         api.run("admin.purge")
     assert len(api.titles()) == 3
 
@@ -149,34 +149,63 @@ def test_an_error_of_an_async_hook_permits_nothing(api, monkeypatch):
     assert len(api.titles()) == 3
 
 
-def test_an_async_hook_can_use_a_thread_when_each_thread_waits_for_a_hook(api, monkeypatch):
-    """Each route has a thread of the pool while it waits. The hook needs one more thread."""
+@pytest.fixture
+def two_threads(api):
+    """The thread pool of the app has two threads."""
 
+    async def size(tokens):
+        limiter = to_thread.current_default_thread_limiter()
+        before, limiter.total_tokens = limiter.total_tokens, tokens
+        return before
+
+    before = api.client.portal.call(size, 2)
+    yield
+    assert api.client.portal.call(size, before) == 2
+
+
+def run_home(api, count):
+    """The status of `count` runs of `nav.home` at the same time."""
+
+    async def runs():
+        body = {"data": {"attributes": {"command": "nav.home"}}}
+        replies = [api.scribe._reply(lambda s: s.run("ada", body, lambda name: None))
+                   for _ in range(count)]
+        return await asyncio.wait_for(asyncio.gather(*replies), 10)
+
+    return [reply.status_code for reply in api.client.portal.call(runs)]
+
+
+def test_an_async_hook_can_use_a_thread_when_each_request_waits_for_a_hook(
+    api, two_threads, monkeypatch
+):
     async def allowed(self, user, context):
         return await run_in_threadpool(lambda: user == "ada")
 
-    async def size(tokens=None):
-        limiter = to_thread.current_default_thread_limiter()
-        if tokens is not None:
-            limiter.total_tokens = tokens
-        return limiter.total_tokens
+    monkeypatch.setattr(registry.commands["nav.home"], "allowed", allowed)
+    assert run_home(api, 8) == [201] * 8
 
-    async def runs():
-        """Three runs at the same time, with one thread in the pool."""
-        send = [
-            run_in_threadpool(lambda: api.scribe._call(
-                lambda s: s.run("ada", {"data": {"attributes": {"command": "nav.home"}}},
-                                lambda name: None)))
-            for _ in range(3)
-        ]
-        return await asyncio.wait_for(asyncio.gather(*send), 10)
+
+def test_the_requests_that_wait_for_a_hook_have_no_more_threads_than_the_pool(
+    api, two_threads, monkeypatch
+):
+    waiting, most = 0, 0
+
+    async def allowed(self, user, context):
+        nonlocal waiting, most
+        waiting += 1
+        most = max(most, waiting)
+        await asyncio.sleep(0.01)
+        waiting -= 1
+        return True
 
     monkeypatch.setattr(registry.commands["nav.home"], "allowed", allowed)
-    before = api.client.portal.call(size)
-    api.client.portal.call(size, 1)
-    try:
-        replies = api.client.portal.call(runs)
-        assert api.client.portal.call(size) == 1
-    finally:
-        api.client.portal.call(size, before)
-    assert [reply.status for reply in replies] == [201, 201, 201]
+    assert run_home(api, 8) == [201] * 8
+    assert most == 2
+
+
+def test_an_async_actor_function_is_an_error():
+    async def actor(user):
+        return user
+
+    with pytest.raises(TypeError, match="Config has an `async` hook `actor`"):
+        Scribe(session_factory=lambda: None, get_user=lambda: "ada", actor=actor)

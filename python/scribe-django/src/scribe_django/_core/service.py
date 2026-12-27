@@ -68,6 +68,11 @@ class Config:
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     reads_all_history: Callable[[Any, str], bool] | None = None
 
+    def __post_init__(self) -> None:
+        # The log keeps the id of the user, and FastAPI asks for it on the event loop.
+        hooks.check_hook("Config", "actor", self.actor, wait=False)
+        hooks.check_hook("Config", "reads_all_history", self.reads_all_history)
+
 
 def _attributes(body: Any) -> dict[str, Any]:
     data = body.get("data") if isinstance(body, dict) else None
@@ -107,7 +112,7 @@ def _has_needs(command: Any, have: list[str] | None) -> bool:
 
 
 def _join_policy(index: SearchIndex, user: Any, query: dict[str, Any]) -> None:
-    if not index.filter:
+    if index.filter is None:
         return
     policy = hooks.settled(index.filter(user), "The hook `filter` of an index")
     if policy:
@@ -422,7 +427,7 @@ class Service:
             raise not_found(f"Token minting for {provider}")
         if index not in tokens.indexes:
             raise not_found(f"Index {index}")
-        if tokens.allowed:
+        if tokens.allowed is not None:
             answer = tokens.allowed(user, provider, index)
             if not hooks.permits(answer, "The hook `allowed` of the tokens"):
                 raise forbidden()
@@ -460,7 +465,7 @@ class Service:
         if index is None:
             pointer = f"/data/{n}/attributes/index"
             raise not_found(f"Index {name}", source={"pointer": pointer})
-        if index.allowed and not hooks.permits(
+        if index.allowed is not None and not hooks.permits(
             index.allowed(user), f'The hook `allowed` of the index "{name}"'
         ):
             raise forbidden()

@@ -8,6 +8,7 @@ import pytest
 from scribe_django._core.commands import Command, Registry
 from scribe_django._core.hooks import is_async, permits, settled
 from scribe_django._core.search import SearchIndex
+from scribe_django._core.service import Config
 from scribe_django._core.tokens import TokenConfig
 from scribe_django.permissions import permissions
 
@@ -89,9 +90,36 @@ def test_an_empty_answer_refuses(answer):
     assert permits(answer, "`allowed`") is False
 
 
-def test_an_async_generator_is_an_error():
-    with pytest.raises(TypeError, match="`allowed` gave an async generator"):
-        permits(steps(), "`allowed`")
+def test_a_generator_is_an_error():
+    for answer in (steps(), (item for item in [True])):
+        with pytest.raises(TypeError, match="`allowed` gave a generator"):
+            permits(answer, "`allowed`")
+
+
+@pytest.mark.parametrize("hook", [False, 0, "", True, {}])
+def test_a_hook_that_is_not_a_function_is_an_error(hook):
+    class RenameNote(Command):
+        id = "note.rename"
+        title = "Rename the note"
+        allowed = hook
+
+        def run(self, ctx):
+            return None
+
+    with pytest.raises(TypeError, match='"note.rename" has a hook `allowed` that is not a func'):
+        Registry().register(RenameNote)
+    for name in ("allowed", "filter"):
+        with pytest.raises(TypeError, match=f"TokenConfig has a hook `{name}` that is not a func"):
+            TokenConfig(**{"keys": {}, "indexes": [], "filter": lambda user: {}, name: hook})
+        with pytest.raises(TypeError, match=f"SearchIndex has a hook `{name}` that is not a func"):
+            SearchIndex(table="books", strategy="fts", searchable=["title"], **{name: hook})
+    with pytest.raises(TypeError, match="`reads_all_history` that is not a function"):
+        Config(registry=Registry(), actor=str, reads_all_history=hook)
+
+
+def test_an_async_actor_function_is_an_error():
+    with pytest.raises(TypeError, match="Config has an `async` hook `actor`"):
+        Config(registry=Registry(), actor=yes)
 
 
 def test_an_awaitable_answer_is_an_error(recwarn):

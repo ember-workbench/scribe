@@ -108,8 +108,9 @@ class Registry:
     """The command classes of a host, in the order of registration.
 
     It refuses an id that the protocol does not allow, a second class with the same id, a
-    class with no title and a class with no `run`. In a stack that cannot wait for it, it also
-    refuses an `async` policy hook. `get(id)` and iteration give new instances.
+    class with no title, a class with no `run` and an `allowed` that is not a function. In a stack
+    that cannot wait for it, it also refuses an `async` policy hook. `get(id)` and iteration give
+    new instances.
     """
 
     def __init__(self) -> None:

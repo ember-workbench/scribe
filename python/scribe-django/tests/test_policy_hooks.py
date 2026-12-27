@@ -86,3 +86,28 @@ def test_an_async_hook_of_the_history_is_an_error(api, settings):
     api.run("nav.home")
     settings.SCRIBE = {**settings.SCRIBE, "READS_ALL_HISTORY": later}
     assert api.get("/history-entries?filter[scope]=notes:1", user="bob").status_code == 500
+
+
+def test_a_hook_that_is_false_at_the_call_permits_nothing(api, monkeypatch, settings):
+    from scribe_django import views
+
+    statements = []
+    api.client.raise_request_exception = False
+    monkeypatch.setattr(views, "execute", lambda sql, params: statements.append(sql) or [])
+    books = SearchIndex(table="books", strategy="fts", searchable=["title"])
+    books.allowed = False
+    settings.SCRIBE = {**settings.SCRIBE, "SEARCH": {"books": books}}
+    monkeypatch.setattr(commands.TOKENS, "allowed", False)
+    assert api.post("/search-tokens", TOKEN).status_code == 500
+    assert api.post("/search-results", SEARCH).status_code == 500
+    assert statements == []
+
+
+def test_an_async_actor_function_writes_no_log_row(api, settings):
+    from scribe_django.models import CommandLog
+
+    settings.SCRIBE = {**settings.SCRIBE, "ACTOR": later}
+    api.client.raise_request_exception = False
+    assert api.run("note.create", {"title": "Delta"}).status_code == 500
+    assert CommandLog.objects.count() == 0
+    assert Note.objects.count() == 3

@@ -31,15 +31,19 @@ def is_async(hook: Any) -> bool:
     )
 
 
-def check_hook(owner: str, name: str, hook: Any) -> None:
-    """Refuses an `async` hook in a stack that cannot wait for it."""
-    if _waiter is None and is_async(hook):
+def check_hook(owner: str, name: str, hook: Any, wait: bool = True) -> None:
+    """Refuses a hook that is not a function, for example `False`. None means that there is no
+    hook. It also refuses an `async` hook in a stack that cannot wait for it, or with `wait` False.
+    """
+    if hook is not None and not callable(hook):
+        raise TypeError(f"{owner} has a hook `{name}` that is not a function.")
+    if is_async(hook) and not (wait and _waiter):
         raise TypeError(f"{owner} has an `async` hook `{name}`. Make it a plain function.")
 
 
 def settled(answer: Any, name: str) -> Any:
-    """The answer of a hook. It waits for the answer of an `async` hook. A coroutine or an async
-    generator is never an answer, because each of them is always true.
+    """The answer of a hook. It waits for the answer of an `async` hook. A coroutine or a generator is
+    never an answer, because each of them is always true.
     """
     while inspect.isawaitable(answer):
         if _waiter is None:
@@ -47,8 +51,8 @@ def settled(answer: Any, name: str) -> Any:
                 answer.close()
             raise TypeError(f"{name} gave an awaitable. Make the hook a plain function.")
         answer = _waiter(answer)
-    if inspect.isasyncgen(answer):
-        raise TypeError(f"{name} gave an async generator. Give True or False.")
+    if inspect.isgenerator(answer) or inspect.isasyncgen(answer):
+        raise TypeError(f"{name} gave a generator. A generator is no answer.")
     return answer
 
 

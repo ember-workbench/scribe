@@ -18,7 +18,7 @@ module Scribe
     def all?(scope)
       @answers.fetch(scope) do
         hook = Scribe.config.reads_all_history
-        @answers[scope] = hook ? hook.call(@user, scope) == true : false
+        @answers[scope] = !hook.nil? && hook.call(@user, scope) == true
       end
     end
 

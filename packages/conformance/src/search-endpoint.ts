@@ -90,8 +90,11 @@ export interface EndpointCase {
 
 /** The cases of `POST /search-results` that the shared search cases do not cover. */
 export function searchEndpointCases(): EndpointCase[] {
-  const search = (client: ConformanceClient, requests: SearchRequest[]) =>
-    client.request('POST', '/search-results', { body: searchBody(requests) })
+  const search = (client: ConformanceClient, requests: SearchRequest[], user?: 'bob') =>
+    client.request('POST', '/search-results', {
+      body: searchBody(requests),
+      ...(user ? { user } : {}),
+    })
   return [
     {
       name: 'answers one search-results resource for each search, in order',
@@ -157,6 +160,17 @@ export function searchEndpointCases(): EndpointCase[] {
           422,
           'invalid-arguments',
           'a sort on colour',
+        )
+      },
+    },
+    {
+      name: 'refuses a search when the policy hook of the index gives nothing',
+      async run(client) {
+        expectError(
+          await search(client, [{ index: 'books', query: { q: 'Dune' } }], 'bob'),
+          403,
+          'forbidden',
+          'a search of Bob',
         )
       },
     },
@@ -304,6 +318,17 @@ export function tokenCases(): EndpointCase[] {
           403,
           'forbidden',
           'an Algolia token for Bob',
+        )
+      },
+    },
+    {
+      name: 'refuses a token when the policy hook gives nothing',
+      async run(client) {
+        expectError(
+          await mint(client, 'meilisearch', 'books', 'bob'),
+          403,
+          'forbidden',
+          'a Meilisearch token for Bob',
         )
       },
     },

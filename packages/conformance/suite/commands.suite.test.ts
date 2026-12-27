@@ -52,6 +52,8 @@ function fakeServer(): FakeCommandServer {
       books: {
         provider: new FakeSearchProvider({ books: { schema: BOOKS_SCHEMA, docs: BOOKS } }),
         schema: BOOKS_SCHEMA,
+        // For Bob, the hook gives nothing. The type of a hook is a boolean.
+        allowed: user => (user === 'bob' ? undefined : true) as boolean,
       },
     },
   })

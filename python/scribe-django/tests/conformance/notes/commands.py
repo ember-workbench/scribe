@@ -18,6 +18,14 @@ from .models import Note
 TITLE = {"type": "string", "minLength": 1, "maxLength": 80}
 SCOPE = "notes:1"
 
+
+def may_get_token(user: Any, provider: str, index: str) -> bool | None:
+    """Bob gets no token for Algolia (`False`) and for Meilisearch (nothing)."""
+    if user.pk == "bob" and provider == "meilisearch":
+        return None
+    return not (user.pk == "bob" and provider == "algolia")
+
+
 TOKENS = TokenConfig(
     keys={
         "typesense": "conformance-typesense-key",
@@ -29,7 +37,7 @@ TOKENS = TokenConfig(
     },
     indexes=["books"],
     filter=lambda user: {"field": "owner", "op": "eq", "value": user.pk},
-    allowed=lambda user, provider, index: not (user.pk == "bob" and provider == "algolia"),
+    allowed=may_get_token,
 )
 
 
@@ -114,7 +122,9 @@ class DeleteNote(NoteCommand):
     title = "Delete the note"
     needs = ["note"]
 
-    def allowed(self, user: Any, context: dict[str, str]) -> bool:
+    def allowed(self, user: Any, context: dict[str, str]) -> bool | None:
+        if user.pk == "bob" and context.get("note") == "1":
+            return None
         return not (user.pk == "bob" and context.get("note") == "3")
 
     def run(self, ctx: RunContext) -> None:
@@ -166,3 +176,17 @@ class PurgeNotes(NoteCommand):
             before = snapshot(note)
             note.delete()
             record(note, before, None)
+
+
+@registry.register
+class NoAnswer(Command):
+    """Its hook gives nothing, so no user may run it."""
+
+    id = "policy.none"
+    title = "Run a command whose hook gives nothing"
+
+    def allowed(self, user: Any, context: dict[str, str]) -> None:
+        return None
+
+    def run(self, ctx: RunContext) -> None:
+        return None

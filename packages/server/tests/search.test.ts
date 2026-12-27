@@ -12,7 +12,7 @@ import {
   searchEndpointCases,
 } from '../../conformance/src/index.ts'
 import { postgresSearch, type Queryable } from '../src/index.ts'
-import { conformanceServer } from './conformance/app.ts'
+import { conformanceServer, maySearch } from './conformance/app.ts'
 import { loadBooks } from './conformance/books.ts'
 
 const db = new PGlite({ extensions: { pg_trgm } })
@@ -44,7 +44,7 @@ describe('postgresSearch (fts)', () => {
 })
 
 describe('POST /search-results on postgresSearch', () => {
-  const app = conformanceServer({ search: { books: { provider, schema } } })
+  const app = conformanceServer({ search: { books: { provider, schema, allowed: maySearch } } })
   const client = httpClient('http://test/scribe', request => app.fetch(request))
   for (const testCase of searchEndpointCases()) it(testCase.name, () => testCase.run(client))
   const endpoint = endpointProvider(client, provider.supports)

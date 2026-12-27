@@ -15,6 +15,7 @@ import {
   titles,
   uuid,
 } from './command-requests'
+import { policyCases } from './policy-cases'
 
 /**
  * One case of the command suite. The runner calls `POST /test/reset` before each case, so the
@@ -470,5 +471,6 @@ export function commandCases(): CommandCase[] {
       },
     },
     ...accessCases(),
+    ...policyCases(),
   ]
 }

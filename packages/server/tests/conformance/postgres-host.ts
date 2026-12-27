@@ -10,7 +10,7 @@ import {
   sendWebResponse,
   toWebRequest,
 } from '../../src/index.ts'
-import { conformanceServer } from './app.ts'
+import { conformanceServer, maySearch } from './app.ts'
 import { loadBooks } from './books.ts'
 
 export async function serve(port: number) {
@@ -28,7 +28,7 @@ export async function serve(port: number) {
         'TRUNCATE scribe_scopes, scribe_commands, scribe_changes, scribe_entries, scribe_replays',
       )
     },
-    search: { books: { provider, schema: BOOKS_SCHEMA } },
+    search: { books: { provider, schema: BOOKS_SCHEMA, allowed: maySearch } },
   })
   createServer(async (req, res) => {
     await sendWebResponse(res, await app.fetch(await toWebRequest(req, req.url ?? '/')))

@@ -34,6 +34,14 @@ does not show. These decisions record how each adapter maps the contract to its 
   paid license. `semantic.ratio` is the weight of the vector score in each engine.
 - **`not`.** Typesense, Algolia and Pinecone cannot negate a group. Their adapters move each
   `not` down to the fields (De Morgan, and the inverse operator).
+- **Empty groups and empty lists** (added on 2026-12-27). An empty `or` or `in` matches nothing, and an
+  empty `and` or `nin` matches each document (`Filter` of `@scribe-ts/core`). Elasticsearch and
+  OpenSearch have `match_none` and `match_all`. The documentation of Typesense, Meilisearch, Algolia
+  and Pinecone gives no filter that matches nothing. So these adapters take the empty parts out of the
+  tree first. For a tree that matches nothing, they give a result with no hits and send no request. The
+  exported functions, for example `filterBy`, throw for such a tree.
+- **A filter with no value** (added on 2026-12-27). `undefined`, `null` and `NaN` are a `bad-query` in each
+  adapter, before the request.
 - **Highlight tags.** Each adapter asks for the tags U+E000 and U+E001 (private use), not
   `<em>` or `<mark>`. A document text cannot contain them by accident.
 - **Fixtures.** `pnpm conformance` records the fixtures of Typesense, Meilisearch,

@@ -47,6 +47,25 @@ adapter does not declare gets a `SearchError` of the kind `unsupported`.
 syntax, but Algolia refuses some filter trees. For example, it refuses an OR of a facet filter
 and a numeric filter.
 
+## Empty filters
+
+An empty group and an empty list have one meaning in every provider:
+
+| Filter                            | What it matches |
+| --------------------------------- | --------------- |
+| `{ or: [] }`                      | Nothing         |
+| `{ field, op: 'in', value: [] }`  | Nothing         |
+| `{ and: [] }`                     | Each document   |
+| `{ field, op: 'nin', value: [] }` | Each document   |
+
+This is also so inside another group, and `not` turns the answer round. For a filter that matches
+nothing, `typesense`, `meilisearch`, `algolia` and `pinecone` give a result with no hits and send no
+request. The `raw` of that result is `null`.
+
+`undefined` and `null` are not values. `typesense`, `meilisearch`, `algolia`, `elasticsearch`,
+`pinecone` and `local` refuse a filter with one of them: the `SearchError` has the kind `bad-query`. In
+Postgres, a comparison with null matches nothing, but `neq` matches the documents that have a value.
+
 ## Typesense
 
 | Option        | Meaning                                                                 |

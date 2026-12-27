@@ -157,9 +157,10 @@ function filterHits(
   docs: Map<string, Doc>,
   filter: Filter | undefined,
 ): Matched[] {
+  if (filter) checkValues(filter)
   return hits.flatMap(hit => {
     const doc = docs.get(hit.id)
-    return doc && (!filter || matches(doc, filter)) ? [{ hit, doc }] : []
+    return doc && (!filter || passes(doc, filter)) ? [{ hit, doc }] : []
   })
 }
 
@@ -244,13 +245,33 @@ function compare(a: unknown, b: unknown): number {
 /**
  * True when the document passes the filter. Equality is exact, as in a keyword field. A list
  * field passes when one item does, so a filter on a facet value finds the documents of its
- * count. A field with no value is in no range.
+ * count. A field with no value is in no range. An empty `or` and an empty `in` match nothing.
  */
 export function matches(doc: Doc, filter: Filter): boolean {
-  if ('and' in filter) return filter.and.every(f => matches(doc, f))
-  if ('or' in filter) return filter.or.some(f => matches(doc, f))
-  if ('not' in filter) return !matches(doc, filter.not)
+  checkValues(filter)
+  return passes(doc, filter)
+}
+
+function passes(doc: Doc, filter: Filter): boolean {
+  if ('and' in filter) return filter.and.every(f => passes(doc, f))
+  if ('or' in filter) return filter.or.some(f => passes(doc, f))
+  if ('not' in filter) return !passes(doc, filter.not)
   return testField(read(doc, filter.field), filter)
+}
+
+/** `undefined`, `null` and `NaN` are no value of a filter. */
+const isMissing = (value: unknown) => value === undefined || value === null || Number.isNaN(value)
+
+/** Refuses a filter with no value (see `Filter`). */
+function checkValues(filter: Filter): void {
+  if ('and' in filter) return filter.and.forEach(checkValues)
+  if ('or' in filter) return filter.or.forEach(checkValues)
+  if ('not' in filter) return checkValues(filter.not)
+  const values: unknown[] = Array.isArray(filter.value) ? filter.value : [filter.value]
+  if (values.some(isMissing))
+    throw new SearchError('bad-query', `local: the filter on ${filter.field} has no value.`, {
+      provider: 'local',
+    })
 }
 
 type FieldFilter = Extract<Filter, { op: string }>

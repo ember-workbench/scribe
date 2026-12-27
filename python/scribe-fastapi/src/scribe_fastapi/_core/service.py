@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from .commands import Registry, RunContext
+from .history import HistoryReader, own_actor
 from .log import Change, LoggedCommand, OpenCommand, Run, Store, opened
 from .protocol import (
     ScribeError,
@@ -52,7 +53,10 @@ class Config:
     """The configuration of a host.
 
     `actor(user)` gives the id of the user in the log and in token ids. `search` has the
-    indexes of `POST /search-results`.
+    indexes of `POST /search-results`. `reads_all_history(user, scope)` is the policy hook of the
+    history (ADR 0019): `True` when the user may read the log rows of all users in the scope. With
+    another answer, or with no hook, a user reads only the own log rows, and can undo and redo only
+    the own entries.
     """
 
     registry: Registry
@@ -61,6 +65,7 @@ class Config:
     jobs: Jobs | None = None
     search: dict[str, SearchIndex] = field(default_factory=dict)
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    reads_all_history: Callable[[Any, str], bool] | None = None
 
 
 def _attributes(body: Any) -> dict[str, Any]:
@@ -227,7 +232,7 @@ class Service:
                 run.seq = open_command.seq
                 self.store.save_run(run)
         except Stale as stale:
-            raise self.stale(stale.model, stale.object_id, stale.version) from stale
+            raise self.stale(ctx.user, stale.model, stale.object_id, stale.version) from stale
         except ScribeError:
             raise
         except Exception as caught:
@@ -253,8 +258,17 @@ class Service:
             self.config.jobs.poll(id)
         return Reply(200, {"data": self._run_of(user, id).resource()})
 
-    def stale(self, label: str, object_id: str, version: int | None) -> ScribeError:
+    def _reader(self, user: Any) -> HistoryReader:
+        own = own_actor(user, self.config.actor)
+        return HistoryReader(user, own, self.config.reads_all_history)
+
+    def stale(self, user: Any, label: str, object_id: str, version: int | None) -> ScribeError:
+        """The 409 error of a record that changed. It names the last writer only when the user may
+        read that log row.
+        """
         last = self.store.last_write(label, object_id)
+        if last and not self._reader(user).reads(last[0], last[2]):
+            last = None
         meta = {
             "actor": {"id": last[0]} if last else None,
             "seq": last[1] if last else None,
@@ -264,24 +278,43 @@ class Service:
 
     # --- history, undo and redo ---------------------------------------------------------------
 
-    def history(self, path: str, params: Callable[[str], str | None]) -> Reply:
+    def history(self, user: Any, path: str, params: Callable[[str], str | None]) -> Reply:
         scope = params("filter[scope]")
         if not scope:
             raise invalid("filter[scope] is required", source={"parameter": "filter[scope]"})
         size, start = _size(params("page[size]")), _start(params("page[cursor]"))
-        keys = self.store.history_keys(scope, start, size + 1)
+        reader = self._reader(user)
+        keys = self._readable_keys(reader, scope, start, size + 1)
         next_link = None
         if len(keys) > size:
             query = {"filter[scope]": scope, "page[size]": size, "page[cursor]": start + size}
             next_link = f"{path}?{urlencode(query)}"
         groups = self.store.groups(keys[:size])
-        data = [self.entry(key, groups[key]) for key in keys[:size]]
+        data = []
+        for key in keys[:size]:
+            # The check of each row comes after the query of the keys: a group can have rows in
+            # more than one scope, and another user can add a row at any time.
+            rows = reader.readable(groups[key])
+            if rows:
+                data.append(self.entry(key, rows, whole=len(rows) == len(groups[key])))
         return Reply(200, {"data": data, "links": {"next": next_link}})
 
-    def entry(self, key: str, members: list[LoggedCommand]) -> dict[str, Any]:
-        last = members[-1]
-        changes = [change for member in members for change in member.changes]
-        undone = members[0].undone
+    def _readable_keys(
+        self, reader: HistoryReader, scope: str, start: int, count: int
+    ) -> list[str]:
+        if reader.reads_all(scope):
+            return self.store.history_keys(scope, start, count)
+        if reader.own is None:
+            return []
+        return self.store.history_keys(scope, start, count, actor=reader.own)
+
+    def entry(self, key: str, rows: list[LoggedCommand], whole: bool = True) -> dict[str, Any]:
+        """The entry of some log rows. `whole` is False when the user may not read each of its
+        rows.
+        """
+        last = rows[-1]
+        changes = [change for row in rows for change in row.changes]
+        undone = last.undone
         return {
             "type": "history-entries",
             "id": key,
@@ -293,7 +326,7 @@ class Service:
                 "actor": {"id": last.actor},
                 "createdAt": last.created_at.isoformat().replace("+00:00", "Z"),
                 "undone": undone,
-                "undoable": False if undone else self._at_logged(changes),
+                "undoable": whole and not undone and self._at_logged(changes),
                 "changes": [change.resource() for change in changes],
             },
         }
@@ -326,6 +359,9 @@ class Service:
         members = self.store.group(key)
         if not members:
             raise not_found(f"History entry {key}")
+        # The answer has each log row of the entry, so the user must be able to read all of them.
+        if len(self._reader(user).readable(members)) < len(members):
+            raise forbidden()
         for member in members:
             if member.command not in self.config.registry:
                 continue
@@ -343,22 +379,22 @@ class Service:
         changes = [change for member in members for change in member.changes]
         with self.store.atomic():
             if undo:
-                self._undo(changes)
+                self._undo(user, changes)
             else:
-                self._redo(changes)
+                self._redo(user, changes)
             self.store.save_group(key, undo, changes)
         for member in members:
             member.undone = undo
         return Reply(201, {"data": self.entry(key, members)})
 
-    def _undo(self, changes: list[Change]) -> None:
+    def _undo(self, user: Any, changes: list[Change]) -> None:
         moved = self._moved(changes)
         if moved:
-            raise self._stale_change(moved)
+            raise self._stale_change(user, moved)
         for change in reversed(changes):
             change.undo_version = self.store.revert(change)
 
-    def _redo(self, changes: list[Change]) -> None:
+    def _redo(self, user: Any, changes: list[Change]) -> None:
         # The undo reverts the newest change first, so the oldest change of a record has the
         # version that the undo wrote last.
         undone: dict[tuple[str, str], int | None] = {}
@@ -367,13 +403,13 @@ class Service:
         for change in _latest(changes):
             version = self.store.current_version(change.label, change.object_id)
             if version != undone[(change.label, change.object_id)]:
-                raise self._stale_change(change)
+                raise self._stale_change(user, change)
         for change in changes:
             self.store.reapply(change)
 
-    def _stale_change(self, change: Change) -> ScribeError:
+    def _stale_change(self, user: Any, change: Change) -> ScribeError:
         version = self.store.current_version(change.label, change.object_id)
-        return self.stale(change.label, change.object_id, version)
+        return self.stale(user, change.label, change.object_id, version)
 
     # --- search tokens ------------------------------------------------------------------------
 

@@ -33,6 +33,8 @@ Scribe.configure do |config|
   config.current_user = ->(controller) { controller.request.env["warden"]&.user }
   config.user_id = ->(user) { user&.id&.to_s }
   config.commands = %w[RenameNote ExportNotes]
+  # Who reads the history of a scope (ADR 0019). Without `true`, a user reads only the own entries.
+  config.reads_all_history = ->(user, scope) { ProjectPolicy.new(user, scope).manage? }
 
   # Scoped search keys (ADR 0002). Remove this part if you do not mint keys.
   config.tokens = {

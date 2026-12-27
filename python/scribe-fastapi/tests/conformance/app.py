@@ -56,6 +56,10 @@ def user(x_test_user: str | None = Header(default=None)) -> str:
     return "bob" if x_test_user == "bob" else "ada"
 
 
+def reads_all_history(user: str, scope: str) -> bool:
+    return user == "ada" or scope == "team:1"
+
+
 TOKENS = TokenConfig(
     keys={
         "typesense": "conformance-typesense-key",
@@ -154,6 +158,9 @@ class DeleteNote(NoteCommand):
     title = "Delete the note"
     needs = ["note"]
 
+    def allowed(self, user: Any, context: dict[str, str]) -> bool:
+        return not (user == "bob" and context.get("note") == "3")
+
     def run(self, ctx: RunContext) -> None:
         note = _note(ctx)
         check_version(note)
@@ -235,6 +242,7 @@ def make_app(
         tokens=TOKENS,
         jobs=jobs,
         search=search,
+        reads_all_history=reads_all_history,
     )
     app = FastAPI()
 

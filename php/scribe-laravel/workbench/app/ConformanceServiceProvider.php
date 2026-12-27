@@ -35,6 +35,7 @@ final class ConformanceServiceProvider extends ServiceProvider
         Gate::define('admin-purge', fn ($user) => $user?->getAuthIdentifier() === 'ada');
 
         Scribe::commands([NavHome::class, CreateNote::class, RenameNote::class, DeleteNote::class, OpenNote::class, ExportNotes::class, PurgeNotes::class]);
+        Scribe::readsAllHistory(fn ($user, string $scope) => $user?->getAuthIdentifier() === 'ada' || $scope === 'team:1');
         Scribe::tokens(new Tokens(
             keys: [
                 'typesense' => 'conformance-typesense-key',

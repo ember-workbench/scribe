@@ -98,7 +98,10 @@ check(options.body.data.length === 0, 'the shelf is empty after the undo')
 const other = await call('GET', `/history-entries?filter[scope]=visitor:${visitor}`, null, {
   'x-demo-visitor': '1',
 })
-check(other.status === 200, 'another visitor can read the history route')
+check(
+  other.status === 200 && other.body.data.length === 0,
+  'the history of another visitor has only the own entries',
+)
 
 const token = await fetch(`${root}/demo/data-api-token`).then(r => r.json())
 check(typeof token.token === 'string' && token.token.split('.').length === 3, 'a Data API token')

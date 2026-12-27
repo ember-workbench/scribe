@@ -60,8 +60,8 @@ Still open:
   gem support on `feat/joe/workbench-cli-gems` (`~/dev/wt-site-dovetail-cli`). Wheels and
   Composer packages come after that branch merges. Add `ember-workbench/scribe:~/dev/scribe` to
   `repos.txt` then. Another session has changes in that folder that it did not commit.
-- The protocol gaps in the list above (history entry ids, policy on undo, a missing
-  `filter[step]`, `semantic` checks, a history entry id in the run `meta`).
+- The protocol gaps in the list above (history entry ids, a missing `filter[step]`, `semantic`
+  checks, a history entry id in the run `meta`). ADR 0019 closed the policy on undo.
 
 ## Track merges
 
@@ -104,8 +104,7 @@ Open items for the integration session (from the track reports):
   packages that it references, while `pnpm -r` builds them too. One CI run failed this way.
 - The language servers have the `fts`, `vector` and `hybrid` strategies only, not the two
   BM25 strategies.
-- The servers differ where `docs/protocol.md` says nothing: Python checks the policy on undo
-  and redo; Laravel gives 422 when `filter[step]` is missing; the ids of history entries
+- The servers differ where `docs/protocol.md` says nothing: Laravel gives 422 when `filter[step]` is missing; the ids of history entries
   differ. Rails and Laravel check `semantic`; Node does not. Write the rules in the protocol
   and add cases.
 - Fixed in the integration session: a policy filter on a column outside the client schema gave

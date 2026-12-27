@@ -46,6 +46,7 @@ it('gives the context of the run to allowed()', function () {
 
 it('gives the context of the run of another user to the hooks of an undo, and an empty one for an own run', function () {
     $seen = new ArrayObject;
+    Scribe::readsAllHistory(fn () => true);
     Scribe::authorize(function ($user, Command $command, array $context) use ($seen) {
         $id = $user->getAuthIdentifier();
         $seen[] = [$id, $context];

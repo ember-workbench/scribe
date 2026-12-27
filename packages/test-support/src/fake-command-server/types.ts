@@ -50,6 +50,11 @@ export interface FakeServerConfig {
   seed?(store: FakeStore): void
   /** The scope of a logged write that has no `X-Command` scope. */
   scopeOf?(command: FakeCommand, context: Record<string, string>): string | null
+  /**
+   * The policy hook of the history (ADR 0019): true when the user may read the log rows of all
+   * users in the scope. The default is false: a user reads only the own log rows.
+   */
+  readsAllHistory?(user: string, scope: string): boolean
   /** The mount path of the routes. The default is `/scribe`. */
   mount?: string
   /** True: the server has `POST /test/reset` and reads `X-Test-User`. */

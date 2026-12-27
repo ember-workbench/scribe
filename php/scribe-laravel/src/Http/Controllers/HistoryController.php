@@ -26,7 +26,8 @@ final class HistoryController
         }
         $start = JsonApi::cursor($query);
         $size = JsonApi::pageSize($query);
-        [$entries, $more] = $this->history->page($scope, $start, $size);
+        $reader = $this->scribe->historyReader($this->scribe->user($request));
+        [$entries, $more] = $this->history->page($scope, $start, $size, $reader);
 
         return JsonApi::response(200, ['data' => $entries, 'links' => ['next' => $more ? JsonApi::next($request, $query, $start + $size) : null]]);
     }
@@ -44,7 +45,9 @@ final class HistoryController
     private function change(Request $request, bool $undo): JsonResponse
     {
         $user = $this->scribe->user($request);
-        $allowed = fn (LoggedCommand $log): bool => $this->history->allows($user, $log);
+        $reader = $this->scribe->historyReader($user);
+        // The answer has each log row of the entry, so the user must be able to read all of them.
+        $allowed = fn (LoggedCommand $log): bool => $reader->reads($log->actor, $log->scope) && $this->history->allows($user, $log);
 
         return JsonApi::response(201, ['data' => $this->history->apply($this->entry($request), $undo, $allowed)]);
     }

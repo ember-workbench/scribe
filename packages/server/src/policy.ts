@@ -1,4 +1,5 @@
-// The user of a run, and the policy hook of an undo and a redo (ADR 0012).
+// The user of a run, the log rows that a user may read (ADR 0019), and the policy hook of an undo
+// and a redo (ADR 0012).
 import { allowed } from './catalog'
 import type { ScribeServerConfig } from './config'
 import { forbidden } from './errors'
@@ -53,6 +54,51 @@ export function loggedActor(user: Actor | null): Actor | null {
   return { ...recordOf(parseJson(JSON.stringify(user, jsonValue))), id }
 }
 
+/** The user and the scope of a log row. A store of a host can leave out the scope. */
+type LogRow = Pick<LoggedCommand, 'actor'> & { scope?: string }
+
+/** What one user may read of the log, for one request. */
+export interface HistoryReader {
+  /** The id of the user, or null when the request has no user. */
+  readonly own: string | null
+  /** True when the user may read the log rows of all users in the scope. */
+  readsAll(scope: string): Promise<boolean>
+  /** True when the user may read the log row: an own one, or one in a scope that the app permits. */
+  reads(row: LogRow): Promise<boolean>
+  /** The log rows of a history entry that the user may read. */
+  readable(members: LoggedCommand[]): Promise<LoggedCommand[]>
+}
+
+/**
+ * The reader of the log for a user (ADR 0019). It asks the hook one time for each scope. Only the
+ * answer `true` permits the rows of other users. A request with no user has no own rows.
+ */
+export function historyReader(config: ScribeServerConfig, user: Actor | null): HistoryReader {
+  const own = userId(user) || null
+  const answers = new Map<string, boolean>()
+
+  async function readsAll(scope: string) {
+    const known = answers.get(scope)
+    if (known !== undefined) return known
+    const answer = (await config.readsAllHistory?.(user, scope)) === true
+    answers.set(scope, answer)
+    return answer
+  }
+
+  async function reads(row: LogRow) {
+    if (own !== null && userId(row.actor) === own) return true
+    return row.scope !== undefined && readsAll(row.scope)
+  }
+
+  async function readable(members: LoggedCommand[]) {
+    const rows: LoggedCommand[] = []
+    for (const member of members) if (await reads(member)) rows.push(member)
+    return rows
+  }
+
+  return { own, readsAll, reads, readable }
+}
+
 /**
  * The context of the run that wrote a log row. The log does not keep it, so it comes from the
  * answer that the store keeps for a retry. A write of a host route has no context.
@@ -65,7 +111,8 @@ async function contextOf(store: CommandStore, member: LoggedCommand): Promise<Co
 }
 
 /**
- * Checks the policy hook of each command of a history entry. A refusal gives 403.
+ * Checks that the user may read each log row of a history entry, because the answer of an undo and
+ * a redo has all of them. Then it checks the policy hook of each command. A refusal gives 403.
  *
  * For a run of another user, the hook gets the context of that run. For an own run, it gets an
  * empty context, as in the catalog: the run already had this check, and the record can be gone
@@ -76,6 +123,8 @@ export async function assertAllowed(
   user: Actor | null,
   members: LoggedCommand[],
 ): Promise<void> {
+  const readable = await historyReader(config, user).readable(members)
+  if (readable.length < members.length) throw forbidden()
   for (const member of members) {
     const command = config.commands.get(member.command)
     if (!command) continue

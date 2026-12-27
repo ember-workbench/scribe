@@ -68,7 +68,7 @@ def command_run(service: Service, request: HttpRequest, id: str) -> Reply:
 @require_GET
 @_route
 def history_entries(service: Service, request: HttpRequest) -> Reply:
-    return service.history(request.path, request.GET.get)
+    return service.history(_user(request), request.path, request.GET.get)
 
 
 @require_POST

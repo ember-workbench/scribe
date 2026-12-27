@@ -26,6 +26,7 @@ export function conformanceApp(): FakeServerConfig {
       allowed: (user, provider) => !(user === 'bob' && provider === 'algolia'),
     },
     scopeOf: () => 'notes:1',
+    readsAllHistory: (user, scope) => user === 'ada' || scope === 'team:1',
     seed(store) {
       for (const row of START) store.put('note', { ...row, version: 1 })
     },
@@ -62,6 +63,7 @@ export function conformanceApp(): FakeServerConfig {
         title: 'Delete the note',
         needs: ['note'],
         undoable: true,
+        allowed: (user, context) => !(user === 'bob' && context['note'] === '3'),
         run: ({ context, store, ifMatch }) => {
           store.delete('note', context['note'] as string, ifMatch)
         },

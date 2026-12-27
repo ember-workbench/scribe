@@ -55,7 +55,7 @@ const pending = new WeakMap<FastifyRequest, PendingWrite>()
 export const scribeWrites: FastifyPluginAsync<WritesOptions> = async (app, { server }) => {
   app.addHook('onRequest', (request, target, done) => {
     server
-      .open(new Request(`http://local${request.url}`, { headers: headersOf(request) }))
+      .open(webRequest(request))
       .then(write => {
         if (write.replay) return void reply(target, replayResponse(write.replay))
         pending.set(request, write)
@@ -74,13 +74,18 @@ export const scribeWrites: FastifyPluginAsync<WritesOptions> = async (app, { ser
     if (seq !== null) target.header('X-Command-Seq', String(seq))
     return payload
   })
-  app.setErrorHandler(async (caught, _request, target) => {
+  app.setErrorHandler(async (caught, request, target) => {
     if (!(caught instanceof StaleError || caught instanceof HttpError)) throw caught
-    return reply(target, await server.toResponse(caught))
+    // The error names the last writer only to a user that may read the write, so it needs the user.
+    return reply(target, await server.toResponse(caught, webRequest(request)))
   })
 }
 // The hooks apply to the scope that registers the plugin, as `fastify-plugin` does.
 Object.assign(scribeWrites, { [Symbol.for('skip-override')]: true })
+
+/** The URL and the headers of a request, for the `user` function of the server. */
+const webRequest = (request: FastifyRequest) =>
+  new Request(`http://local${request.url}`, { headers: headersOf(request) })
 
 function headersOf(request: FastifyRequest): Headers {
   const headers = new Headers()

@@ -141,8 +141,13 @@ SCRIBE = {
     "TOKENS": "myapp.scribe.TOKENS",  # a TokenConfig, for POST /search-tokens
     "JOBS": "scribe_django.jobs.THREADS",  # THREADS (the default) or CELERY
     "SEARCH": "myapp.scribe.INDEXES",  # {name: SearchIndex}, for POST /search-results
+    "READS_ALL_HISTORY": "myapp.scribe.reads_all_history",  # (user, scope) -> bool
 }
 ```
+
+`READS_ALL_HISTORY` decides who reads the history of a scope (ADR 0019). It gives `True` when the
+user may read the entries of all users in the scope. Else, and with no setting, a user reads only
+the own entries, and can undo and redo only these.
 
 ### Scoped search keys
 

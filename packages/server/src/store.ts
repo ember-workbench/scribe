@@ -1,4 +1,5 @@
 import type { Change } from '@scribe-ts/protocol'
+import { userId } from './policy'
 import type { Actor, GroupState, LoggedCommand, Replay } from './types'
 
 /** A logged command before it has a sequence number. */
@@ -29,17 +30,27 @@ export interface CommandStore {
   readonly transactional: boolean
   open(): Promise<StoreTransaction>
   replay(actor: string, clientId: string): Promise<Replay | null>
-  /** The keys of one page of history entries of a scope, newest first. */
+  /**
+   * The keys of one page of history entries of a scope, newest first. With `actor`, only the log
+   * rows of the user with this id count, for the pages and for the order.
+   */
   historyPage(
     scope: string,
     offset: number,
     size: number,
+    actor?: string,
   ): Promise<{ keys: string[]; more: boolean }>
   /** The commands of one history entry, oldest first. */
   members(key: string): Promise<LoggedCommand[]>
   groupState(key: string): Promise<GroupState>
-  /** The user and the sequence number of the last logged write of a record. */
-  lastWrite(model: string, objectId: string): Promise<{ actor: Actor | null; seq: number } | null>
+  /**
+   * The user, the sequence number and the scope of the last logged write of a record. With no
+   * scope, only the user of that write gets its details.
+   */
+  lastWrite(
+    model: string,
+    objectId: string,
+  ): Promise<{ actor: Actor | null; seq: number; scope?: string } | null>
 }
 
 /** The key of a history entry: the group, or `<scope>/<seq>` for a command without a group. */
@@ -112,10 +123,11 @@ export function memoryStore(): CommandStore & { clear(): void } {
     async replay(actor, clientId) {
       return replays.get(`${actor}:${clientId}`) ?? null
     },
-    async historyPage(scope, offset, size) {
+    async historyPage(scope, offset, size, actor) {
+      const counts = (command: LoggedCommand) =>
+        command.scope === scope && (actor === undefined || userId(command.actor) === actor)
       const latest = new Map<string, number>()
-      for (const command of log)
-        if (command.scope === scope) latest.set(entryKey(command), command.seq)
+      for (const command of log) if (counts(command)) latest.set(entryKey(command), command.seq)
       const keys = [...latest.entries()].sort((a, b) => b[1] - a[1]).map(([key]) => key)
       return { keys: keys.slice(offset, offset + size), more: offset + size < keys.length }
     },
@@ -129,7 +141,7 @@ export function memoryStore(): CommandStore & { clear(): void } {
       for (let i = log.length - 1; i >= 0; i--) {
         const command = log[i] as LoggedCommand
         if (command.changes.some((c: Change) => c.model === model && c.objectId === objectId))
-          return { actor: command.actor, seq: command.seq }
+          return { actor: command.actor, seq: command.seq, scope: command.scope }
       }
       return null
     },

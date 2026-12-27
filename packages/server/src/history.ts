@@ -1,9 +1,9 @@
 // The history of a scope, and undo and redo (ADR 0010).
 import type { Change, HistoryEntryAttributes } from '@scribe-ts/protocol'
 import type { ScribeServerConfig } from './config'
-import { HttpError, errorObject, notFound } from './errors'
+import { HttpError, errorObject, notFound, type StaleError } from './errors'
 import { attributesOf, json, pageSize, pageStart, readJson } from './http'
-import { assertAllowed } from './policy'
+import { assertAllowed, historyReader, type HistoryReader } from './policy'
 import { withCommand } from './record'
 import type { CommandStore } from './store'
 import type { Actor, GroupState, LoggedCommand, Reverter, Row } from './types'
@@ -16,18 +16,19 @@ export const reverterOf = (config: ScribeServerConfig, model: string): Reverter 
 
 const key = (change: Change) => `${change.model}:${change.objectId}`
 
-/** The 409 error of a record that changed. It names the last writer. */
+/**
+ * The 409 error of a record that changed. It names the last writer only when the user may read that
+ * log row.
+ */
 export async function staleError(
   store: CommandStore,
-  model: string,
-  objectId: string,
-  version: number | null,
+  reader: HistoryReader,
+  { model, objectId, version }: Pick<StaleError, 'model' | 'objectId' | 'version'>,
 ) {
   const last = await store.lastWrite(model, objectId)
+  const { actor, seq } = last && (await reader.reads(last)) ? last : { actor: null, seq: null }
   return new HttpError(409, [
-    errorObject(409, 'stale', 'The record changed', {
-      meta: { actor: last?.actor ?? null, seq: last?.seq ?? null, version },
-    }),
+    errorObject(409, 'stale', 'The record changed', { meta: { actor, seq, version } }),
   ])
 }
 
@@ -58,10 +59,10 @@ export function historyRoutes(config: ScribeServerConfig, mount: string) {
 
   const loggedVersion = (change: Change) => (change.op === 'delete' ? null : change.versionAfter)
 
-  async function entry(entryKeyValue: string, members: LoggedCommand[], state?: GroupState) {
-    const last = members[members.length - 1] as LoggedCommand
-    const current = state ?? (await store.groupState(entryKeyValue))
-    const changes = members.flatMap(member => member.changes)
+  /** The entry of some log rows. `whole` is false when the user may not read each of its rows. */
+  async function entry(key: string, rows: LoggedCommand[], state: GroupState, whole = true) {
+    const last = rows[rows.length - 1] as LoggedCommand
+    const changes = rows.flatMap(row => row.changes)
     const attributes: HistoryEntryAttributes = {
       seq: last.seq,
       command: last.command,
@@ -69,14 +70,33 @@ export function historyRoutes(config: ScribeServerConfig, mount: string) {
       group: last.group,
       actor: last.actor,
       createdAt: last.createdAt,
-      undone: current.undone,
-      undoable: current.undone ? false : !(await moved(changes, loggedVersion)),
+      undone: state.undone,
+      undoable: whole && !state.undone && !(await moved(changes, loggedVersion)),
       changes,
     }
-    return { type: 'history-entries' as const, id: entryKeyValue, attributes }
+    return { type: 'history-entries' as const, id: key, attributes }
   }
 
-  async function history(q: URLSearchParams) {
+  /**
+   * One page of entries with the log rows that the reader may read. The store counts only the own
+   * rows of a user that may not read all of the scope. The check of each row comes after that: a
+   * group can have rows in more than one scope, and another user can add a row at any time.
+   */
+  async function readPage(reader: HistoryReader, scope: string, start: number, size: number) {
+    const actor = (await reader.readsAll(scope)) ? undefined : reader.own
+    if (actor === null) return { data: [], more: false }
+    const { keys, more } = await store.historyPage(scope, start, size, actor)
+    const data = []
+    for (const key of keys) {
+      const members = await store.members(key)
+      const rows = await reader.readable(members)
+      const whole = rows.length === members.length
+      if (rows.length > 0) data.push(await entry(key, rows, await store.groupState(key), whole))
+    }
+    return { data, more }
+  }
+
+  async function history(user: Actor | null, q: URLSearchParams) {
     const scope = q.get('filter[scope]')
     if (!scope)
       throw new HttpError(422, [
@@ -85,9 +105,8 @@ export function historyRoutes(config: ScribeServerConfig, mount: string) {
         }),
       ])
     const start = pageStart(q)
-    const { keys, more } = await store.historyPage(scope, start, pageSize(q))
-    const data = []
-    for (const k of keys) data.push(await entry(k, await store.members(k)))
+    const reader = historyReader(config, user)
+    const { data, more } = await readPage(reader, scope, start, pageSize(q))
     let next: string | null = null
     if (more) {
       const params = new URLSearchParams({ 'filter[scope]': scope })
@@ -99,11 +118,19 @@ export function historyRoutes(config: ScribeServerConfig, mount: string) {
   }
 
   /** Throws when a record is not at the version that the undo or the redo expects. */
-  async function assertCurrent(changes: Change[], expected: (change: Change) => number | null) {
+  async function assertCurrent(
+    user: Actor | null,
+    changes: Change[],
+    expected: (change: Change) => number | null,
+  ) {
     const refused = await moved(changes, expected)
     if (!refused) return
     const { change, row } = refused
-    throw await staleError(store, change.model, change.objectId, row?.version ?? null)
+    throw await staleError(store, historyReader(config, user), {
+      model: change.model,
+      objectId: change.objectId,
+      version: row?.version ?? null,
+    })
   }
 
   async function undoOrRedo(user: Actor | null, request: Request, undo: boolean) {
@@ -115,6 +142,7 @@ export function historyRoutes(config: ScribeServerConfig, mount: string) {
     if (state.undone === undo) throw notWritable(undo)
     const changes = members.flatMap(member => member.changes)
     await assertCurrent(
+      user,
       changes,
       undo ? loggedVersion : change => state.undoVersions[key(change)] ?? null,
     )

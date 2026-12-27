@@ -50,9 +50,9 @@ Each command has policy hooks. `GET /commands` lists only the commands that the 
 run checks the hooks again, and a refusal gives 403 `forbidden`. Each server page shows the
 form of its hooks.
 
-An undo and a redo check the hooks of each command of the history entry. For a run of another
-user, the hooks get the context of that run. The hooks get an empty context, as for the catalog,
-in these cases:
+An undo and a redo check the hooks of each command of the history entry. The user must also be able
+to [read the entry](#the-history-of-a-scope). For a run of another user, the hooks get the context
+of that run. The hooks get an empty context, as for the catalog, in these cases:
 
 - a run of the same user
 - a run with no `X-Command-Client-Id`
@@ -64,8 +64,42 @@ A command that is not in the registry has no hook, for example after you rename 
 The record of a context can be gone, for example after a delete. So a hook must not fail when it
 does not find the record.
 
-The server does not ask the hooks for `GET /history-entries`, so your app must protect this route
-itself.
+## The history of a scope
+
+Your app decides who reads the history of a scope. Each server has one hook for it. The hook gets
+the user and the scope, and it gives `true` when the user may read the entries of all users in the
+scope. Without a `true`, a user reads only the own entries. A server with no hook does the same.
+
+| Server                | The hook                                                        |
+| --------------------- | --------------------------------------------------------------- |
+| [Node](node.md)       | `readsAllHistory: (user, scope) => …` in `createServer()`       |
+| [Rails](rails.md)     | `config.reads_all_history = ->(user, scope) { … }`              |
+| [Django](django.md)   | `SCRIBE["READS_ALL_HISTORY"]`, a function of the user and scope |
+| [FastAPI](fastapi.md) | `Scribe(reads_all_history=…)`, a function of the user and scope |
+| [Laravel](laravel.md) | `Scribe::readsAllHistory(fn ($user, string $scope) => …)`       |
+
+The server uses the hook in each answer that has data of the log:
+
+- `GET /history-entries` gives the entries that the user may read, with pages of these entries.
+- An entry has only the changes that the user may read. For example, a group can have a command of
+  another user. Then `undoable` is false.
+- An undo and a redo need an entry that the user may read in full. Else the answer is 403
+  `forbidden`.
+- A 409 `stale` error names the user of the newer write only when the user may read that write. Else
+  `actor` and `seq` are null.
+
+The palette needs no hook for the undo of the own commands.
+
+These rules help you to write the hook:
+
+- The hook decides for the full scope. When a scope has records that one of its users may not see,
+  do not give `true` for that user. Or give these records a scope of their own.
+- The scope comes from the request, so it can be any text. Do not give `true` for a scope that your
+  app does not know.
+- Give `true` itself. The server takes no other value as a permission, for example `1` or a text.
+- A request with no user has no own entries. An app with no sign-in needs a hook that gives `true`.
+- To refuse the route to a user, put your own check before the routes of Scribe. The hook does not
+  refuse the own entries.
 
 ## What your app must do
 
@@ -77,6 +111,28 @@ itself.
   that is open at that time cannot get its run again.
 - Make each hook accept an empty context. The server also asks the hooks for the catalog, an
   undo and a redo.
+
+## Update a server from 1.x
+
+Version 2.0.0 adds the hook of the history. Look at these points before the update:
+
+- **Your users read or undo the entries of other users.** Set the hook. Without it, a user reads
+  only the own entries, and an undo of another entry gives 403.
+- **Your app has no sign-in.** Set a hook that gives `true`. Without it, the history is empty, and an
+  undo gives 403.
+- **Your client shows the name in a `stale` error.** `actor` and `seq` can be null, so show a text
+  with no name. The palette does this.
+- **The user of your Node app is a class with an `id` getter.** The log rows of 1.x have no id for
+  such a user, so a user reads the old entries only with a hook that gives `true`.
+- **Your Node app has its own `CommandStore`.** `historyPage()` gets a fourth argument, the id of a
+  user, and gives only the entries with a log row of that user. `lastWrite()` also gives the `scope`.
+- **Your Node app calls `server.toResponse(error)`.** Give the `Request` as the second argument. The
+  answer names the last writer only when the server knows the user.
+- **Your Rails or Laravel app makes the `stale` answer itself.** In Rails, give a
+  `Scribe::HistoryReader` to `to_http`. In Laravel, `StaleException::of()` replaces
+  `StaleException::withMeta()`.
+
+The tables do not change.
 
 ## The headers
 
@@ -102,10 +158,12 @@ An undo reverts all commands of the group, newest change first. A redo applies t
 errors can refuse an undo:
 
 - 409 `stale`: a record is not at its logged version. The error has `meta` with the `actor`,
-  the `seq` and the `version` of the newer write.
+  the `seq` and the `version` of the newer write. `actor` and `seq` are null when the user may not
+  read that write.
 - 409 `not-writable`: the entry is already undone. For a redo, the entry is not undone.
 
-The history route needs `filter[scope]`. A run does not give the id of its history entry. The
+The history route needs `filter[scope]`. Your app decides
+[who reads the history of a scope](#the-history-of-a-scope). A run does not give the id of its history entry. The
 client finds the entry in the history of the scope with `findEntry`.
 
 ## Error codes
@@ -113,7 +171,7 @@ client finds the entry in the history of the scope with `findEntry`.
 | Status | Code                | When                                                        |
 | ------ | ------------------- | ----------------------------------------------------------- |
 | 400    | `bad-header`        | A protocol header is malformed.                             |
-| 403    | `forbidden`         | The policy hook refuses the user.                           |
+| 403    | `forbidden`         | A policy hook refuses the user.                             |
 | 404    | `not-found`         | No such command, run, history entry, index or provider.     |
 | 409    | `stale`             | A record is newer than the version that the request names.  |
 | 409    | `not-writable`      | The server cannot do the undo or redo now.                  |

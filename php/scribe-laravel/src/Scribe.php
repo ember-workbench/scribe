@@ -31,6 +31,8 @@ final class Scribe
 
     private ?Closure $user = null;
 
+    private ?Closure $readsAllHistory = null;
+
     private ?Tokens $tokens = null;
 
     /** @var array<string, SearchIndex> */
@@ -105,6 +107,22 @@ final class Scribe
         return $command->allowed($user, $context);
     }
 
+    /**
+     * Sets the policy hook of the history (ADR 0019): `fn ($user, string $scope): bool`. It gives
+     * true when the user may read the log rows of all users in the scope. With another answer, or
+     * with no hook, a user reads only the own log rows, and can undo and redo only the own entries.
+     */
+    public function readsAllHistory(Closure $hook): void
+    {
+        $this->readsAllHistory = $hook;
+    }
+
+    /** What a user may read of the log, for one request. */
+    public function historyReader(mixed $user): HistoryReader
+    {
+        return new HistoryReader($user, $this->actorId($user), $this->readsAllHistory);
+    }
+
     /** Sets how Scribe gets the user of a request. The default is `$request->user()`. */
     public function resolveUserUsing(Closure $resolver): void
     {
@@ -155,7 +173,7 @@ final class Scribe
         $expected = $this->journal->ifMatch();
         $version = $model->getAttribute('version');
         if ($expected !== null && (int) $version !== $expected) {
-            throw StaleException::withMeta($this->journal->staleMeta($model->getMorphClass(), (string) $model->getKey(), $version === null ? null : (int) $version));
+            throw StaleException::of($this->journal->lastWrite($model->getMorphClass(), (string) $model->getKey()), $version === null ? null : (int) $version);
         }
     }
 

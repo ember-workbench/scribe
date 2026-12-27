@@ -56,13 +56,56 @@ The server checks, in this order:
    problem, with `source.pointer` `/data/attributes/arguments/<field>`.
 5. The headers (below) are well formed. Else 400 `bad-header`.
 
+A run is only for the user that started it. For another user, `GET /command-runs/{id}` gives
+404 `not-found`, as for a run that does not exist. A server that moves a job on at each GET does
+not do it for another user. A request with no user gets only a run that a request with no user
+started.
+
+### What a user may read
+
+The app decides who reads the history of a scope (ADR 0019). A server has one hook for it. The
+hook gets the user and the scope.
+
+- `true`: the user may read the log rows of all users in the scope.
+- Another answer, or an app with no hook: the user may read only the own log rows. These are the
+  rows whose actor has the id of the user. A request with no user has no own log rows.
+
+A server applies this rule to each answer that has data of the log:
+
+- `GET /history-entries` gives the entries that have a log row in the scope that the user may
+  read. The pages, the cursors and the order count only these log rows.
+- A history entry has only the log rows that the user may read. `changes` has their changes. The
+  other attributes come from the newest of them. When the entry has a log row that the user may
+  not read, `undoable` is false.
+- An undo and a redo need an entry whose log rows the user may read, all of them. Else the answer
+  is 403 `forbidden`.
+- The `meta` of a 409 `stale` error has the `actor` and the `seq` of the last write only when the
+  user may read that log row. Else both are null. `version` is always the version of the record.
+
+A page can have fewer entries than `page[size]`. Only `links.next` shows that there is a next
+page.
+
 ### Undo and redo
 
 The body is `{ "data": { "type": "undos", "attributes": { "entry": "<history entry id>" } } }`.
 An undo reverts all commands of the group of the entry, newest change first. It is refused
 with 409 `stale` when a record is not at its logged `versionAfter`, and with 409
-`not-writable` when the entry is already undone (or, for a redo, not undone). An entry that does
-not exist gives 404 `not-found`.
+`not-writable` when the entry is already undone (or, for a redo, not undone).
+
+The server checks, in this order:
+
+1. The entry exists. Else 404 `not-found`.
+2. The user may read each log row of the entry. Else 403 `forbidden`.
+3. The policy hook of each command of the entry allows the user. Else 403 `forbidden`, and nothing
+   changes. A command that is not in the catalog of the server has no hook.
+4. The entry is not undone (or, for a redo, it is undone). Else 409 `not-writable`.
+5. Each record is at its logged version (or, for a redo, at the version that the undo wrote). Else
+   409 `stale`.
+
+For a run of another user, the policy hook gets the context of that run. The server finds the
+context with the `X-Command-Client-Id` of the run. The hook gets an empty context, as for the
+catalog, for a run of the same user, for a run with no `X-Command-Client-Id`, for a run whose
+answer the server no longer has, and for a write of the host.
 
 ## Headers
 
@@ -78,7 +121,8 @@ The run route reads the same headers. The command id comes from the body there, 
 gives only the scope.
 
 A 409 `stale` error has `meta`: `{ "actor": { "id": "…" } | null, "seq": n | null,
-"version": n | null }`.
+"version": n | null }`. `actor` and `seq` are null when no log row has the record, and when the
+user may not read the log row (see "What a user may read").
 
 ## The conformance app
 
@@ -93,7 +137,9 @@ model, `note` (`id`, `title`, `body`, `version`), in a store that starts with th
 
 The app has two users. A request with the header `X-Test-User: ada` is Ada. A request with
 `X-Test-User: bob` is Bob. A request without the header is Ada. Bob may not run
-`admin.purge`. Ada may run all commands.
+`admin.purge`, and he may not run `note.delete` with the context `{ "note": "3" }`. Ada may run
+all commands. Ada may read the history of each scope. Bob may read the history of all users only
+in the scope `team:1`.
 
 `POST /test/reset` puts the store and the log back to the start rows. Only the conformance app
 has this route.
@@ -108,8 +154,8 @@ has this route.
 | `note.export` |        | `{}`                                     |                                       | no       | A job. The first GET answers `running` with progress 0.5. The second GET answers `done` with result `{ "count": <number of notes> }`.                                                                               |
 | `admin.purge` |        | `{}`                                     |                                       | yes      | Only Ada. Deletes all notes.                                                                                                                                                                                        |
 
-The scope of each `note.*` write is `notes:1` (one scope for the whole app). The history route
-answers for `filter[scope]=notes:1`.
+The scope of each write is `notes:1`, unless `X-Command` gives another scope. The suite uses
+`team:1` for the writes whose history Bob may read.
 
 ## Search
 

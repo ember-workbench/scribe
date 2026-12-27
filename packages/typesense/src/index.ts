@@ -88,15 +88,83 @@ const OPS = {
   gte: ':>=',
 }
 
-/** Translates a `Filter` to the `filter_by` syntax of Typesense. */
-export function filterBy(filter: Filter): string {
-  if ('and' in filter) return `(${filter.and.map(filterBy).join(' && ')})`
-  if ('or' in filter) return `(${filter.or.map(filterBy).join(' || ')})`
-  if ('not' in filter) return filterBy(negate(filter.not))
+/** `undefined`, `null` and `NaN` are no value of a filter. */
+const isMissing = (value: unknown) => value === undefined || value === null || Number.isNaN(value)
+
+/** A filter on one field. An empty `in` matches nothing, and an empty `nin` matches each document. */
+function foldField(filter: Extract<Filter, { op: string }>): Filter | boolean {
+  const values: unknown[] = Array.isArray(filter.value) ? filter.value : [filter.value]
+  if (values.some(isMissing))
+    throw new SearchError('bad-query', `${NAME}: the filter on ${filter.field} has no value.`, {
+      provider: NAME,
+    })
+  if (values.length > 0 || (filter.op !== 'in' && filter.op !== 'nin')) return filter
+  return filter.op === 'nin'
+}
+
+/** `decides` is the part that decides a group alone: `false` for an `and`, `true` for an `or`. */
+function foldGroup(
+  parts: (Filter | boolean)[],
+  decides: boolean,
+  group: (parts: Filter[]) => Filter,
+): Filter | boolean {
+  if (parts.includes(decides)) return decides
+  const rest = parts.filter(part => typeof part !== 'boolean')
+  return rest.length > 0 ? group(rest) : !decides
+}
+
+/**
+ * Takes the empty groups and the empty lists out of a filter (see `Filter`). The result is `true`
+ * for a filter that matches each document, and `false` for one that matches nothing. The
+ * documentation of Typesense gives no filter for `false`, so the adapter answers it itself.
+ */
+function fold(filter: Filter): Filter | boolean {
+  if ('and' in filter) return foldGroup(filter.and.map(fold), false, and => ({ and }))
+  if ('or' in filter) return foldGroup(filter.or.map(fold), true, or => ({ or }))
+  if ('not' in filter) {
+    const part = fold(filter.not)
+    return typeof part === 'boolean' ? !part : { not: part }
+  }
+  return foldField(filter)
+}
+
+/** The answer to a filter that matches nothing. The adapter sends no request for it. */
+function nothing<T extends Doc>(query: SearchQuery): SearchResult<T> {
+  query.signal?.throwIfAborted()
+  return {
+    hits: [],
+    total: 0,
+    totalExact: true,
+    page: query.page ?? 1,
+    perPage: query.perPage ?? 20,
+    facets: Object.fromEntries((query.facets ?? []).map(field => [field, []])),
+    tookMs: null,
+    raw: null,
+  }
+}
+
+/** The text of a filter that has no empty part. */
+function filterText(filter: Filter): string {
+  if ('and' in filter) return `(${filter.and.map(filterText).join(' && ')})`
+  if ('or' in filter) return `(${filter.or.map(filterText).join(' || ')})`
+  if ('not' in filter) return filterText(negate(filter.not))
   const value = Array.isArray(filter.value)
     ? `[${filter.value.map(literal).join(',')}]`
     : literal(filter.value)
   return `${filter.field}${OPS[filter.op]}${value}`
+}
+
+/**
+ * Translates a `Filter` to the `filter_by` syntax of Typesense.
+ *
+ * An empty `and` gives an empty text. An empty `or` is an error here, because the engine has no such filter.
+ * A search answers it with no hits.
+ */
+export function filterBy(filter: Filter): string {
+  const folded = fold(filter)
+  if (folded === false)
+    throw new SearchError('bad-query', `${NAME}: the filter matches nothing.`, { provider: NAME })
+  return folded === true ? '' : filterText(folded)
 }
 
 /** Splits a value with highlight tags into parts. */
@@ -128,9 +196,9 @@ interface TypesenseResult {
 }
 
 /** The filter, facet, sort and typo parameters of a query. */
-function filterParams(query: SearchQuery) {
+function filterParams(query: SearchQuery, filter: Filter | true) {
   return {
-    ...(query.filter ? { filter_by: filterBy(query.filter) } : {}),
+    ...(filter === true ? {} : { filter_by: filterText(filter) }),
     ...(query.facets?.length ? { facet_by: query.facets.join(',') } : {}),
     ...(query.sort?.length
       ? { sort_by: query.sort.map(s => `${s.field}:${s.direction}`).join(',') }
@@ -201,6 +269,18 @@ function toResult(raw: TypesenseResult, perPage: number): SearchResult {
   }
 }
 
+/** Puts the answer of each search that was not sent (null) at the place of its request. */
+function withNothing(
+  results: SearchResult[],
+  requests: SearchRequest[],
+  searches: (object | null)[],
+): SearchResult[] {
+  const all = [...results]
+  for (const [i, request] of requests.entries())
+    if (searches[i] === null) all.splice(i, 0, nothing(request.query))
+  return all
+}
+
 export function typesense(options: TypesenseOptions): SearchProvider {
   const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args))
   const vectorField = options.vectorField ?? 'embedding'
@@ -215,15 +295,18 @@ export function typesense(options: TypesenseOptions): SearchProvider {
     return options.embed(query.q)
   }
 
+  /** The parameters of a search, or null when its filter matches nothing. */
   async function params(index: string, query: SearchQuery) {
     const fields = query.fields ?? options.queryBy?.[index]
     // Wait only for the embed call: the other parameters are read in this tick, as before.
     const vector = query.semantic?.vector || (query.semantic ? await embedded(query) : undefined)
+    const filter = query.filter ? fold(query.filter) : true
+    if (filter === false) return null
     return {
       collection: index,
       q: query.q === '' ? '*' : query.q,
       ...queryByParam(fields, Boolean(vector) && query.q === ''),
-      ...filterParams(query),
+      ...filterParams(query, filter),
       ...vectorParam(vector, query),
       ...highlightParams(query, fields),
       exclude_fields: vectorField,
@@ -273,9 +356,14 @@ export function typesense(options: TypesenseOptions): SearchProvider {
 
   async function multi(requests: SearchRequest[]): Promise<SearchResult[]> {
     const searches = await Promise.all(requests.map(r => params(r.index, r.query)))
-    const signal = requests.find(r => r.query.signal)?.query.signal
-    const results = await post(searches, signal)
-    return results.map((raw, i) => toResult(raw, searches[i]?.per_page ?? 20))
+    const sent = searches.filter(search => search !== null)
+    const results: SearchResult[] = []
+    if (sent.length > 0 || requests.length === 0) {
+      const signal = requests.find(r => r.query.signal)?.query.signal
+      const raw = await post(sent, signal)
+      results.push(...raw.map((r, i) => toResult(r, sent[i]?.per_page ?? 20)))
+    }
+    return withNothing(results, requests, searches)
   }
 
   return {

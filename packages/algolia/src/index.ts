@@ -75,15 +75,81 @@ function fieldFilter(filter: Extract<Filter, { op: string }>): string {
   return leaf(filter.field, filter.op, filter.value)
 }
 
+/** `undefined`, `null` and `NaN` are no value of a filter. */
+const isMissing = (value: unknown) => value === undefined || value === null || Number.isNaN(value)
+
+/** A filter on one field. An empty `in` matches nothing, and an empty `nin` matches each document. */
+function foldField(filter: Extract<Filter, { op: string }>): Filter | boolean {
+  const values: unknown[] = Array.isArray(filter.value) ? filter.value : [filter.value]
+  if (values.some(isMissing))
+    throw new SearchError('bad-query', `${NAME}: the filter on ${filter.field} has no value.`, {
+      provider: NAME,
+    })
+  if (values.length > 0 || (filter.op !== 'in' && filter.op !== 'nin')) return filter
+  return filter.op === 'nin'
+}
+
+/** `decides` is the part that decides a group alone: `false` for an `and`, `true` for an `or`. */
+function foldGroup(
+  parts: (Filter | boolean)[],
+  decides: boolean,
+  group: (parts: Filter[]) => Filter,
+): Filter | boolean {
+  if (parts.includes(decides)) return decides
+  const rest = parts.filter(part => typeof part !== 'boolean')
+  return rest.length > 0 ? group(rest) : !decides
+}
+
+/**
+ * Takes the empty groups and the empty lists out of a filter (see `Filter`). The result is `true`
+ * for a filter that matches each document, and `false` for one that matches nothing. The
+ * documentation of Algolia gives no filter for `false`, so the adapter answers it itself.
+ */
+function fold(filter: Filter): Filter | boolean {
+  if ('and' in filter) return foldGroup(filter.and.map(fold), false, and => ({ and }))
+  if ('or' in filter) return foldGroup(filter.or.map(fold), true, or => ({ or }))
+  if ('not' in filter) {
+    const part = fold(filter.not)
+    return typeof part === 'boolean' ? !part : { not: part }
+  }
+  return foldField(filter)
+}
+
+/** The answer to a filter that matches nothing. The adapter sends no request for it. */
+function nothing<T extends Doc>(query: SearchQuery): SearchResult<T> {
+  query.signal?.throwIfAborted()
+  return {
+    hits: [],
+    total: 0,
+    totalExact: true,
+    page: query.page ?? 1,
+    perPage: query.perPage ?? 20,
+    facets: Object.fromEntries((query.facets ?? []).map(field => [field, []])),
+    tookMs: null,
+    raw: null,
+  }
+}
+
+/** The text of a filter that has no empty part. */
+function filterText(filter: Filter): string {
+  if ('and' in filter) return `(${filter.and.map(filterText).join(' AND ')})`
+  if ('or' in filter) return `(${filter.or.map(filterText).join(' OR ')})`
+  if ('not' in filter) return filterText(negate(filter.not))
+  return fieldFilter(filter)
+}
+
 /**
  * Translates a `Filter` to the `filters` syntax of Algolia. Algolia refuses some trees, for
  * example an OR of a facet filter and a numeric filter. Then the engine gives a `bad-query`.
+ *
+ * An empty `and` gives an empty text. An empty `or` is an error here, because the engine has no such filter.
+ * A search answers it with no hits.
  */
 export function algoliaFilters(filter: Filter): string {
-  if ('and' in filter) return `(${filter.and.map(algoliaFilters).join(' AND ')})`
-  if ('or' in filter) return `(${filter.or.map(algoliaFilters).join(' OR ')})`
-  if ('not' in filter) return algoliaFilters(negate(filter.not))
-  return fieldFilter(filter)
+  const folded = fold(filter)
+  if (folded === false)
+    throw new SearchError('bad-query', `${NAME}: the filter matches nothing.`, { provider: NAME })
+  return folded === true ? '' : filterText(folded)
 }
 
 /** Splits a value with highlight tags into parts. */
@@ -121,15 +187,27 @@ const highlightFields = (query: SearchQuery) =>
   query.highlight === false ? [] : (query.highlight ?? query.fields)
 
 /** The request parameters that a query sets only when it has them. */
-function optionalParams(query: SearchQuery) {
+function optionalParams(query: SearchQuery, filter: Filter | true) {
   const highlight = highlightFields(query)
   return {
     ...(query.fields ? { restrictSearchableAttributes: query.fields } : {}),
-    ...(query.filter ? { filters: algoliaFilters(query.filter) } : {}),
+    ...(filter === true ? {} : { filters: filterText(filter) }),
     ...(query.facets?.length ? { facets: query.facets } : {}),
     ...(query.typo === undefined ? {} : { typoTolerance: query.typo }),
     ...(highlight ? { attributesToHighlight: highlight } : {}),
   }
+}
+
+/** Puts the answer of each search that was not sent (null) at the place of its request. */
+function withNothing(
+  results: SearchResult[],
+  requests: SearchRequest[],
+  searches: (object | null)[],
+): SearchResult[] {
+  const all = [...results]
+  for (const [i, request] of requests.entries())
+    if (searches[i] === null) all.splice(i, 0, nothing(request.query))
+  return all
 }
 
 export function algolia(options: AlgoliaOptions): SearchProvider {
@@ -146,11 +224,14 @@ export function algolia(options: AlgoliaOptions): SearchProvider {
     return replica
   }
 
+  /** The parameters of a search, or null when its filter matches nothing. */
   function params(query: SearchQuery) {
     if (query.semantic) throw SearchError.unsupported(NAME, 'vector')
+    const filter = query.filter ? fold(query.filter) : true
+    if (filter === false) return null
     return {
       query: query.q,
-      ...optionalParams(query),
+      ...optionalParams(query, filter),
       highlightPreTag: PRE,
       highlightPostTag: POST,
       page: (query.page ?? 1) - 1,
@@ -231,20 +312,26 @@ export function algolia(options: AlgoliaOptions): SearchProvider {
     supports,
     async search<T extends Doc = Doc>(index: string, query: SearchQuery) {
       const path = `/1/indexes/${encodeURIComponent(indexName(index, query))}/query`
-      return result<T>((await post(path, params(query), query.signal)) as AlgoliaResult)
+      const payload = params(query)
+      if (!payload) return nothing<T>(query)
+      return result<T>((await post(path, payload, query.signal)) as AlgoliaResult)
     },
     async multiSearch(requests: SearchRequest[]) {
-      const payload = {
-        requests: requests.map(r => ({
-          indexName: indexName(r.index, r.query),
-          ...params(r.query),
-        })),
+      const searches = requests.map(r => {
+        const name = indexName(r.index, r.query)
+        const payload = params(r.query)
+        return payload && { indexName: name, ...payload }
+      })
+      const sent = searches.filter(search => search !== null)
+      const results: SearchResult[] = []
+      if (sent.length > 0 || requests.length === 0) {
+        const signal = requests.find(r => r.query.signal)?.query.signal
+        const raw = (await post('/1/indexes/*/queries', { requests: sent }, signal)) as {
+          results: AlgoliaResult[]
+        }
+        results.push(...raw.results.map(r => result(r)))
       }
-      const signal = requests.find(r => r.query.signal)?.query.signal
-      const raw = (await post('/1/indexes/*/queries', payload, signal)) as {
-        results: AlgoliaResult[]
-      }
-      return raw.results.map(r => result(r))
+      return withNothing(results, requests, searches)
     },
   }
 }

@@ -62,12 +62,80 @@ const OPS = {
   gte: '$gte',
 }
 
-/** Translates a `Filter` to the metadata filter of Pinecone. */
-export function pineconeFilter(filter: Filter): Record<string, unknown> {
-  if ('and' in filter) return { $and: filter.and.map(pineconeFilter) }
-  if ('or' in filter) return { $or: filter.or.map(pineconeFilter) }
-  if ('not' in filter) return pineconeFilter(negate(filter.not))
+/** `undefined`, `null` and `NaN` are no value of a filter. */
+const isMissing = (value: unknown) => value === undefined || value === null || Number.isNaN(value)
+
+/** A filter on one field. An empty `in` matches nothing, and an empty `nin` matches each document. */
+function foldField(filter: Extract<Filter, { op: string }>): Filter | boolean {
+  const values: unknown[] = Array.isArray(filter.value) ? filter.value : [filter.value]
+  if (values.some(isMissing))
+    throw new SearchError('bad-query', `${NAME}: the filter on ${filter.field} has no value.`, {
+      provider: NAME,
+    })
+  if (values.length > 0 || (filter.op !== 'in' && filter.op !== 'nin')) return filter
+  return filter.op === 'nin'
+}
+
+/** `decides` is the part that decides a group alone: `false` for an `and`, `true` for an `or`. */
+function foldGroup(
+  parts: (Filter | boolean)[],
+  decides: boolean,
+  group: (parts: Filter[]) => Filter,
+): Filter | boolean {
+  if (parts.includes(decides)) return decides
+  const rest = parts.filter(part => typeof part !== 'boolean')
+  return rest.length > 0 ? group(rest) : !decides
+}
+
+/**
+ * Takes the empty groups and the empty lists out of a filter (see `Filter`). The result is `true`
+ * for a filter that matches each document, and `false` for one that matches nothing. The
+ * documentation of Pinecone gives no filter for `false`, so the adapter answers it itself.
+ */
+function fold(filter: Filter): Filter | boolean {
+  if ('and' in filter) return foldGroup(filter.and.map(fold), false, and => ({ and }))
+  if ('or' in filter) return foldGroup(filter.or.map(fold), true, or => ({ or }))
+  if ('not' in filter) {
+    const part = fold(filter.not)
+    return typeof part === 'boolean' ? !part : { not: part }
+  }
+  return foldField(filter)
+}
+
+/** The answer to a filter that matches nothing. The adapter sends no request for it. */
+function nothing<T extends Doc>(query: SearchQuery): SearchResult<T> {
+  query.signal?.throwIfAborted()
+  return {
+    hits: [],
+    total: 0,
+    totalExact: true,
+    page: query.page ?? 1,
+    perPage: query.perPage ?? 20,
+    facets: {},
+    tookMs: null,
+    raw: null,
+  }
+}
+
+/** The metadata filter of a filter that has no empty part. */
+function metadataFilter(filter: Filter): Record<string, unknown> {
+  if ('and' in filter) return { $and: filter.and.map(metadataFilter) }
+  if ('or' in filter) return { $or: filter.or.map(metadataFilter) }
+  if ('not' in filter) return metadataFilter(negate(filter.not))
   return { [filter.field]: { [OPS[filter.op]]: filter.value } }
+}
+
+/**
+ * Translates a `Filter` to the metadata filter of Pinecone.
+ *
+ * An empty `and` gives an empty object. An empty `or` is an error here, because the engine has no such filter.
+ * A search answers it with no hits.
+ */
+export function pineconeFilter(filter: Filter): Record<string, unknown> {
+  const folded = fold(filter)
+  if (folded === false)
+    throw new SearchError('bad-query', `${NAME}: the filter matches nothing.`, { provider: NAME })
+  return folded === true ? {} : metadataFilter(folded)
 }
 
 interface Match {
@@ -172,12 +240,14 @@ export function pinecone(options: PineconeOptions): SearchProvider {
     const vector = query.semantic?.vector || (await embedded(query, options.embed))
     const page = query.page ?? 1
     const perPage = query.perPage ?? 20
+    const filter = query.filter ? fold(query.filter) : true
+    if (filter === false) return nothing<T>(query)
     // shortcut: Pinecone has no offset, so page n asks for n pages of matches. topK is at most 10000.
     const payload = {
       vector,
       topK: page * perPage,
       includeMetadata: true,
-      ...(query.filter ? { filter: pineconeFilter(query.filter) } : {}),
+      ...(filter === true ? {} : { filter: metadataFilter(filter) }),
     }
     const build = () => ({
       url: `${base}/${encodeURIComponent(index)}/query`,

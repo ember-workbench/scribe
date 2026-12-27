@@ -37,7 +37,7 @@ export interface FakeCommand {
   arguments?: JsonSchema
   steps?: CommandStep[]
   undoable?: boolean
-  /** The policy hook. The default allows every user. */
+  /** The policy hook. Only `true` permits. With no hook, every user may run the command. */
   allowed?(user: string, context: Record<string, string>): boolean
   /** All options of a step for the typed text. The server cuts them into pages. */
   options?(step: string, q: string, store: FakeStore): CommandOptionAttributes[]
@@ -77,7 +77,7 @@ export interface FakeSearchIndex {
     sortable?: readonly string[]
     vector?: string
   }
-  /** The policy hook: false gives 403. The default allows every user. */
+  /** The policy hook. Only `true` permits. With no hook, every user may search. */
   allowed?(user: string): boolean
   /** A filter for the user. The server joins it to the query filter with `and`. */
   filter?(user: string): Filter | null
@@ -97,7 +97,7 @@ export interface FakeTokenConfig {
   indexes: string[]
   /** The policy filter of the user. Only `eq` filters, joined with `and`. */
   filter(user: string): Filter
-  /** The policy hook: false gives 403. The default allows every user. */
+  /** The policy hook. Only `true` permits. With no hook, every user gets a token. */
   allowed?(user: string, provider: TokenProvider, index: string): boolean
   /** The life of a token, in seconds. The default is 3600. */
   ttl?: number

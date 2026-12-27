@@ -2,6 +2,7 @@
 import { SearchError, type Filter, type SearchQuery, type SearchResult } from '@scribe-ts/core'
 import type { ScribeServerConfig, SearchIndexConfig } from './config'
 import { HttpError, errorObject, forbidden, invalid, notFound } from './errors'
+import { policyFilter, saysYes } from './hooks'
 import { attributesOf, json, readJson } from './http'
 import { TOKEN_PROVIDERS, mintToken, type TokenConfig, type TokenProvider } from './tokens'
 import type { Actor } from './types'
@@ -19,9 +20,12 @@ async function prepareSearch(
   // Each object has a `constructor`, and it is not an index.
   if (!index?.schema)
     throw notFound(`Index ${name}`, { source: { pointer: `/data/${n}/attributes/index` } })
-  if (!((await index.allowed?.(user)) ?? true)) throw forbidden()
+  if (index.allowed != null && !saysYes(await index.allowed(user))) throw forbidden()
   const query = checkQuery(index, attributes['query'], `/data/${n}/attributes/query`)
-  const policy = index.filter?.(user)
+  const policy =
+    index.filter == null
+      ? null
+      : policyFilter(`The search index "${name}"`, await index.filter(user))
   if (policy) query.filter = query.filter ? { and: [policy, query.filter] } : policy
   return { name: index.index ?? name, index, query }
 }
@@ -54,9 +58,10 @@ export async function searchTokens(
 ) {
   const attributes = attributesOf(await readJson(request))
   const { tokens, provider, index } = tokenTarget(config.tokens, attributes)
-  if (!((await tokens.allowed?.(user, provider, index)) ?? true)) throw forbidden()
+  if (tokens.allowed != null && !saysYes(await tokens.allowed(user, provider, index)))
+    throw forbidden()
   const expiresAt = Math.floor(Date.now() / 1000) + (tokens.ttl ?? 3600)
-  const filter = tokens.filter(user, provider, index)
+  const filter = policyFilter('The search tokens', await tokens.filter(user, provider, index))
   return json(201, {
     data: {
       type: 'search-tokens',

@@ -1,5 +1,5 @@
 // The write wrapper of a host route (ADR 0010).
-import { HEADERS } from '@scribe-ts/protocol'
+import { HEADERS, type CommandHeaders } from '@scribe-ts/protocol'
 import type { PendingWrite, ScribeServer, ScribeServerConfig } from './config'
 import { StaleError } from './errors'
 import { staleError } from './history'
@@ -7,6 +7,7 @@ import { errorResponse, replayResponse } from './http'
 import { append, headersOf, openCommand } from './log'
 import { historyReader, replyUser } from './policy'
 import { withCommand } from './record'
+import type { Actor } from './types'
 
 export function writeWrapper(
   config: ScribeServerConfig,
@@ -15,7 +16,10 @@ export function writeWrapper(
 
   async function open(request: Request): Promise<PendingWrite> {
     const headers = headersOf(request)
-    const user = await config.user(request)
+    return openAs(await config.user(request), headers)
+  }
+
+  async function openAs(user: Actor | null, headers: CommandHeaders): Promise<PendingWrite> {
     const replay =
       headers.clientId && headers.command
         ? await store.replay(replyUser(user), headers.clientId)
@@ -57,8 +61,13 @@ export function writeWrapper(
   }
 
   async function logged(request: Request, handler: () => Response | Promise<Response>) {
+    let user: Actor | null = null
     try {
-      const pending = await open(request)
+      const command = headersOf(request)
+      // The error of a stale record needs the user too. The `user` function runs one time, because
+      // it can read the body of the request.
+      user = await config.user(request)
+      const pending = await openAs(user, command)
       if (pending.replay) return replayResponse(pending.replay)
       let response: Response
       let body: string
@@ -76,13 +85,18 @@ export function writeWrapper(
       // An answer such as 204 has no body, and `Response` refuses even an empty text there.
       return new Response(response.body && body, { status: response.status, headers })
     } catch (caught) {
-      return toResponse(caught, request)
+      return answer(caught, user)
     }
   }
 
   async function toResponse(caught: unknown, request?: Request): Promise<Response> {
+    const user = caught instanceof StaleError && request ? await config.user(request) : null
+    return answer(caught, user)
+  }
+
+  /** The answer of an error. The answer of a `StaleError` depends on the user. */
+  async function answer(caught: unknown, user: Actor | null): Promise<Response> {
     if (!(caught instanceof StaleError)) return errorResponse(caught)
-    const user = request ? await config.user(request) : null
     return errorResponse(await staleError(store, historyReader(config, user), caught))
   }
 

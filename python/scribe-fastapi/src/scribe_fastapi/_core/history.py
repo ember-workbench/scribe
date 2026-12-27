@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from . import hooks
 from .log import LoggedCommand
 
 
@@ -23,8 +24,7 @@ class HistoryReader:
     """The log rows that one user may read, for one request.
 
     `hook(user, scope)` is the policy hook of the history. It runs one time for each scope. Only
-    the answer `True` permits the rows of other users: an `async` hook gives a coroutine, and that
-    is no answer. A request with no user has no own rows.
+    the answer `True` permits the rows of other users. A request with no user has no own rows.
     """
 
     def __init__(self, user: Any, own: str | None, hook: Callable[[Any, str], bool] | None):
@@ -37,7 +37,7 @@ class HistoryReader:
         """True when the user may read the log rows of all users in the scope."""
         if scope not in self._answers:
             answer = self.hook(self.user, scope) if self.hook else False
-            self._answers[scope] = answer is True
+            self._answers[scope] = hooks.settled(answer, "The hook of the history") is True
         return self._answers[scope]
 
     def reads(self, actor: str, scope: str) -> bool:

@@ -30,7 +30,11 @@ What to do at the update:
 - When your users read, undo or redo the entries of other users, set the hook. Without it, an undo of
   the entry of another user gives 403.
 - When your app has no sign-in, set a hook that gives `true`. A request with no user has no own
-  entries.
+  entries. The same occurs when the routes of Scribe do not get the signed-in user, for example in
+  Rails with no `current_user`, or with tokens of Django REST framework. Then give the user to these
+  routes.
+- When your code calls `Scribe::Log.history` (Rails) or `History::page()` (Laravel), it gets all log
+  rows, as before. Give a `HistoryReader` as the last argument, or filter the rows yourself.
 - `actor` and `seq` of a 409 `stale` error are null when the user may not read the newer write. When
   your client shows the name, give it a text with no name too.
 

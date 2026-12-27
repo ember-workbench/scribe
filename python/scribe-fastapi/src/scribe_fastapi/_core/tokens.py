@@ -19,6 +19,8 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urlencode
 
+from .hooks import check_hook, settled
+
 PROVIDERS = ("typesense", "meilisearch", "algolia")
 
 Filter = dict[str, Any]
@@ -30,7 +32,7 @@ class TokenConfig:
 
     `keys`: the search key of each provider. Meilisearch takes `{"key": …, "uid": …}`.
     `filter(user)`: the policy filter of the user, only `eq` terms joined with `and`.
-    `allowed(user, provider, index)`: the policy hook. False gives 403.
+    `allowed(user, provider, index)`: the policy hook. An empty answer, such as False, gives 403.
     `ttl`: the life of a token in seconds.
     """
 
@@ -39,6 +41,10 @@ class TokenConfig:
     filter: Callable[[Any], Filter]
     allowed: Callable[[Any, str, str], bool] | None = None
     ttl: int = 3600
+
+    def __post_init__(self) -> None:
+        for name in ("allowed", "filter"):
+            check_hook("TokenConfig", name, getattr(self, name))
 
 
 def _terms(filter: Filter) -> list[tuple[str, Any]]:
@@ -91,7 +97,8 @@ def mint(config: TokenConfig, provider: str, index: str, user: Any, expires_at: 
 
     The caller checks the provider, the index and the policy first.
     """
-    filter = engine_filter(provider, config.filter(user))
+    policy = settled(config.filter(user), "The hook `filter` of the tokens")
+    filter = engine_filter(provider, policy)
     if provider == "typesense":
         key = config.keys["typesense"]
         body = _json({"filter_by": filter, "expires_at": expires_at})

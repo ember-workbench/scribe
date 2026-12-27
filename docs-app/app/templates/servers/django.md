@@ -162,8 +162,13 @@ dependency of this package. In a job, `ctx.user` is `None` and `ctx.actor` is th
 ## Policy hooks
 
 The [policy hook](protocol.md) of a command is its `allowed(user, context)` method. The server
-also checks it on undo and redo. `scribe_django.permissions.permissions("app.perm")` makes a hook
-from Django permissions. Set it as a class attribute:
+also checks it on undo and redo. An empty answer refuses, such as `False` or `None`. The hook must be
+a plain function: an `async def` hook gives an error when you register the command. The same rules
+apply to the `allowed` hook of a `TokenConfig` and of a `SearchIndex`, and their `filter` must also be
+a plain function.
+
+`scribe_django.permissions.permissions("app.perm")` makes a hook from Django permissions. Set it as a
+class attribute:
 
 ```python
 from scribe_django.permissions import permissions
@@ -228,7 +233,7 @@ INDEXES = {
 }
 ```
 
-`allowed` gives 403 when it returns `False`. The server joins the `filter` of the user to the
+`allowed` gives 403 when its answer is empty, such as `False` or `None`. The server joins the `filter` of the user to the
 query filter with `and`. The column of a policy filter must be in `searchable`, `facets` or
 `sortable`, so `owner` is in `facets`.
 

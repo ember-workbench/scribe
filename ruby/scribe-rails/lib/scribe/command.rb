@@ -76,8 +76,13 @@ module Scribe
         command_scope.respond_to?(:call) ? command_scope.call(context) : command_scope
       end
 
-      # The policy hook (ADR 0012) as a plain block of the user and the context.
-      def allowed(&block) = self.command_policy = block
+      # The policy hook (ADR 0012) as a plain block of the user and the context. With no block, it
+      # is an error: else a proc that is nil gives a command that every user may run.
+      def allowed(&block)
+        raise ArgumentError, "Scribe::Command: allowed needs a block." unless block
+
+        self.command_policy = block
+      end
 
       # The policy hook as a Pundit policy: `policy_class.new(user, context).public_send(query)`.
       # A Pundit policy has this shape, so Scribe does not need the Pundit gem.
@@ -86,7 +91,7 @@ module Scribe
       end
 
       def allowed?(user, context)
-        command_policy ? command_policy.call(user, context) == true : true
+        command_policy.nil? || command_policy.call(user, context) == true
       end
 
       # The `commands` resource of the catalog.

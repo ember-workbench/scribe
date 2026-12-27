@@ -60,8 +60,9 @@ Import the module of your commands in the `ready()` method of an app.
   log).
 - `options(ctx, step, q)` gives the options of a step: a list (or a sliceable query) of
   `{"label", "value", "kind", "preview"}`. The server cuts it into pages.
-- `allowed(user, context)` is the policy hook. The catalog lists only allowed commands, and a
-  run checks the hook again. `allowed = permissions("app.perm")` (from
+- `allowed(user, context)` is the policy hook. An empty answer refuses, such as `False` or `None`. It
+  is a plain function: an `async def` gives an error when you register the command. The catalog lists only allowed
+  commands, and a run checks the hook again. `allowed = permissions("app.perm")` (from
   `scribe_django.permissions`) makes a hook from Django permissions.
 - `scope` is a class attribute. Override `scope_for(ctx)` for a scope that comes from the
   context. A scope in the `X-Command` header has priority.

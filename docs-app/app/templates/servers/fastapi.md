@@ -173,6 +173,14 @@ id.
 The [policy hook](protocol.md) of a command is its `allowed(user, context)` method. The `user`
 is the result of your `get_user` dependency. The server also checks the hook on undo and redo.
 
+An empty answer refuses, such as `False` or `None`. The hook can be an `async def`: the server waits
+for its answer, on the event loop of your app. The same rules apply to the `allowed` hook of a
+`TokenConfig` and of a `SearchIndex`, and their `filter` can also be an `async def`. The other methods
+of a command, and `actor`, are plain functions.
+
+Keep an `async` hook short. While a request waits for it, the request has a thread and can have a
+database connection. The requests to Scribe have as many threads as the thread pool of your app.
+
 ```python
 @registry.register
 class PurgeNotes(Command):
@@ -187,8 +195,8 @@ class PurgeNotes(Command):
 
 The argument `reads_all_history` decides who reads
 [the history of a scope](protocol.md#the-history-of-a-scope). It is a function of the user and the
-scope. Without it, and when it does not give `True`, a user reads only the own entries. It cannot
-be an `async` function.
+scope. Without it, and when it does not give `True`, a user reads only the own entries. It can also
+be an `async def`.
 
 ```python
 def reads_all_history(user, scope: str) -> bool:
@@ -229,7 +237,7 @@ scribe = Scribe(
 )
 ```
 
-`allowed` gives 403 when it returns `False`. The server joins the `filter` of the user to the
+`allowed` gives 403 when its answer is empty, such as `False` or `None`. The server joins the `filter` of the user to the
 query filter with `and`. The column of a policy filter must be in `searchable`, `facets` or
 `sortable`, so `owner` is in `facets`.
 

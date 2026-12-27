@@ -23,10 +23,13 @@ export interface SearchIndexConfig {
     sortable?: readonly string[]
     vector?: string
   }
-  /** The policy hook: false gives 403. The default allows every user. */
+  /** The policy hook: an empty answer, such as false, gives 403. With no hook, every user may. */
   allowed?(user: Actor | null): boolean | Promise<boolean>
-  /** A filter for the user. The server joins it to the query filter with `and`. */
-  filter?(user: Actor | null): Filter | null
+  /**
+   * A filter for the user. The server joins it to the query filter with `and`. `null` is no filter,
+   * so the user gets all documents. `undefined` is an error.
+   */
+  filter?(user: Actor | null): Filter | null | Promise<Filter | null>
 }
 
 export interface ScribeServerConfig {

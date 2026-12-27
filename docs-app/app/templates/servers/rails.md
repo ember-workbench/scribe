@@ -167,7 +167,8 @@ end
 
 A command has one [policy hook](protocol.md), in one of two forms:
 
-- `allowed { |user, context| ... }` is a block. It must return `true` to allow.
+- `allowed { |user, context| ... }` is a block. It must return `true` to allow. Each other value
+  refuses, also a record.
 - `policy NotePolicy, :update?` takes a Pundit policy class. Scribe calls
   `NotePolicy.new(user, context).update?`. The Pundit gem is not necessary.
 
@@ -205,7 +206,7 @@ Scribe.configure do |config|
 end
 ```
 
-The table needs a text column `id`. `allowed` gives 403 when it returns false. The server joins
+The table needs a text column `id`. `allowed` gives 403 when it returns `false` or `nil`. The server joins
 the `filter` of the user to the query filter with `and`.
 
 For a faster `fts`, add a stored tsvector column in a migration. Then give its name as

@@ -257,6 +257,22 @@ describe('the stale error of a host route', () => {
     })
   })
 
+  it('asks for the user one time, because the body of a request is for one reader', async () => {
+    const { server, ada } = host({
+      user: async request =>
+        request.method === 'PATCH' ? ((await request.json()) as Actor) : { id: 'ada' },
+    })
+    await ada.rename('1')
+    const request = new Request('http://test/notes/1', {
+      method: 'PATCH',
+      headers: { 'x-command': 'note.rename; scope=notes:1' },
+      body: JSON.stringify({ id: 'ada' }),
+    })
+    const response = await server.logged(request, refuse)
+    expect(response.status).toBe(409)
+    expect(await stale(response)).toEqual({ actor: { id: 'ada' }, seq: 1, version: 2 })
+  })
+
   it('names no writer when the app gives no request', async () => {
     const { server, ada } = host()
     await ada.rename('1')

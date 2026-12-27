@@ -29,11 +29,12 @@ hook for the scope, and each server must use it in the same way.
 
 - **Only `true` permits it.** With another answer, with an error, and with no hook, the server
   gives no log row of another user. So a text or a number that a hook returns by mistake permits
-  nothing. The Node server waits for a promise. The Python servers do not wait for a coroutine, so
-  an `async` hook permits nothing there.
+  nothing. The Node server waits for a promise, and FastAPI waits for an `async` hook. Django gives an
+  error for it.
 - **The hook gets no context.** `GET /history-entries` sends none. The scope says which part of the
   app the history is of.
-- **The server asks one time** for each scope of a request, after the check of `filter[scope]`.
+- **The server asks one time** for each scope of a read of the history, after the check of
+  `filter[scope]`. An undo or a redo that ends in a `stale` error can ask a second time.
 
 ### What the server gives without a `true`
 

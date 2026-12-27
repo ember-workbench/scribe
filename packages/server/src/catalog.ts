@@ -3,6 +3,7 @@ import type { CommandResource } from '@scribe-ts/protocol'
 import type { CommandClass, CommandInstance } from './command'
 import type { ScribeServerConfig } from './config'
 import { forbidden, notFound } from './errors'
+import { saysYes } from './hooks'
 import { json, pageSize, pageStart } from './http'
 import type { Actor } from './types'
 
@@ -12,8 +13,12 @@ export const commandById = (config: ScribeServerConfig, id: string): CommandClas
   return command
 }
 
+/**
+ * True when the command has no policy hook, or when its hook says yes. A hook that is not a function,
+ * for example `false`, is an error.
+ */
 export const allowed = async (command: CommandInstance, user: Actor | null, context = {}) =>
-  (await command.allowed?.(user, context)) ?? true
+  command.allowed == null || saysYes(await command.allowed(user, context))
 
 /** The handlers of the catalog routes. `mount` is the path of the next link. */
 export function catalogRoutes(config: ScribeServerConfig, mount: string) {

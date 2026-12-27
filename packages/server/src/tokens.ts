@@ -19,8 +19,15 @@ export interface TokenConfig {
   }>
   /** The indexes that a token can be for. */
   indexes: string[]
-  /** The policy filter of the user. Only `eq` terms, joined with `and`. */
-  filter(user: Actor | null, provider: TokenProvider, index: string): Filter | null
+  /**
+   * The policy filter of the user. Only `eq` terms, joined with `and`. `null` is no filter, so the
+   * token reads all documents. `undefined` is an error.
+   */
+  filter(
+    user: Actor | null,
+    provider: TokenProvider,
+    index: string,
+  ): Filter | null | Promise<Filter | null>
   /** The policy hook: false gives 403. The default allows every user. */
   allowed?(user: Actor | null, provider: TokenProvider, index: string): boolean | Promise<boolean>
   /** The life of a token, in seconds. The default is 3600. */

@@ -83,3 +83,13 @@ it('permits nothing when allowed() of a command gives no boolean', function () {
 
     $this->postJson('/scribe/command-runs', runBody('note.open_all'), api())->assertStatus(500);
 });
+
+it('refuses a hook that is not a closure', function (mixed $hook) {
+    expect(fn () => Scribe::authorize($hook))->toThrow(TypeError::class);
+    expect(fn () => new SearchIndex(table: 'books', searchable: ['title'], allowed: $hook))->toThrow(TypeError::class);
+    expect(fn () => new Tokens(keys: [], indexes: [], filter: fn () => [], allowed: $hook))->toThrow(TypeError::class);
+})->with([
+    'false' => [false],
+    'zero' => [0],
+    'an empty text' => [''],
+]);

@@ -63,6 +63,11 @@ RSpec.describe Scribe::Command do
     expect(command.allowed?("bob", {})).to be(false)
   end
 
+  it "refuses a policy hook that is not there" do
+    expect { command.allowed }.to raise_error(ArgumentError, "Scribe::Command: allowed needs a block.")
+    expect { command.allowed(&nil) }.to raise_error(ArgumentError)
+  end
+
   it "takes a Pundit policy class and a query as the policy hook" do
     command.policy NotePolicy, :rename?
     expect(command.allowed?("ada", { "note" => "1" })).to be(true)

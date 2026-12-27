@@ -56,6 +56,16 @@ RSpec.describe "The answer of a policy hook", type: :request do
     expect([token, search]).to eq([201, 200])
   end
 
+  it "permits nothing when the hook itself is false" do
+    tokens = Scribe.config.tokens
+    allow(NoteCommands::CreateNote).to receive(:command_policy).and_return(false)
+    allow(Scribe.config).to receive_messages(tokens: tokens.merge(allowed: false),
+                                             search: { "books" => { index: index, allowed: false } })
+    expect(run_command("note.create", { title: "Delta" }).status).to eq(500)
+    expect(titles).to eq(%w[Alpha Beta Gamma])
+    expect([token, search]).to eq([500, 500])
+  end
+
   it "permits a search and a token with a record, and a command only with true" do
     hooks_give(Note.first)
     expect(listed?).to be(false)

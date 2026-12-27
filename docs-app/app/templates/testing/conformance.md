@@ -87,11 +87,13 @@ contract of the app. The app has:
 
 - A `note` model with `id`, `title`, `body` and `version`, and three seed rows.
 - The commands `nav.home`, `note.create`, `note.rename`, `note.delete`, `note.open`,
-  `note.export` and `admin.purge`.
+  `note.export`, `admin.purge` and `policy.none`.
 - Two users. The header `X-Test-User` selects `ada` or `bob`. With no header, the user is
-  `ada`. `bob` may not run `admin.purge`, and he may not run `note.delete` on the note `3`.
+  `ada`. `bob` may not run `admin.purge`, and he may not run `note.delete` on the notes `1` and `3`.
 - The hook of the history. `ada` reads the history of all users. `bob` reads it only in the scope
   `team:1`.
+- Hooks that give nothing, `false` and a text. The suite checks that they
+  [permit nothing](../servers/protocol.md#policy-hooks). `docs/protocol.md` has a table of the answers.
 - The route `POST /test/reset`. It puts the store and the log back to the seed rows.
 
 `X-Test-User` and `POST /test/reset` must exist only in the conformance app, not in the package
@@ -109,7 +111,8 @@ and 4109 (Postgres); Rails 4101, Django 4102, FastAPI 4103 and Laravel 4104. So 
 
 `FakeCommandServer` of `@scribe-ts/test-support` has the entry `fake.json`, with the kind
 `in-process`. It is the reference for the protocol. When the contract is not clear, read
-`fake-command-server/` in `@scribe-ts/test-support`.
+`fake-command-server/` in `@scribe-ts/test-support`. An `allowed` hook of the fake server permits only
+with `true`. It takes no other value.
 
 The suite exports these parts for your own tests: `commandCases`, `searchCases`,
 `searchEndpointCases`, `tokenCases`, `endpointProvider` and `httpClient`.

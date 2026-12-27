@@ -10,7 +10,16 @@ from scribe_fastapi import SearchIndex
 FIXTURE = Path(__file__).resolve().parents[4] / "packages/conformance/fixtures/books.json"
 _data = json.loads(FIXTURE.read_text())
 _schema = {key: value for key, value in _data["schema"].items() if key != "name"}
-BOOKS_INDEXES = {"books": SearchIndex(table="books", strategy="hybrid", **_schema)}
+
+
+def may_search(user: str) -> bool | None:
+    """For Bob, the hook gives nothing."""
+    return None if user == "bob" else True
+
+
+BOOKS_INDEXES = {
+    "books": SearchIndex(table="books", strategy="hybrid", allowed=may_search, **_schema)
+}
 
 
 def load_books(session: Session) -> None:

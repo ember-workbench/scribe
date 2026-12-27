@@ -31,6 +31,11 @@ RSpec.describe Scribe::HistoryReader do
     end
   end
 
+  it "gives an error for a hook that is not a function" do
+    allow(Scribe.config).to receive(:reads_all_history).and_return(false)
+    expect { described_class.new("ada").all?("a:1") }.to raise_error(NoMethodError)
+  end
+
   it "gives no own rows to a request with no user, and to a user with no id" do
     guest = Struct.new(:id).new(nil)
     [nil, guest].each do |user|

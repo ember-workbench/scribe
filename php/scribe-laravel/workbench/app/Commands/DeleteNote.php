@@ -18,6 +18,9 @@ final class DeleteNote extends NoteCommand
 
     public bool $undoable = true;
 
+    /** For Bob and the note 1, the Gate gives nothing. The type of `allowed()` is a boolean. */
+    public ?string $ability = 'note-delete';
+
     public function allowed(mixed $user, array $context): bool
     {
         return ! ($user?->getAuthIdentifier() === 'bob' && ($context['note'] ?? null) === '3');

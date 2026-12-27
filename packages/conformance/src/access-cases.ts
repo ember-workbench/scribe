@@ -10,10 +10,10 @@ import { SCOPE, at, expectError, expectStatus, list, run, titles, uuid } from '.
 type User = 'ada' | 'bob'
 
 /** The scope whose history Bob may read. A run gets it from `X-Command`. */
-const TEAM = 'team:1'
+export const TEAM = 'team:1'
 
 /** Runs a command as Ada. The server logs it in the scope `TEAM`. */
-const runInTeam = (
+export const runInTeam = (
   client: ConformanceClient,
   command: string,
   input: { args?: Record<string, Json>; note?: string; headers?: Record<string, string> } = {},
@@ -23,7 +23,7 @@ const runInTeam = (
   })
 
 /** One page of the history of a scope, as a user reads it. */
-async function read(client: ConformanceClient, user: User, scope: string, page = '') {
+export async function read(client: ConformanceClient, user: User, scope: string, page = '') {
   const path = `/history-entries?filter[scope]=${scope}${page}`
   const response = await client.request('GET', path, { user })
   expectStatus(response, 200, `the history of ${scope} for ${user}`)
@@ -32,11 +32,11 @@ async function read(client: ConformanceClient, user: User, scope: string, page =
 }
 
 /** The titles that the changes of a history entry wrote. */
-const written = (entry: Json | undefined) =>
+export const written = (entry: Json | undefined) =>
   list(at(entry, 'attributes', 'changes')).map(change => at(change, 'after', 'title') ?? null)
 
 /** Undoes or redoes an entry as a user. */
-const change = (
+export const change = (
   client: ConformanceClient,
   user: User,
   type: 'undos' | 'redos',

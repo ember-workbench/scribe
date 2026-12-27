@@ -16,8 +16,9 @@ def actor(user: TestUser) -> str:
     return user.pk
 
 
-def reads_all_history(user: TestUser, scope: str) -> bool:
-    return user.pk == "ada" or scope == "team:1"
+def reads_all_history(user: TestUser, scope: str) -> bool | str:
+    """For Bob, the answer for the scope `text:1` is a text."""
+    return user.pk == "ada" or scope == "team:1" or (scope == "text:1" and "yes")
 
 
 class TestUserMiddleware:

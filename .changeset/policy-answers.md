@@ -19,13 +19,16 @@ of the search tokens. With no hook, every user may, as before.
   make the `TokenConfig` or the `SearchIndex`. Make the hook a plain function.
 - **`scribe-django`** and **`scribe-fastapi`** give an error for `False` in the place of a hook, for an
   `async` function that gives the id of the user (`ACTOR`, `actor`), and for a generator.
-- **`scribe-rails`** gives an error for `allowed` with no block. Else it does not change, and
-  **`scribe-laravel`** does not change: `nil`, `null` and `false` refused before.
+- **`scribe-rails`** gives an error for `allowed` with no block. **`scribe-laravel`** does not change. In
+  these two, `nil`, `null` and `false` refused before.
 
 At the update:
 
 - A Django app with an `async def` hook does not start until the hook is a normal function.
+  With an `async` `READS_ALL_HISTORY` or `ACTOR`, it starts, but each Scribe route gives an error.
 - A FastAPI app with an `async def` hook refuses users for the first time.
+- The Scribe routes of a FastAPI app have a thread limit of their own, so the app can use up to two times
+  as many threads and database connections.
 
 A value that counts as true still permits, for example a record or a role. A command of `scribe-rails`
 and the hook of the history take only `true`.

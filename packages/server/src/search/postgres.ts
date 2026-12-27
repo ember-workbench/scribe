@@ -170,21 +170,21 @@ const COMPARISONS: Record<LeafOp, (column: string, value: string) => string> = {
 }
 
 /**
- * The SQL of a filter. Each value is a parameter. Each field must be a field of the index. A leaf
- * with an `op` that is not one of `COMPARISONS` has no SQL: the result is an empty text, and its
- * value is no parameter. A real filter is never empty, so the empty text marks this case.
+ * The SQL of a filter. Each value is a parameter. Each field must be a field of the index, and each
+ * `op` one of `COMPARISONS`. An empty `and` is `true`, and an empty `or` is `false` (see `Filter`).
  */
 function filterSql(filter: Filter, fields: Set<string>, params: Params): string {
   if ('and' in filter)
     return `(${filter.and.map(f => filterSql(f, fields, params)).join(' AND ') || 'true'})`
   if ('or' in filter)
     return `(${filter.or.map(f => filterSql(f, fields, params)).join(' OR ') || 'false'})`
-  // The old code wrote the text "undefined" for a `not` of a leaf with no SQL.
-  if ('not' in filter) return `(NOT ${filterSql(filter.not, fields, params) || 'undefined'})`
+  if ('not' in filter) return `(NOT ${filterSql(filter.not, fields, params)})`
   if (!fields.has(filter.field))
     throw new SearchError('bad-query', `The index has no field ${filter.field}`, { provider: NAME })
   const comparison = comparisonOf(filter.op)
-  return comparison ? comparison(`t.${ident(filter.field)}`, params.p(filter.value)) : ''
+  if (!comparison)
+    throw new SearchError('bad-query', `No operator ${String(filter.op)}`, { provider: NAME })
+  return comparison(`t.${ident(filter.field)}`, params.p(filter.value))
 }
 
 /** The SQL writer of an op, or undefined when the op is not valid. It reads own keys only. */

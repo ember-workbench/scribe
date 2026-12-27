@@ -42,4 +42,31 @@ RSpec.describe Scribe::Configuration do
     config.commands = %w[NoTitle]
     expect { config.command_classes }.to raise_error(ArgumentError, 'Scribe: "untitled" has no title.')
   end
+
+  # The hook is the block of the macro `allowed`. A method is not the hook.
+  {
+    "a method `allowed`" => proc { def allowed(_user, _context) = false },
+    "a private method `allowed`" => proc { private def allowed(_user, _context) = false },
+    "a method `allowed?`" => proc { def allowed?(_user, _context) = false },
+    "a class method `allowed`" => proc { def self.allowed(_user, _context) = false }
+  }.each do |name, body|
+    it "refuses a class with #{name} and no hook" do
+      parent = command("note.wipe")
+      parent.class_eval(&body)
+      config.commands = [Class.new(parent)]
+      expect { config.command_classes }.to raise_error(
+        ArgumentError, 'Scribe: "note.wipe" has a method `allowed` and no hook. Give the hook as a block: allowed { … }.'
+      )
+    end
+  end
+
+  it "takes a method `allowed` next to the hook, and a class method `allowed?`" do
+    hooked = command("note.wipe")
+    hooked.allowed { |user, _context| user == "ada" }
+    hooked.class_eval { def allowed = "a text" }
+    own = command("note.own")
+    own.define_singleton_method(:allowed?) { |user, _context| user == "ada" }
+    config.commands = [hooked, own]
+    expect(config.command_classes.map { |c| c.allowed?("bob", {}) }).to eq([false, false])
+  end
 end

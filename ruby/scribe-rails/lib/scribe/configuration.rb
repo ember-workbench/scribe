@@ -38,8 +38,8 @@ module Scribe
       @reverters = {}
     end
 
-    # The command classes (ADR 0018). It refuses a class with no id or no title, and a second
-    # class with the same id.
+    # The command classes (ADR 0018). It refuses a class with no id or no title, a second class
+    # with the same id, and a class with a method in the place of the policy hook.
     def command_classes
       classes = Array(commands).map { |command| command.is_a?(String) ? command.constantize : command }
       check_commands(classes)
@@ -74,8 +74,23 @@ module Scribe
         end
         raise ArgumentError, %(Scribe: "#{id}" has no title.) if command.command_title.blank?
 
+        check_hook(command)
         seen[id] = command
       end
+    end
+
+    # The policy hook is the block of the macro `allowed` or the policy of `policy`. A method with
+    # that name is not a hook, so a class with such a method and no hook is an error.
+    def check_hook(command)
+      return if command.command_policy
+
+      on_instance = %i[allowed allowed?].any? do |name|
+        command.method_defined?(name) || command.private_method_defined?(name)
+      end
+      return unless on_instance || command.method(:allowed).owner != Command.singleton_class
+
+      raise ArgumentError, %(Scribe: "#{command.command_id}" has a method `allowed` and no hook. ) +
+                           "Give the hook as a block: allowed { … }."
     end
   end
 

@@ -138,6 +138,24 @@ def test_a_class_in_the_place_of_an_allowed_hook_is_an_error():
         SearchIndex(table="books", strategy="fts", searchable=["title"], allowed=Policy)
 
 
+@pytest.mark.parametrize("hook", [type("Policy", (), {}), False, yes])
+def test_the_registry_checks_the_hook_of_a_class_whose_parent_has_one(hook):
+    class NoteCommand(Command):
+        id = "note.rename"
+        title = "Rename the note"
+
+        def allowed(self, user, context):
+            return user is not None
+
+        def run(self, ctx):
+            return None
+
+    registry = Registry()
+    with pytest.raises(TypeError, match='"note.rename" has .* hook `allowed`'):
+        registry.register(type("RenameNote", (NoteCommand,), {"allowed": hook}))
+    assert "note.rename" not in registry
+
+
 def test_a_class_that_gives_a_yes_or_a_no_is_a_hook():
     class SignedIn:
         def __init__(self, user):

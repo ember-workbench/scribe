@@ -79,20 +79,19 @@ def test_the_configuration_of_tokens_and_of_an_index_refuses_an_async_hook(name)
         SearchIndex(table="books", strategy="fts", searchable=["title"], **{name: yes})
 
 
-def test_true_permits_and_false_refuses():
-    assert permits(True, "allowed") is True
-    assert permits(False, "allowed") is False
+@pytest.mark.parametrize("answer", [True, 1, "admin", [0], object()])
+def test_a_value_that_counts_as_true_permits(answer):
+    assert permits(answer, "`allowed`") is True
 
 
-@pytest.mark.parametrize("answer", [None, 0, "", [], {}])
+@pytest.mark.parametrize("answer", [False, None, 0, "", [], {}])
 def test_an_empty_answer_refuses(answer):
-    assert permits(answer, "allowed") is False
+    assert permits(answer, "`allowed`") is False
 
 
-@pytest.mark.parametrize("answer", [1, "yes", [0], object(), len, "no".upper, (n for n in [1])])
-def test_another_answer_is_an_error(answer):
-    with pytest.raises(TypeError, match="`allowed` must give True or False. It gave: "):
-        permits(answer, "`allowed`")
+def test_an_async_generator_is_an_error():
+    with pytest.raises(TypeError, match="`allowed` gave an async generator"):
+        permits(steps(), "`allowed`")
 
 
 def test_an_awaitable_answer_is_an_error(recwarn):

@@ -49,8 +49,8 @@ class Command:
     A generator `run` is a job (ADR 0013): it yields the progress (0 to 1) and returns the
     result. `options(ctx, step, q)` gives the options of a step as a list (or a sliceable
     query) of `{label, value, kind?, preview?}`. `allowed(user, context)` is the policy hook
-    (ADR 0012): a method, or a hook such as `allowed = permissions("notes.delete_note")`. It
-    gives True or False.
+    (ADR 0012): a method, or a hook such as `allowed = permissions("notes.delete_note")`. An
+    empty answer refuses, such as False or None.
     `scope` is the scope of the writes without a scope in `X-Command`; override `scope_for`
     for a scope that depends on the run. The server makes a new instance for each call.
     """

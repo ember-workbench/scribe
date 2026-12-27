@@ -65,8 +65,8 @@ PLAIN = re.compile(r"^[a-z_][a-z0-9_]*$")
 class SearchIndex:
     """One index of the search endpoint: a Postgres table (or view) with a text column `id`.
 
-    `allowed(user)` is the policy hook. It gives True or False, and False gives 403.
-    `filter(user)` gives a filter that the server joins to the query filter with `and`.
+    `allowed(user)` is the policy hook. An empty answer, such as False, gives 403. `filter(user)`
+    gives a filter that the server joins to the query filter with `and`.
     """
 
     table: str

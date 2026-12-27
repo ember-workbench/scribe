@@ -1,4 +1,4 @@
-"""A policy hook that gives no boolean permits nothing, in each route that asks it."""
+"""What a policy hook says with each kind of answer, in each route that asks it."""
 
 import pytest
 
@@ -12,8 +12,12 @@ async def later(*args):
     return True
 
 
-# The registry cannot see that these give an awaitable, or an object, when they run.
-ANSWERS = [lambda *args: later(), lambda *args: object(), lambda *args: later]
+async def steps(*args):
+    yield True
+
+
+# The registry cannot see that these give a coroutine or an async generator when they run.
+ANSWERS = [lambda *args: later(), lambda *args: steps()]
 TOKEN = {"data": {"attributes": {"provider": "algolia", "index": "books"}}}
 SEARCH = {"data": [{"attributes": {"index": "books", "query": {"q": "dune"}}}]}
 
@@ -57,3 +61,28 @@ def test_a_search(api, hook, monkeypatch, settings):
         settings.SCRIBE = {**settings.SCRIBE, "SEARCH": {"books": books}}
         assert api.post("/search-results", SEARCH).status_code == 500
     assert statements == []
+
+
+@pytest.mark.parametrize("answer, status", [
+    (None, 403), (0, 403), ("", 403), ([], 403), ("admin", 201), (1, 201),
+])
+def test_an_empty_answer_refuses_and_a_record_permits(api, monkeypatch, settings, answer, status):
+    from scribe_django import views
+
+    monkeypatch.setattr(registry.commands["nav.home"], "allowed", lambda *args: answer)
+    monkeypatch.setattr(commands.TOKENS, "allowed", lambda *args: answer)
+    monkeypatch.setattr(views, "execute", lambda sql, params: [])
+    books = SearchIndex(table="books", strategy="fts", searchable=["title"],
+                        allowed=lambda user: answer)
+    settings.SCRIBE = {**settings.SCRIBE, "SEARCH": {"books": books}}
+    assert api.run("nav.home").status_code == status
+    assert ("nav.home" in api.get("/commands").text) is (status == 201)
+    assert api.post("/search-tokens", TOKEN).status_code == status
+    assert api.post("/search-results", SEARCH).status_code == {201: 200}.get(status, status)
+
+
+def test_an_async_hook_of_the_history_is_an_error(api, settings):
+    api.client.raise_request_exception = False
+    api.run("nav.home")
+    settings.SCRIBE = {**settings.SCRIBE, "READS_ALL_HISTORY": later}
+    assert api.get("/history-entries?filter[scope]=notes:1", user="bob").status_code == 500

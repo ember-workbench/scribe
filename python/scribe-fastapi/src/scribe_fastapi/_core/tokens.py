@@ -32,7 +32,7 @@ class TokenConfig:
 
     `keys`: the search key of each provider. Meilisearch takes `{"key": …, "uid": …}`.
     `filter(user)`: the policy filter of the user, only `eq` terms joined with `and`.
-    `allowed(user, provider, index)`: the policy hook. It gives True or False. False gives 403.
+    `allowed(user, provider, index)`: the policy hook. An empty answer, such as False, gives 403.
     `ttl`: the life of a token in seconds.
     """
 

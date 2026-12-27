@@ -92,3 +92,13 @@ def test_the_stale_error_of_a_host_view_names_the_writer_only_to_a_user_that_may
     settings.SCRIBE = {**settings.SCRIBE, "READS_ALL_HISTORY": hook}
     assert meta() == {"actor": {"id": "bob"}, "seq": 1, "version": 2}
     assert seen == [(own, "notes:1")]
+
+
+def test_an_entry_that_is_undone_stays_undone_when_its_group_gets_a_new_command(api):
+    api.run("note.rename", {"title": "A2"}, {"note": "1"}, **GROUP)
+    [entry] = api.history()
+    api.undo(entry["id"])
+    api.run("note.rename", {"title": "B2"}, {"note": "2"}, **GROUP)
+    [entry] = api.history()
+    assert entry["attributes"]["undone"] is True
+    assert api.undo(entry["id"]).json()["errors"][0]["code"] == "not-writable"

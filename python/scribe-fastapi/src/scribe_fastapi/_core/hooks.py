@@ -1,9 +1,9 @@
 """The answers of the policy hooks (ADR 0012).
 
-A hook is a function of the host that gives True or False (`allowed`) or a filter (`filter`). The
-service calls it from a worker thread or from a plain view. So a stack that has an event loop gives
-`set_waiter()` a function that waits for an `async` hook. With no such function, an `async` hook is
-an error: a coroutine is no answer.
+A hook is a function of the host that says yes or no (`allowed`, `reads_all_history`) or gives a
+filter (`filter`). The service calls it from a worker thread or from a plain view. So a stack that
+has an event loop gives `set_waiter()` a function that waits for an `async` hook. With no such
+function, an `async` hook is an error: a coroutine is no answer.
 """
 
 from __future__ import annotations
@@ -38,23 +38,22 @@ def check_hook(owner: str, name: str, hook: Any) -> None:
 
 
 def settled(answer: Any, name: str) -> Any:
-    """The answer of a hook. It waits for the answer of an `async` hook."""
-    if not inspect.isawaitable(answer):
-        return answer
-    if _waiter is not None:
-        return _waiter(answer)
-    if inspect.iscoroutine(answer):
-        answer.close()
-    raise TypeError(f"{name} gave an awaitable. Make the hook a plain function.")
+    """The answer of a hook. It waits for the answer of an `async` hook. A coroutine or an async
+    generator is never an answer, because each of them is always true.
+    """
+    while inspect.isawaitable(answer):
+        if _waiter is None:
+            if inspect.iscoroutine(answer):
+                answer.close()
+            raise TypeError(f"{name} gave an awaitable. Make the hook a plain function.")
+        answer = _waiter(answer)
+    if inspect.isasyncgen(answer):
+        raise TypeError(f"{name} gave an async generator. Give True or False.")
+    return answer
 
 
 def permits(answer: Any, name: str) -> bool:
-    """True when a policy hook gave True. An empty answer, such as None, refuses.
-
-    Another answer is an error. Many objects are always true, for example a method that the hook
-    did not call, so such an answer says nothing about the user.
+    """True when a policy hook says yes: True, or a value that counts as true, such as a record.
+    False, None and each empty value refuse.
     """
-    answer = settled(answer, name)
-    if answer is True or not answer:
-        return answer is True
-    raise TypeError(f"{name} must give True or False. It gave: {type(answer).__name__}.")
+    return bool(settled(answer, name))

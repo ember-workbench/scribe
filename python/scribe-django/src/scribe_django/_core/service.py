@@ -317,7 +317,7 @@ class Service:
         """
         last = rows[-1]
         changes = [change for row in rows for change in row.changes]
-        undone = last.undone
+        undone = rows[0].undone
         return {
             "type": "history-entries",
             "id": key,

@@ -58,15 +58,9 @@ def test_only_true_permits_the_rows_of_other_users(answer):
     assert not HistoryReader("ada", "ada", lambda user, scope: answer).reads_all("a:1")
 
 
-def test_an_async_hook_permits_nothing():
-    answers = []
-
+def test_an_async_hook_is_an_error():
     async def hook(user, scope):
         return True
 
-    def spy(user, scope):
-        answers.append(hook(user, scope))
-        return answers[0]
-
-    assert not HistoryReader("ada", "ada", spy).reads_all("a:1")
-    answers[0].close()
+    with pytest.raises(TypeError, match="The hook of the history gave an awaitable"):
+        HistoryReader("ada", "ada", hook).reads_all("a:1")

@@ -90,15 +90,53 @@ def test_the_routes_for_search_wait_for_the_policy_hooks(monkeypatch):
         assert queries
 
 
-@pytest.mark.parametrize("answer", [object(), only_ada, only_ada.__call__])
-def test_an_async_hook_that_gives_no_boolean_permits_nothing(api, monkeypatch, answer):
-    async def allowed(self, user, context):
+@pytest.mark.parametrize("answer, status", [(None, 403), (0, 403), ("", 403), ("admin", 201)])
+def test_an_async_hook_has_the_rule_of_a_plain_hook(api, monkeypatch, answer, status):
+    async def later(self, user, context):
         return answer
 
-    monkeypatch.setattr(registry.commands["admin.purge"], "allowed", allowed)
-    with pytest.raises(TypeError, match="must give True or False"):
+    for hook in (later, lambda self, user, context: answer):
+        monkeypatch.setattr(registry.commands["nav.home"], "allowed", hook)
+        assert api.run("nav.home").status_code == status
+
+
+def test_a_coroutine_that_an_async_hook_gives_is_no_answer(api, monkeypatch):
+    async def forgot(self, user, context):
+        return only_ada(user)
+
+    monkeypatch.setattr(registry.commands["admin.purge"], "allowed", forgot)
+    assert api.run("admin.purge", user="bob").status_code == 403
+    assert api.run("admin.purge").status_code == 201
+
+
+def test_an_async_generator_permits_nothing(api, monkeypatch):
+    async def steps(self, user, context):
+        yield True
+
+    monkeypatch.setattr(registry.commands["admin.purge"], "allowed", steps)
+    with pytest.raises(TypeError, match="gave an async generator"):
         api.run("admin.purge")
     assert len(api.titles()) == 3
+
+
+def test_the_server_waits_for_the_hook_of_the_history(api):
+    async def hook(user, scope):
+        return (user, scope) == ("bob", "notes:1")
+
+    api.scribe.config.reads_all_history = hook
+    api.run("note.rename", {"title": "A2"}, {"note": "1"})
+    assert len(api.history("bob")) == 1
+    api.scribe.config.reads_all_history = only_ada
+    assert api.history("bob") == []
+
+
+def test_the_hook_of_the_history_needs_true(api):
+    async def hook(user, scope):
+        return "yes"
+
+    api.scribe.config.reads_all_history = hook
+    api.run("note.rename", {"title": "A2"}, {"note": "1"})
+    assert api.history("bob") == []
 
 
 def test_an_error_of_an_async_hook_permits_nothing(api, monkeypatch):

@@ -33,6 +33,16 @@ export type Feature = (typeof FEATURES)[number]
 /**
  * A filter. One shape for every provider: each adapter translates it to the filter syntax of
  * its engine. Field names are the document field names.
+ *
+ * An empty group and an empty list have one meaning in every provider:
+ *
+ * - An empty `or` matches nothing, and an empty `in` too.
+ * - An empty `and` matches each document, and an empty `nin` too.
+ * - `not` turns the answer round, also for these.
+ *
+ * `undefined`, `null` and `NaN` are not values. The adapters of the engines refuse a filter with one
+ * of them (`bad-query`). In Postgres, a comparison with null matches nothing, but `neq` matches the
+ * documents that have a value.
  */
 export type Filter =
   | { field: string; op: 'eq' | 'neq'; value: string | number | boolean }

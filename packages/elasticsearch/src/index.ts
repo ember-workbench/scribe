@@ -2,6 +2,8 @@
 // Elasticsearch has no safe browser key, so the adapter sends no key: use a proxy (ADR 0002).
 // Search API: https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-search
 // Multi-search: https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-msearch
+// match_all and match_none: https://www.elastic.co/guide/en/elasticsearch/reference/8.17/query-dsl-match-all-query.html
+// OpenSearch match_all and match_none: https://docs.opensearch.org/latest/query-dsl/match-all/
 // kNN and hybrid: https://www.elastic.co/docs/solutions/search/vector/knn
 // multi_match: https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-multi-match-query
 // Highlights: https://www.elastic.co/docs/reference/elasticsearch/rest-apis/highlighting
@@ -54,27 +56,69 @@ const SUPPORTS: readonly Feature[] = [
 
 type Query = Record<string, unknown>
 
-/** Translates a `Filter` to the query DSL. `keyword` gives the field to use for a value. */
-export function filterQuery(filter: Filter, keyword: (field: string) => string): Query {
-  if ('and' in filter) return { bool: { filter: filter.and.map(f => filterQuery(f, keyword)) } }
-  if ('or' in filter)
-    return {
-      bool: { should: filter.or.map(f => filterQuery(f, keyword)), minimum_should_match: 1 },
-    }
-  if ('not' in filter) return { bool: { must_not: [filterQuery(filter.not, keyword)] } }
-  const field = keyword(filter.field)
+const EVERYTHING: Query = { match_all: {} }
+const NOTHING: Query = { match_none: {} }
+
+type FieldFilter = Extract<Filter, { op: string }>
+
+/** `undefined`, `null` and `NaN` are no value of a filter. */
+const isMissing = (value: unknown) => value === undefined || value === null || Number.isNaN(value)
+
+/** Refuses a filter with no value (see `Filter`). */
+function checkValue(filter: FieldFilter, provider: Flavor): void {
+  const values: unknown[] = Array.isArray(filter.value) ? filter.value : [filter.value]
+  if (values.some(isMissing))
+    throw new SearchError('bad-query', `${provider}: the filter on ${filter.field} has no value.`, {
+      provider,
+    })
+}
+
+const not = (query: Query): Query => ({ bool: { must_not: [query] } })
+
+const termsQuery = (field: string, value: unknown[]): Query =>
+  value.length === 0 ? NOTHING : { terms: { [field]: value } }
+
+/** Translates a filter on one field. `field` is the field of the engine. */
+function fieldQuery(filter: FieldFilter, field: string): Query {
   switch (filter.op) {
     case 'eq':
       return { term: { [field]: filter.value } }
     case 'neq':
-      return { bool: { must_not: [{ term: { [field]: filter.value } }] } }
+      return not({ term: { [field]: filter.value } })
     case 'in':
-      return { terms: { [field]: filter.value } }
+      return termsQuery(field, filter.value)
     case 'nin':
-      return { bool: { must_not: [{ terms: { [field]: filter.value } }] } }
+      return not(termsQuery(field, filter.value))
     default:
       return { range: { [field]: { [filter.op]: filter.value } } }
   }
+}
+
+/**
+ * Translates a `Filter` to the query DSL. `keyword` gives the field to use for a value. An empty
+ * group and an empty list have a query of their own (see `Filter`).
+ */
+export function filterQuery(
+  filter: Filter,
+  keyword: (field: string) => string,
+  provider: Flavor = 'elasticsearch',
+): Query {
+  if ('and' in filter)
+    return filter.and.length === 0
+      ? EVERYTHING
+      : { bool: { filter: filter.and.map(f => filterQuery(f, keyword, provider)) } }
+  if ('or' in filter)
+    return filter.or.length === 0
+      ? NOTHING
+      : {
+          bool: {
+            should: filter.or.map(f => filterQuery(f, keyword, provider)),
+            minimum_should_match: 1,
+          },
+        }
+  if ('not' in filter) return not(filterQuery(filter.not, keyword, provider))
+  checkValue(filter, provider)
+  return fieldQuery(filter, keyword(filter.field))
 }
 
 /** Splits a value with highlight tags into parts. */
@@ -234,7 +278,7 @@ export function elasticsearch(options: ElasticsearchOptions): SearchProvider {
   async function body(index: string, query: SearchQuery) {
     const vector = await resolveVector(query)
     const { page, perPage, fields, highlight, ratio } = settings(index, query)
-    const filter = query.filter ? [filterQuery(query.filter, keyword)] : []
+    const filter = query.filter ? [filterQuery(query.filter, keyword, name)] : []
     const text = textQuery(query, fields)
     const plan = { vectorField, k: page * perPage, ratio, text, filter, q: query.q }
     let search: Query = { query: { bool: { must: [text], filter } } }

@@ -20,6 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .hooks import check_hook
 from .protocol import ScribeError, error, invalid
 from .sql import (
     START,
@@ -64,8 +65,8 @@ PLAIN = re.compile(r"^[a-z_][a-z0-9_]*$")
 class SearchIndex:
     """One index of the search endpoint: a Postgres table (or view) with a text column `id`.
 
-    `allowed(user)` is the policy hook: False gives 403. `filter(user)` gives a filter that the
-    server joins to the query filter with `and`.
+    `allowed(user)` is the policy hook. It gives True or False, and False gives 403.
+    `filter(user)` gives a filter that the server joins to the query filter with `and`.
     """
 
     table: str
@@ -83,6 +84,8 @@ class SearchIndex:
     def __post_init__(self) -> None:
         if self.strategy not in FEATURES:
             raise ValueError(f"The strategy {self.strategy} is not one of {sorted(FEATURES)}.")
+        for name in ("allowed", "filter"):
+            check_hook("SearchIndex", name, getattr(self, name))
 
     @property
     def fields(self) -> set[str]:

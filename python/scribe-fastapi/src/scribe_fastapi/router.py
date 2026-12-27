@@ -9,10 +9,11 @@ scribe.mount(app, prefix="/scribe")
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from anyio import from_thread, to_thread
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
@@ -20,6 +21,7 @@ from sqlalchemy.exc import DataError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from ._core.commands import Registry, registry
+from ._core.hooks import set_waiter
 from ._core.log import OpenCommand, opened
 from ._core.protocol import HEADER_SEQ, MEDIA_TYPE, ScribeError, Stale, invalid, read_headers
 from ._core.search import SearchIndex
@@ -27,6 +29,27 @@ from ._core.service import Config, Jobs, Reply, Service
 from ._core.tokens import TokenConfig
 from .jobs import SessionJobs
 from .store import SqlStore
+
+
+def _wait(awaitable: Awaitable[Any]) -> Any:
+    """Waits for an `async` policy hook. The hook runs on the event loop of the app, and the worker
+    thread of the request waits for it.
+    """
+
+    async def settle() -> Any:
+        # The thread does no work while it waits. So the pool gets one more thread for that time.
+        # Else a hook that needs a thread can wait for ever, when each thread waits for a hook.
+        pool = to_thread.current_default_thread_limiter()
+        pool.total_tokens += 1
+        try:
+            return await awaitable
+        finally:
+            pool.total_tokens -= 1
+
+    return from_thread.run(settle)
+
+
+set_waiter(_wait)
 
 
 def default_actor(user: Any) -> str:

@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 
+from . import hooks
 from .commands import Registry, RunContext
 from .log import Change, LoggedCommand, OpenCommand, Run, Store, opened
 from .protocol import (
@@ -101,7 +102,9 @@ def _has_needs(command: Any, have: list[str] | None) -> bool:
 
 
 def _join_policy(index: SearchIndex, user: Any, query: dict[str, Any]) -> None:
-    policy = index.filter(user) if index.filter else None
+    if not index.filter:
+        return
+    policy = hooks.settled(index.filter(user), "The hook `filter` of an index")
     if policy:
         given = query.get("filter")
         query["filter"] = {"and": [policy, given]} if given else policy
@@ -383,8 +386,10 @@ class Service:
             raise not_found(f"Token minting for {provider}")
         if index not in tokens.indexes:
             raise not_found(f"Index {index}")
-        if tokens.allowed and not tokens.allowed(user, provider, index):
-            raise forbidden()
+        if tokens.allowed:
+            answer = tokens.allowed(user, provider, index)
+            if not hooks.permits(answer, "The hook `allowed` of the tokens"):
+                raise forbidden()
         return tokens
 
     def token(self, user: Any, body: Any) -> Reply:
@@ -419,7 +424,9 @@ class Service:
         if index is None:
             pointer = f"/data/{n}/attributes/index"
             raise not_found(f"Index {name}", source={"pointer": pointer})
-        if index.allowed and not index.allowed(user):
+        if index.allowed and not hooks.permits(
+            index.allowed(user), f'The hook `allowed` of the index "{name}"'
+        ):
             raise forbidden()
         query = check_query(index, attributes.get("query"), f"/data/{n}/attributes/query")
         _join_policy(index, user, query)

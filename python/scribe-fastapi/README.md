@@ -63,7 +63,8 @@ class RenameNote(Command):
 
 - `options(ctx, step, q)` gives the options of a step: a list of
   `{"label", "value", "kind", "preview"}`. The server cuts it into pages.
-- `allowed(user, context)` is the policy hook. The catalog lists only allowed commands, and a
+- `allowed(user, context)` is the policy hook. It gives `True` or `False`, and it can be an
+  `async def`: the server waits for the answer. The catalog lists only allowed commands, and a
   run checks the hook again.
 - `scope` is a class attribute. Override `scope_for(ctx)` for a scope that comes from the
   context. A scope in the `X-Command` header has priority.

@@ -8,6 +8,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, TypeVar
 
+from .hooks import check_hook, permits
 from .protocol import not_found
 
 #: The id of the protocol (ADR 0009): a letter, then letters, digits, dots and underscores.
@@ -48,7 +49,8 @@ class Command:
     A generator `run` is a job (ADR 0013): it yields the progress (0 to 1) and returns the
     result. `options(ctx, step, q)` gives the options of a step as a list (or a sliceable
     query) of `{label, value, kind?, preview?}`. `allowed(user, context)` is the policy hook
-    (ADR 0012): a method, or a hook such as `allowed = permissions("notes.delete_note")`.
+    (ADR 0012): a method, or a hook such as `allowed = permissions("notes.delete_note")`. It
+    gives True or False.
     `scope` is the scope of the writes without a scope in `X-Command`; override `scope_for`
     for a scope that depends on the run. The server makes a new instance for each call.
     """
@@ -84,7 +86,7 @@ class Command:
         return inspect.isgeneratorfunction(type(self).run)
 
     def allows(self, user: Any, context: dict[str, str]) -> bool:
-        return bool(self.allowed(user, context))
+        return permits(self.allowed(user, context), f'The hook `allowed` of "{self.id}"')
 
     def resource(self) -> dict[str, Any]:
         attributes: dict[str, Any] = {"title": self.title}
@@ -106,7 +108,8 @@ class Registry:
     """The command classes of a host, in the order of registration.
 
     It refuses an id that the protocol does not allow, a second class with the same id, a
-    class with no title and a class with no `run`. `get(id)` and iteration give new instances.
+    class with no title and a class with no `run`. In a stack that cannot wait for it, it also
+    refuses an `async` policy hook. `get(id)` and iteration give new instances.
     """
 
     def __init__(self) -> None:
@@ -125,6 +128,7 @@ class Registry:
             raise TypeError(f'Registry: "{id}" has no title.')
         if command.run is Command.run:
             raise TypeError(f'Registry: "{id}" has no run.')
+        check_hook(f'Registry: "{id}"', "allowed", command.allowed)
         self.commands[id] = command
         return command
 

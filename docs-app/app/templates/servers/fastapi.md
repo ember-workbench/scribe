@@ -172,6 +172,12 @@ id.
 The [policy hook](protocol.md) of a command is its `allowed(user, context)` method. The `user`
 is the result of your `get_user` dependency. The server also checks the hook on undo and redo.
 
+A hook must give `True` or `False`. `None` or an empty value also refuses, and any other value is an
+error, for example a record. The hook can be an `async def`: the server waits for its answer, on the
+event loop of your app. The same rules apply to the `allowed` hook of a `TokenConfig` and of a
+`SearchIndex`, and their `filter` can also be an `async def`. The other methods of a command are plain
+functions.
+
 ```python
 @registry.register
 class PurgeNotes(Command):

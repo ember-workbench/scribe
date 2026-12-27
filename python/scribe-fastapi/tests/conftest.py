@@ -9,8 +9,9 @@ MEDIA = "application/vnd.api+json"
 class Api:
     """A JSON:API client on the FastAPI test client."""
 
-    def __init__(self, client):
+    def __init__(self, client, scribe=None):
         self.client = client
+        self.scribe = scribe
 
     def get(self, path, user="ada"):
         return self.client.get(f"/scribe{path}", headers={"X-Test-User": user})
@@ -44,8 +45,8 @@ class Api:
 
 @pytest.fixture
 def api():
-    app, _ = make_app("sqlite://")
+    app, scribe = make_app("sqlite://")
     with TestClient(app) as client:
-        api = Api(client)
+        api = Api(client, scribe)
         assert api.post("/test/reset").status_code == 204
         yield api

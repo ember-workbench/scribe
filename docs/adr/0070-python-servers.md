@@ -31,6 +31,11 @@ host write answers a retry, or what the id of a history entry is.
   `seq` has no gaps in its scope, so the scope makes the id unique.
 - **Undo and redo check the policy hook** of each command of the entry. A user that may not
   run a command may not undo it.
+- **A policy hook gives True or False** (added on 2026-12-26). The rule is for `allowed` of a
+  command, of a `TokenConfig` and of a `SearchIndex`. An empty answer such as `None` refuses. Another
+  answer is an error, because many objects are always true. FastAPI waits for an `async` hook, and for
+  an `async` `filter`: the service runs in a worker thread, and the hook runs on the event loop of the
+  app. Django refuses an `async` hook when the host registers the command or makes the configuration.
 - **A write with no scope** (no scope in `X-Command`, and no `scope` on the command) goes in
   the log with the scope `""`. It is on no undo list.
 - **The default reverter** of a model sets `version` itself. A model whose `save()` changes

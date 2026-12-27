@@ -4,6 +4,7 @@ import {
   CommandRegistry,
   createServer,
   memoryStore,
+  type Actor,
   type CommandClass,
   type OptionsInput,
   type RunContext,
@@ -149,6 +150,63 @@ describe('CommandRegistry', () => {
         }
       }
       expect(new CommandRegistry([Both]).has('note.wipe')).toBe(true)
+      expect(new CommandRegistry([class extends Both {}]).has('note.wipe')).toBe(true)
+    })
+
+    describe('under a parent class with the method', () => {
+      class SignedIn extends Wipe {
+        allowed(user: Actor | null): boolean {
+          return user !== null
+        }
+        options() {
+          return []
+        }
+      }
+      class OneUser extends SignedIn {
+        static allowed(user: Actor | null) {
+          return user?.id === 'ada'
+        }
+      }
+      class OneUserChild extends OneUser {}
+      class OwnOptions extends SignedIn {
+        static options() {
+          return []
+        }
+      }
+
+      it.each([
+        ['a method `allowed`', OneUser, 'allowed'],
+        ['an `allowed` between the class and that parent', OneUserChild, 'allowed'],
+        ['a method `options`', OwnOptions, 'options'],
+      ])('stops the registration: %s', (_name, command, hook) => {
+        expect(() => new CommandRegistry([command])).toThrow(
+          `CommandRegistry: "note.wipe" has a static \`${hook}\`. Make it a method.`,
+        )
+      })
+
+      it('can be a value that the method of the parent reads', () => {
+        class Users extends Wipe {
+          static allowed: readonly string[] = []
+          allowed(user: Actor | null) {
+            return (this.constructor as typeof Users).allowed.includes(user?.id ?? '')
+          }
+        }
+        class AdaOnly extends Users {
+          static override allowed = ['ada']
+        }
+        const [ada] = [...new CommandRegistry([AdaOnly])].map(command => new command())
+        expect(ada?.allowed?.({ id: 'ada' }, {})).toBe(true)
+        expect(ada?.allowed?.({ id: 'bob' }, {})).toBe(false)
+      })
+
+      it('can stand next to a method of the same class', () => {
+        class Own extends OneUser {
+          override allowed(user: Actor | null) {
+            return OneUser.allowed(user)
+          }
+        }
+        expect(new CommandRegistry([Own]).has('note.wipe')).toBe(true)
+      })
     })
   })
 

@@ -64,7 +64,7 @@ The static fields of a command are `id`, `title`, `section`, `aliases`, `keys`, 
 `schema`, `steps` and `undoable`. `schema` is the JSON Schema of the arguments, and the catalog
 sends it as `arguments`. (A static field with the name `arguments` collides with
 `Function.arguments`.) The methods of the instance are `run`, `job`, `allowed` and `options`. The
-registry refuses a static `allowed` and a static `options`. The server checks
+registry refuses a static `allowed` or `options` in the place of the method. The server checks
 the arguments with Ajv before the command runs.
 
 `RunContext<typeof RenameNote>` gives `context.note` the type `string`, because `needs` has

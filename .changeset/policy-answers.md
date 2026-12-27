@@ -19,8 +19,8 @@ of the search tokens. With no hook, every user may, as before.
   make the `TokenConfig` or the `SearchIndex`. Make the hook a plain function.
 - **`scribe-django`** and **`scribe-fastapi`** give an error for `False` in the place of a hook, for an
   `async` function that gives the id of the user (`ACTOR`, `actor`), and for a generator.
-- **`scribe-rails`** gives an error for `allowed` with no block. Else it does not change, and
-  **`scribe-laravel`** does not change: `nil`, `null` and `false` refused before.
+- **`scribe-rails`** gives an error for `allowed` with no block. **`scribe-laravel`** does not change. In
+  these two, `nil`, `null` and `false` refused before.
 
 At the update:
 

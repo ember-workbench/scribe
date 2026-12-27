@@ -23,8 +23,13 @@ Proposed (plan, 2026-12-03).
   so the contract asks only for this: `true` permits, and `false`, nothing and an error refuse. The
   command suite of `@scribe-ts/conformance` has cases for nothing and `false`, and the conformance app
   of each server has hooks that give them. `FakeCommandServer` permits only with `true`.
-- The hook of a command has one place in each language, and another place is an error when the host
-  registers the command: a static `allowed` in Node, and a method `allowed` and no hook in Rails. PHP
-  itself refuses a static `allowed()`. Python reads a hook on the class and on the instance.
+- The hook of a command has one place in each language, and another place is an error: a static
+  `allowed` in Node, and a method `allowed` in Rails. When a parent class has the hook, it is an error
+  too, for a static function in Node and for a method with the two parameters of a hook in Rails.
+  Another static value or method is then for the host. PHP itself refuses a static `allowed()`. Python
+  reads a hook on the class and on the instance.
+- Node gives that error when the host registers the command. Rails gives it at the first request that
+  reads the list of the commands, because the list has names that load on use. So the app starts, but
+  the catalog, the options, each run, an undo and a redo give an error, also for the other commands.
 - The hook `filter` gives no filter with `null`, `None` or `nil`. On Node, `undefined` is an error,
   because a function with no `return` gives it.

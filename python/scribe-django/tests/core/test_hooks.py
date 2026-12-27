@@ -117,6 +117,42 @@ def test_a_hook_that_is_not_a_function_is_an_error(hook):
         Config(registry=Registry(), actor=str, reads_all_history=hook)
 
 
+def test_a_class_in_the_place_of_an_allowed_hook_is_an_error():
+    class Policy:
+        def __init__(self, *args):
+            pass
+
+    class RenameNote(Command):
+        id = "note.rename"
+        title = "Rename the note"
+        allowed = Policy
+
+        def run(self, ctx):
+            return None
+
+    with pytest.raises(TypeError, match='"note.rename" has a class as the hook `allowed`'):
+        Registry().register(RenameNote)
+    with pytest.raises(TypeError, match="TokenConfig has a class as the hook `allowed`"):
+        TokenConfig(keys={}, indexes=[], filter=lambda user: {}, allowed=Policy)
+    with pytest.raises(TypeError, match="SearchIndex has a class as the hook `allowed`"):
+        SearchIndex(table="books", strategy="fts", searchable=["title"], allowed=Policy)
+
+
+def test_a_class_that_gives_a_yes_or_a_no_is_a_hook():
+    class SignedIn:
+        def __init__(self, user):
+            self.user = user
+
+        def __bool__(self):
+            return self.user is not None
+
+    for hook in (bool, SignedIn):
+        index = SearchIndex(table="books", strategy="fts", searchable=["title"], allowed=hook)
+        assert permits(index.allowed("ada"), "`allowed`") is True
+        assert permits(index.allowed(None), "`allowed`") is False
+    assert Config(registry=Registry(), actor=str).actor("ada") == "ada"
+
+
 def test_an_async_actor_function_is_an_error():
     with pytest.raises(TypeError, match="Config has an `async` hook `actor`"):
         Config(registry=Registry(), actor=yes)

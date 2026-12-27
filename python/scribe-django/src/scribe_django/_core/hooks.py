@@ -33,10 +33,13 @@ def is_async(hook: Any) -> bool:
 
 def check_hook(owner: str, name: str, hook: Any, wait: bool = True) -> None:
     """Refuses a hook that is not a function, for example `False`. None means that there is no
-    hook. It also refuses an `async` hook in a stack that cannot wait for it, or with `wait` False.
+    hook. It also refuses an `async` hook in a stack that cannot wait for it, or with `wait` False,
+    and a class as an `allowed`: its instance always counts as true, unless it has a `__bool__`.
     """
     if hook is not None and not callable(hook):
         raise TypeError(f"{owner} has a hook `{name}` that is not a function.")
+    if name == "allowed" and isinstance(hook, type) and not hasattr(hook, "__bool__"):
+        raise TypeError(f"{owner} has a class as the hook `{name}`. Give a function or an object.")
     if is_async(hook) and not (wait and _waiter):
         raise TypeError(f"{owner} has an `async` hook `{name}`. Make it a plain function.")
 

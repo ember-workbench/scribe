@@ -43,6 +43,11 @@ const INVERSE = {
   lte: 'gt',
 } as const
 
+type FieldFilter = Extract<Filter, { op: string }>
+
+/** A filter with no `not` and no empty part. */
+type Folded = FieldFilter | { and: Folded[] } | { or: Folded[] }
+
 /** Moves a `not` down to the leaves. Pinecone `$not` wraps one field clause only. */
 function negate(filter: Filter): Filter {
   if ('and' in filter) return { or: filter.and.map(negate) }
@@ -62,42 +67,63 @@ const OPS = {
   gte: '$gte',
 }
 
-/** `undefined`, `null` and `NaN` are no value of a filter. */
-const isMissing = (value: unknown) => value === undefined || value === null || Number.isNaN(value)
+/** `undefined`, `null`, `NaN` and a date that is not valid are no value of a filter. */
+const isMissing = (value: unknown) =>
+  value === undefined || value === null || Number.isNaN(value.valueOf())
 
-/** A filter on one field. An empty `in` matches nothing, and an empty `nin` matches each document. */
-function foldField(filter: Extract<Filter, { op: string }>): Filter | boolean {
+/** JSON has no infinite number, so no document has one. */
+const isInfinite = (value: unknown) => value === Infinity || value === -Infinity
+
+/** True for a range past the last number: `lt` and `lte` of `-Infinity`, `gt` and `gte` of `Infinity`. */
+const isNoRange = ({ op, value }: FieldFilter) =>
+  /^[lg]/.test(op) && value === (op.startsWith('l') ? -Infinity : Infinity)
+
+/** Refuses a filter with no value (see `Filter`). */
+function checkValue(filter: FieldFilter): void {
   const values: unknown[] = Array.isArray(filter.value) ? filter.value : [filter.value]
   if (values.some(isMissing))
     throw new SearchError('bad-query', `${NAME}: the filter on ${filter.field} has no value.`, {
       provider: NAME,
     })
-  if (values.length > 0 || (filter.op !== 'in' && filter.op !== 'nin')) return filter
-  return filter.op === 'nin'
+}
+
+/** A list with no infinite number. An empty `in` matches nothing, and an empty `nin` each document. */
+function foldList(filter: Extract<FieldFilter, { op: 'in' | 'nin' }>): FieldFilter | boolean {
+  const value = filter.value.filter(item => !isInfinite(item))
+  return value.length === 0 ? filter.op === 'nin' : { ...filter, value }
+}
+
+/** A filter on one field, or a boolean when each document or no document matches. */
+function foldField(filter: FieldFilter): FieldFilter | boolean {
+  checkValue(filter)
+  if (filter.op === 'in' || filter.op === 'nin') return foldList(filter)
+  if (isNoRange(filter) || (filter.op === 'eq' && isInfinite(filter.value))) return false
+  return filter.op === 'neq' && isInfinite(filter.value) ? true : filter
 }
 
 /** `decides` is the part that decides a group alone: `false` for an `and`, `true` for an `or`. */
 function foldGroup(
-  parts: (Filter | boolean)[],
+  parts: (Folded | boolean)[],
   decides: boolean,
-  group: (parts: Filter[]) => Filter,
-): Filter | boolean {
+  group: (parts: Folded[]) => Folded,
+): Folded | boolean {
   if (parts.includes(decides)) return decides
   const rest = parts.filter(part => typeof part !== 'boolean')
   return rest.length > 0 ? group(rest) : !decides
 }
 
 /**
- * Takes the empty groups and the empty lists out of a filter (see `Filter`). The result is `true`
+ * Takes each `not` and the empty groups and lists out of a filter (see `Filter`). The result is `true`
  * for a filter that matches each document, and `false` for one that matches nothing. The
  * documentation of Pinecone gives no filter for `false`, so the adapter answers it itself.
  */
-function fold(filter: Filter): Filter | boolean {
+function fold(filter: Filter): Folded | boolean {
   if ('and' in filter) return foldGroup(filter.and.map(fold), false, and => ({ and }))
   if ('or' in filter) return foldGroup(filter.or.map(fold), true, or => ({ or }))
   if ('not' in filter) {
     const part = fold(filter.not)
-    return typeof part === 'boolean' ? !part : { not: part }
+    // The inverse of an operator can match nothing, for example `gt Infinity`. So it folds again.
+    return typeof part === 'boolean' ? !part : fold(negate(part))
   }
   return foldField(filter)
 }
@@ -117,11 +143,11 @@ function nothing<T extends Doc>(query: SearchQuery): SearchResult<T> {
   }
 }
 
-/** The metadata filter of a filter that has no empty part. */
-function metadataFilter(filter: Filter): Record<string, unknown> {
+/** The metadata filter of a folded filter. A range up to infinity matches each document with the field. */
+function metadataFilter(filter: Folded): Record<string, unknown> {
   if ('and' in filter) return { $and: filter.and.map(metadataFilter) }
   if ('or' in filter) return { $or: filter.or.map(metadataFilter) }
-  if ('not' in filter) return metadataFilter(negate(filter.not))
+  if (isInfinite(filter.value)) return { [filter.field]: { $exists: true } }
   return { [filter.field]: { [OPS[filter.op]]: filter.value } }
 }
 

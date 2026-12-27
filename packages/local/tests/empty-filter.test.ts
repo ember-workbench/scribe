@@ -1,7 +1,16 @@
 // Empty groups, empty lists and missing values in a filter (`Filter` of @scribe-ts/core).
 import { describe, expect, it } from 'vitest'
 import type { Filter } from '@scribe-ts/core'
-import { EVERYTHING, NO_VALUE, NOTHING, ONLY_MYSTERY } from '../../core/tests/empty-filters.ts'
+import {
+  EVERYTHING,
+  INFINITE_BOUND,
+  INFINITE_EVERYTHING,
+  INFINITE_IN_LIST,
+  INFINITE_NOTHING,
+  NO_VALUE,
+  NOTHING,
+  ONLY_MYSTERY,
+} from '../../core/tests/empty-filters.ts'
 import { local, matches } from '../src/index.ts'
 
 const docs = [
@@ -32,6 +41,28 @@ describe.each(['orama', 'minisearch'] as const)('local (%s), empty groups', engi
       kind: 'bad-query',
       message: 'local: the filter on genre has no value.',
     })
+  })
+})
+
+describe('matches(), infinite numbers', () => {
+  const years = [{ id: '1', year: 1965 }, { id: '2', year: 1800 }, { id: '3' }]
+  const ids = (filter: Filter) => years.filter(doc => matches(doc, filter)).map(doc => doc.id)
+
+  it.each(INFINITE_NOTHING)('matches nothing: %s', (_name, filter) => {
+    expect(ids(filter)).toEqual([])
+  })
+
+  it.each(INFINITE_EVERYTHING)('matches each document: %s', (_name, filter) => {
+    expect(ids(filter)).toEqual(['1', '2', '3'])
+  })
+
+  it.each(INFINITE_BOUND)('matches the documents with the field: %s', (_name, filter) => {
+    expect(ids(filter)).toEqual(['1', '2'])
+  })
+
+  it('leaves the infinite numbers out of a list', () => {
+    expect(ids(INFINITE_IN_LIST.in)).toEqual(['1'])
+    expect(ids(INFINITE_IN_LIST.nin)).toEqual(['2', '3'])
   })
 })
 

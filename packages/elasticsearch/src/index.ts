@@ -61,8 +61,16 @@ const NOTHING: Query = { match_none: {} }
 
 type FieldFilter = Extract<Filter, { op: string }>
 
-/** `undefined`, `null` and `NaN` are no value of a filter. */
-const isMissing = (value: unknown) => value === undefined || value === null || Number.isNaN(value)
+/** `undefined`, `null`, `NaN` and a date that is not valid are no value of a filter. */
+const isMissing = (value: unknown) =>
+  value === undefined || value === null || Number.isNaN(value.valueOf())
+
+/** JSON has no infinite number, so no document has one. */
+const isInfinite = (value: unknown) => value === Infinity || value === -Infinity
+
+/** True for a range past the last number: `lt` and `lte` of `-Infinity`, `gt` and `gte` of `Infinity`. */
+const isNoRange = ({ op, value }: FieldFilter) =>
+  /^[lg]/.test(op) && value === (op.startsWith('l') ? -Infinity : Infinity)
 
 /** Refuses a filter with no value (see `Filter`). */
 function checkValue(filter: FieldFilter, provider: Flavor): void {
@@ -75,22 +83,30 @@ function checkValue(filter: FieldFilter, provider: Flavor): void {
 
 const not = (query: Query): Query => ({ bool: { must_not: [query] } })
 
-const termsQuery = (field: string, value: unknown[]): Query =>
-  value.length === 0 ? NOTHING : { terms: { [field]: value } }
+const termQuery = (field: string, value: unknown): Query =>
+  isInfinite(value) ? NOTHING : { term: { [field]: value } }
 
-/** Translates a filter on one field. `field` is the field of the engine. */
+function termsQuery(field: string, values: unknown[]): Query {
+  const finite = values.filter(value => !isInfinite(value))
+  return finite.length === 0 ? NOTHING : { terms: { [field]: finite } }
+}
+
+/**
+ * Translates a filter on one field. `field` is the field of the engine. An infinite bound that is left
+ * is `null` in the JSON, and a range has no bound there.
+ */
 function fieldQuery(filter: FieldFilter, field: string): Query {
   switch (filter.op) {
     case 'eq':
-      return { term: { [field]: filter.value } }
+      return termQuery(field, filter.value)
     case 'neq':
-      return not({ term: { [field]: filter.value } })
+      return not(termQuery(field, filter.value))
     case 'in':
       return termsQuery(field, filter.value)
     case 'nin':
       return not(termsQuery(field, filter.value))
     default:
-      return { range: { [field]: { [filter.op]: filter.value } } }
+      return isNoRange(filter) ? NOTHING : { range: { [field]: { [filter.op]: filter.value } } }
   }
 }
 

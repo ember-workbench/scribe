@@ -73,3 +73,47 @@ export const NULL_IN_SQL: [name: string, filter: Filter][] = [undefined, null].f
     [`a not of eq ${value}`, { not: leaf('eq', value) }],
   ],
 )
+
+const range = (op: 'lt' | 'lte' | 'gt' | 'gte', value: number): Filter => ({
+  field: 'year',
+  op,
+  value,
+})
+const equal = (op: 'eq' | 'neq', value: number): Filter => ({ field: 'year', op, value })
+const list = (op: 'in' | 'nin', value: number[]): Filter => ({ field: 'year', op, value })
+
+/** No document has an infinite number, because JSON has none. Each filter matches nothing. */
+export const INFINITE_NOTHING: [name: string, filter: Filter][] = [
+  ['lt -Infinity', range('lt', -Infinity)],
+  ['lte -Infinity', range('lte', -Infinity)],
+  ['gt Infinity', range('gt', Infinity)],
+  ['gte Infinity', range('gte', Infinity)],
+  ['eq Infinity', equal('eq', Infinity)],
+  ['eq -Infinity', equal('eq', -Infinity)],
+  ['in a list of infinite numbers', list('in', [Infinity, -Infinity])],
+  ['an and with lte -Infinity', { and: [MYSTERY, range('lte', -Infinity)] }],
+  ['a not of neq Infinity', { not: equal('neq', Infinity) }],
+  ['a not of nin Infinity', { not: list('nin', [Infinity]) }],
+]
+
+/** Each filter matches each document. */
+export const INFINITE_EVERYTHING: [name: string, filter: Filter][] = [
+  ['neq Infinity', equal('neq', Infinity)],
+  ['nin a list of infinite numbers', list('nin', [Infinity, -Infinity])],
+  ['a not of eq Infinity', { not: equal('eq', Infinity) }],
+  ['a not of lte -Infinity', { not: range('lte', -Infinity) }],
+]
+
+/** Each filter matches the documents that have the field `year`. */
+export const INFINITE_BOUND: [name: string, filter: Filter][] = [
+  ['lt Infinity', range('lt', Infinity)],
+  ['lte Infinity', range('lte', Infinity)],
+  ['gt -Infinity', range('gt', -Infinity)],
+  ['gte -Infinity', range('gte', -Infinity)],
+]
+
+/** A list with a finite and an infinite number is the list of the finite one. */
+export const INFINITE_IN_LIST = {
+  in: list('in', [1965, Infinity]),
+  nin: list('nin', [1965, Infinity]),
+}

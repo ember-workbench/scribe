@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { Filter } from '@scribe-ts/core'
 import {
   EVERYTHING,
+  INFINITE_BOUND,
+  INFINITE_EVERYTHING,
+  INFINITE_IN_LIST,
+  INFINITE_NOTHING,
   MYSTERY,
   NO_VALUE,
   NOTHING,
@@ -36,7 +40,11 @@ function test(query: Query, genre: string): boolean {
   )
 }
 
-const genres = (filter: Filter) => ['mystery', 'fantasy'].filter(g => test(translate(filter), g))
+function genres(filter: Filter): string[] {
+  const query = translate(filter)
+  expect(JSON.stringify(query)).not.toContain('null')
+  return ['mystery', 'fantasy'].filter(genre => test(query, genre))
+}
 
 describe('filterQuery, empty groups', () => {
   it('uses match_none and match_all', () => {
@@ -58,6 +66,33 @@ describe('filterQuery, empty groups', () => {
 
   it.each(ONLY_MYSTERY)('keeps the other part: %s', (_name, filter) => {
     expect(genres(filter)).toEqual(genres(MYSTERY))
+  })
+})
+
+describe('filterQuery, infinite numbers', () => {
+  it.each(INFINITE_NOTHING)('matches nothing: %s', (_name, filter) => {
+    expect(genres(filter)).toEqual([])
+  })
+
+  it.each(INFINITE_EVERYTHING)('matches each document: %s', (_name, filter) => {
+    expect(genres(filter)).toEqual(['mystery', 'fantasy'])
+  })
+
+  // The JSON has null for the bound: the range has no bound on that side.
+  it.each(INFINITE_BOUND)('keeps the range: %s', (_name, filter) => {
+    const { op, value } = filter as { op: string; value: number }
+    expect(translate(filter)).toEqual({ range: { year: { [op]: value } } })
+  })
+
+  it('leaves the infinite numbers out of a list', () => {
+    const terms = { terms: { year: [1965] } }
+    expect(translate(INFINITE_IN_LIST.in)).toEqual(terms)
+    expect(translate(INFINITE_IN_LIST.nin)).toEqual({ bool: { must_not: [terms] } })
+  })
+
+  it('refuses a date that is not valid', () => {
+    const filter = { field: 'day', op: 'lte', value: new Date('x') } as unknown as Filter
+    expect(() => translate(filter)).toThrow('elasticsearch: the filter on day has no value.')
   })
 })
 

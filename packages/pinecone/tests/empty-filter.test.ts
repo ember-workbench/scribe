@@ -4,6 +4,10 @@ import { describe, expect, it } from 'vitest'
 import type { Filter, SearchQuery } from '@scribe-ts/core'
 import {
   EVERYTHING,
+  INFINITE_BOUND,
+  INFINITE_EVERYTHING,
+  INFINITE_IN_LIST,
+  INFINITE_NOTHING,
   MYSTERY,
   NO_VALUE,
   NOTHING,
@@ -46,6 +50,40 @@ describe('pineconeFilter, empty groups', () => {
     expect(() => pineconeFilter(filter)).toThrow(
       expect.objectContaining({ kind: 'bad-query', provider: 'pinecone' }),
     )
+  })
+})
+
+describe('pinecone(), infinite numbers', () => {
+  it.each(INFINITE_NOTHING)('gives no hits and sends no request for %s', async (_name, filter) => {
+    const { bodies, provider } = recorded()
+    expect((await provider.search('books', query(filter))).hits).toEqual([])
+    expect(bodies).toEqual([])
+  })
+
+  it.each(INFINITE_EVERYTHING)('gives no condition for %s', (_name, filter) => {
+    expect(pineconeFilter(filter)).toEqual({})
+  })
+
+  it.each(INFINITE_BOUND)('asks for the field: %s', (_name, filter) => {
+    expect(pineconeFilter(filter)).toEqual({ year: { $exists: true } })
+  })
+
+  // The adapter moves a `not` down to the fields. The other operator then has no number that matches.
+  it.each(INFINITE_BOUND)('refuses a not of %s, because nothing matches', (_name, filter) => {
+    expect(() => pineconeFilter({ not: filter })).toThrow('the filter matches nothing')
+    expect(pineconeFilter({ or: [MYSTERY, { not: filter }] })).toEqual({
+      $or: [{ genre: { $eq: 'mystery' } }],
+    })
+  })
+
+  it('leaves the infinite numbers out of a list', () => {
+    expect(pineconeFilter(INFINITE_IN_LIST.in)).toEqual({ year: { $in: [1965] } })
+    expect(pineconeFilter(INFINITE_IN_LIST.nin)).toEqual({ year: { $nin: [1965] } })
+  })
+
+  it('refuses a date that is not valid', () => {
+    const filter = { field: 'day', op: 'lte', value: new Date('x') } as unknown as Filter
+    expect(() => pineconeFilter(filter)).toThrow('pinecone: the filter on day has no value.')
   })
 })
 

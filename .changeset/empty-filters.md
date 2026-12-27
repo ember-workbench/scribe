@@ -18,8 +18,11 @@ An empty `in` is the same as an empty `or`, and an empty `nin` is the same as an
   no hits, and the adapter sends no request. `raw` is `null`. `filterBy()`, `filterExpression()`,
   `algoliaFilters()` and `pineconeFilter()` throw a `bad-query` for such a filter.
 - **These five adapters and `local`**: a filter whose value is `undefined`, `null` or `NaN` is a
-  `SearchError` of the kind `bad-query`.
+  `SearchError` of the kind `bad-query`. Leave the filter out when there is no value.
+- **`elasticsearch` and `pinecone`**: `gt Infinity` and `lt -Infinity` match nothing, also with `gte` and `lte`.
+  `lt Infinity` and `gt -Infinity` match each document that has the field.
 - **`postgrest`**: a `null` in the JSON of a filter is no value, so `gt` and `gte` with it match nothing.
+  A `null` in the list of `in` or `nin` is no value too: `in` finds only the other values, and `nin` finds nothing.
   Run `SEARCH_MIGRATION` again: it replaces the functions.
 - **`postgresSearch()` of `@scribe-ts/server`**: a filter with an unknown operator is a `bad-query`.
 

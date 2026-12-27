@@ -62,9 +62,15 @@ This is also so inside another group, and `not` turns the answer round. For a fi
 nothing, `typesense`, `meilisearch`, `algolia` and `pinecone` give a result with no hits and send no
 request. The `raw` of that result is `null`.
 
+No document has an infinite number, because JSON has none. In `elasticsearch`, `pinecone` and `local`,
+`gt Infinity` and `lt -Infinity` match nothing, and `lt Infinity` and `gt -Infinity` match each document that
+has the field. In Postgres, `gt Infinity` and `lt -Infinity` also match nothing. `typesense`, `meilisearch` and
+`algolia` send the number as text, and the engine can refuse it.
+
 `undefined` and `null` are not values. `typesense`, `meilisearch`, `algolia`, `elasticsearch`,
 `pinecone` and `local` refuse a filter with one of them: the `SearchError` has the kind `bad-query`. In
-Postgres, a comparison with null matches nothing, but `neq` matches the documents that have a value.
+Postgres, a comparison with null matches nothing, but `neq` matches the documents that have a value. This is
+also so for a null in the list of `in` and `nin`: `in` finds only the other values, and `nin` finds nothing.
 
 ## Typesense
 

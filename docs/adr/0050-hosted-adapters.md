@@ -41,7 +41,12 @@ does not show. These decisions record how each adapter maps the contract to its 
   tree first. For a tree that matches nothing, they give a result with no hits and send no request. The
   exported functions, for example `filterBy`, throw for such a tree.
 - **A filter with no value** (added on 2026-12-27). `undefined`, `null` and `NaN` are a `bad-query` in each
-  adapter, before the request.
+  adapter, before the request. Elasticsearch and Pinecone also refuse a date that is not valid, because it is
+  `null` in the JSON.
+- **An infinite number** (added on 2026-12-27) is `null` in the JSON of Elasticsearch and Pinecone. No document has
+  one. So `eq`, `in`, `gt Infinity` and `lt -Infinity` match nothing in these adapters, and `neq` and `nin` match
+  each document. `lt Infinity` and `gt -Infinity` match each document that has the field: a range with no bound
+  in Elasticsearch, and `$exists` in Pinecone. The other adapters write the number as text.
 - **Highlight tags.** Each adapter asks for the tags U+E000 and U+E001 (private use), not
   `<em>` or `<mark>`. A document text cannot contain them by accident.
 - **Fixtures.** `pnpm conformance` records the fixtures of Typesense, Meilisearch,

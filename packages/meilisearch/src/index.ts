@@ -49,15 +49,83 @@ const literal = (value: string | number | boolean) =>
 
 const OPS = { eq: '=', neq: '!=', lt: '<', lte: '<=', gt: '>', gte: '>=' }
 
-/** Translates a `Filter` to the filter expression of Meilisearch. */
-export function filterExpression(filter: Filter): string {
-  if ('and' in filter) return `(${filter.and.map(filterExpression).join(' AND ')})`
-  if ('or' in filter) return `(${filter.or.map(filterExpression).join(' OR ')})`
-  if ('not' in filter) return `NOT (${filterExpression(filter.not)})`
+/** `undefined`, `null` and `NaN` are no value of a filter. */
+const isMissing = (value: unknown) => value === undefined || value === null || Number.isNaN(value)
+
+/** A filter on one field. An empty `in` matches nothing, and an empty `nin` matches each document. */
+function foldField(filter: Extract<Filter, { op: string }>): Filter | boolean {
+  const values: unknown[] = Array.isArray(filter.value) ? filter.value : [filter.value]
+  if (values.some(isMissing))
+    throw new SearchError('bad-query', `${NAME}: the filter on ${filter.field} has no value.`, {
+      provider: NAME,
+    })
+  if (values.length > 0 || (filter.op !== 'in' && filter.op !== 'nin')) return filter
+  return filter.op === 'nin'
+}
+
+/** `decides` is the part that decides a group alone: `false` for an `and`, `true` for an `or`. */
+function foldGroup(
+  parts: (Filter | boolean)[],
+  decides: boolean,
+  group: (parts: Filter[]) => Filter,
+): Filter | boolean {
+  if (parts.includes(decides)) return decides
+  const rest = parts.filter(part => typeof part !== 'boolean')
+  return rest.length > 0 ? group(rest) : !decides
+}
+
+/**
+ * Takes the empty groups and the empty lists out of a filter (see `Filter`). The result is `true`
+ * for a filter that matches each document, and `false` for one that matches nothing. The
+ * documentation of Meilisearch gives no filter for `false`, so the adapter answers it itself.
+ */
+function fold(filter: Filter): Filter | boolean {
+  if ('and' in filter) return foldGroup(filter.and.map(fold), false, and => ({ and }))
+  if ('or' in filter) return foldGroup(filter.or.map(fold), true, or => ({ or }))
+  if ('not' in filter) {
+    const part = fold(filter.not)
+    return typeof part === 'boolean' ? !part : { not: part }
+  }
+  return foldField(filter)
+}
+
+/** The answer to a filter that matches nothing. The adapter sends no request for it. */
+function nothing<T extends Doc>(query: SearchQuery): SearchResult<T> {
+  query.signal?.throwIfAborted()
+  return {
+    hits: [],
+    total: 0,
+    totalExact: true,
+    page: query.page ?? 1,
+    perPage: query.perPage ?? 20,
+    facets: Object.fromEntries((query.facets ?? []).map(field => [field, []])),
+    tookMs: null,
+    raw: null,
+  }
+}
+
+/** The text of a filter that has no empty part. */
+function filterText(filter: Filter): string {
+  if ('and' in filter) return `(${filter.and.map(filterText).join(' AND ')})`
+  if ('or' in filter) return `(${filter.or.map(filterText).join(' OR ')})`
+  if ('not' in filter) return `NOT (${filterText(filter.not)})`
   if (filter.op === 'in' || filter.op === 'nin')
     return `${filter.field} ${filter.op === 'in' ? 'IN' : 'NOT IN'} [${filter.value.map(literal).join(', ')}]`
   if (Array.isArray(filter.value)) throw new TypeError(`${filter.op} takes one value.`)
   return `${filter.field} ${OPS[filter.op]} ${literal(filter.value)}`
+}
+
+/**
+ * Translates a `Filter` to the filter expression of Meilisearch.
+ *
+ * An empty `and` gives an empty text. An empty `or` is an error here, because the engine has no such filter.
+ * A search answers it with no hits.
+ */
+export function filterExpression(filter: Filter): string {
+  const folded = fold(filter)
+  if (folded === false)
+    throw new SearchError('bad-query', `${NAME}: the filter matches nothing.`, { provider: NAME })
+  return folded === true ? '' : filterText(folded)
 }
 
 /** Splits a value with highlight tags into parts. */
@@ -110,10 +178,10 @@ function semanticRatio(query: SearchQuery, options: MeilisearchOptions): number 
   return query.q === '' ? 1 : (query.semantic?.ratio ?? options.semanticRatio ?? 0.5)
 }
 
-function queryParts(query: SearchQuery) {
+function queryParts(query: SearchQuery, filter: Filter | true) {
   return {
     ...(query.fields ? { attributesToSearchOn: query.fields } : {}),
-    ...(query.filter ? { filter: filterExpression(query.filter) } : {}),
+    ...(filter === true ? {} : { filter: filterText(filter) }),
     ...(query.facets?.length ? { facets: query.facets } : {}),
     ...(query.sort?.length ? { sort: query.sort.map(s => `${s.field}:${s.direction}`) } : {}),
   }
@@ -125,13 +193,16 @@ function highlightParams(highlight: string[]) {
     : {}
 }
 
+/** The body of a search, or null when its filter matches nothing. */
 async function searchBody(query: SearchQuery, settings: Settings) {
   const { options, embedder } = settings
   const vector = await resolveVector(query, options)
   const ratio = semanticRatio(query, options)
+  const filter = query.filter ? fold(query.filter) : true
+  if (filter === false) return null
   return {
     q: query.q,
-    ...queryParts(query),
+    ...queryParts(query, filter),
     ...(vector ? { vector, hybrid: { embedder, semanticRatio: ratio } } : {}),
     ...highlightParams(highlightAttributes(query)),
     showRankingScore: true,
@@ -240,6 +311,18 @@ function toResult<T extends Doc>(raw: MeiliResult, highlight: string[]): SearchR
   }
 }
 
+/** Puts the answer of each search that was not sent (null) at the place of its request. */
+function withNothing(
+  results: SearchResult[],
+  requests: SearchRequest[],
+  searches: (object | null)[],
+): SearchResult[] {
+  const all = [...results]
+  for (const [i, request] of requests.entries())
+    if (searches[i] === null) all.splice(i, 0, nothing(request.query))
+  return all
+}
+
 export function meilisearch(options: MeilisearchOptions): SearchProvider {
   const settings: Settings = {
     send: options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args)),
@@ -253,6 +336,7 @@ export function meilisearch(options: MeilisearchOptions): SearchProvider {
     supports: SUPPORTS,
     async search<T extends Doc = Doc>(index: string, query: SearchQuery) {
       const payload = await searchBody(query, settings)
+      if (!payload) return nothing<T>(query)
       const raw = await post(
         settings,
         `/indexes/${encodeURIComponent(index)}/search`,
@@ -262,14 +346,24 @@ export function meilisearch(options: MeilisearchOptions): SearchProvider {
       return toResult<T>(raw as MeiliResult, payload.attributesToHighlight ?? [])
     },
     async multiSearch(requests: SearchRequest[]) {
-      const queries = await Promise.all(
-        requests.map(async r => ({ indexUid: r.index, ...(await searchBody(r.query, settings)) })),
+      const searches = await Promise.all(
+        requests.map(async r => {
+          const payload = await searchBody(r.query, settings)
+          return payload && { indexUid: r.index, ...payload }
+        }),
       )
-      const signal = requests.find(r => r.query.signal)?.query.signal
-      const raw = (await post(settings, '/multi-search', { queries }, signal)) as {
-        results: MeiliResult[]
+      const queries = searches.filter(search => search !== null)
+      const results: SearchResult[] = []
+      if (queries.length > 0 || requests.length === 0) {
+        const signal = requests.find(r => r.query.signal)?.query.signal
+        const raw = (await post(settings, '/multi-search', { queries }, signal)) as {
+          results: MeiliResult[]
+        }
+        results.push(
+          ...raw.results.map((r, k) => toResult(r, queries[k]?.attributesToHighlight ?? [])),
+        )
       }
-      return raw.results.map((r, k) => toResult(r, queries[k]?.attributesToHighlight ?? []))
+      return withNothing(results, requests, searches)
     },
   }
 }

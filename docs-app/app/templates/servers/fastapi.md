@@ -178,6 +178,9 @@ for its answer, on the event loop of your app. The same rules apply to the `allo
 `TokenConfig` and of a `SearchIndex`, and their `filter` can also be an `async def`. The other methods
 of a command, and `actor`, are plain functions.
 
+Put a mixin with an `allowed` before the command class, `class Purge(AdminOnly, Command)`. After it, its
+hook does not run.
+
 Keep an `async` hook short. While a request waits for it, the request has a thread and can have a
 database connection. The requests to Scribe have as many threads as the thread pool of your app.
 

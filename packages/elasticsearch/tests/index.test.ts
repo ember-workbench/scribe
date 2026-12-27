@@ -32,7 +32,7 @@ describe('filterQuery', () => {
       bool: {
         should: [
           { bool: { must_not: [{ bool: { must_not: [{ term: { g: 'a' } }] } }] } },
-          { bool: { filter: [] } },
+          { match_all: {} },
         ],
         minimum_should_match: 1,
       },

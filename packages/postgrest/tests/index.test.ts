@@ -3,9 +3,11 @@ import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { SearchError } from '@scribe-ts/core'
-import { searchCases } from '../../conformance/src/index.ts'
+import { SearchError, type Filter } from '@scribe-ts/core'
+import { BOOKS, searchCases, type Book } from '../../conformance/src/index.ts'
+import { EVERYTHING, NOTHING, NULL_IN_SQL, ONLY_MYSTERY } from '../../core/tests/empty-filters.ts'
 import { loadBooks } from '../../server/tests/conformance/books.ts'
+import { postgresSearch, type Queryable } from '../../server/src/index.ts'
 import { SEARCH_MIGRATION, postgrest } from '../src/index.ts'
 import { postgrestStandIn } from './postgrest-stand-in.ts'
 
@@ -179,5 +181,102 @@ describe('postgrest on the shipped SQL function (PGlite)', () => {
     await expect(
       provider.search('books', { q: '', filter: { field: 'colour', op: 'eq', value: 'red' } }),
     ).rejects.toMatchObject({ kind: 'bad-query' })
+  })
+
+  describe('empty groups', () => {
+    const ids = async (filter: Filter) => {
+      const result = await provider.search('books', { q: '', filter, perPage: 100 })
+      expect(result.total).toBe(result.hits.length)
+      return result.hits.map(hit => hit.id).sort()
+    }
+    const books = (test: (book: Book) => boolean) =>
+      BOOKS.filter(test)
+        .map(book => book.id)
+        .sort()
+
+    it.each(NOTHING)('matches nothing: %s', async (_name, filter) => {
+      expect(await ids(filter)).toEqual([])
+    })
+
+    it.each(EVERYTHING)('matches each document: %s', async (_name, filter) => {
+      expect(await ids(filter)).toEqual(books(() => true))
+    })
+
+    it.each(ONLY_MYSTERY)('keeps the other part: %s', async (_name, filter) => {
+      expect(await ids(filter)).toEqual(books(book => book.genre === 'mystery'))
+    })
+
+    // JSON has no `undefined`: the value is not there. A comparison with null matches nothing.
+    it.each(NULL_IN_SQL)('matches nothing when the value is missing: %s', async (_name, filter) => {
+      expect(await ids(filter)).toEqual([])
+    })
+  })
+})
+
+describe('a missing value on rows with and without a value (PGlite)', () => {
+  const db = new PGlite({ extensions: { pg_trgm } })
+  const schema = { searchable: ['id'], facets: ['team'], sortable: ['level'] }
+  const pool = { query: (text: string, params?: unknown[]) => db.query(text, params) }
+  const providers = {
+    postgrest: postgrest({ url: 'http://postgrest.test', fetch: postgrestStandIn(db) }),
+    postgresSearch: postgresSearch({
+      pool: pool as Queryable,
+      indexes: { rows: { table: 'rows', strategy: 'fts', schema } },
+    }),
+  }
+  beforeAll(async () => {
+    await db.exec(`CREATE EXTENSION IF NOT EXISTS pg_trgm;
+      CREATE TABLE rows (id text PRIMARY KEY, team text, level double precision);
+      INSERT INTO rows VALUES ('1', 'a', 1), ('2', 'b', 2), ('3', NULL, NULL);`)
+    await db.exec(SEARCH_MIGRATION)
+    await db.exec(`INSERT INTO scribe_search_indexes (name, table_name, searchable, facets, sortable)
+      VALUES ('rows', 'rows', '{id}', '{team}', '{level}')`)
+  }, 60_000)
+
+  describe.each(['postgrest', 'postgresSearch'] as const)('%s', name => {
+    const ids = async (filter: unknown) => {
+      const result = await providers[name].search('rows', { q: '', filter: filter as Filter })
+      return result.hits.map(hit => hit.id)
+    }
+    const team = (op: string, value?: unknown) => ({ field: 'team', op, value })
+
+    it.each([
+      ['in [undefined]', team('in', [undefined])],
+      ['in [null]', team('in', [null])],
+      ['nin [undefined]', team('nin', [undefined])],
+      ['nin [null]', team('nin', [null])],
+      ['nin a list with null', team('nin', ['a', null])],
+      ['a not of in [null]', { not: team('in', [null]) }],
+      ['a not of in a list with null', { not: team('in', ['a', null]) }],
+      ['a not of nin [null]', { not: team('nin', [null]) }],
+      ...['eq', 'in', 'nin', 'lt', 'lte', 'gt', 'gte'].flatMap((op): [string, unknown][] => [
+        [op, team(op, null)],
+        [`a not of ${op}`, { not: team(op, null) }],
+      ]),
+    ])('matches nothing: %s', async (_name, filter) => {
+      expect(await ids(filter)).toEqual([])
+    })
+
+    it('finds the other values of a list with null', async () => {
+      expect(await ids(team('in', ['a', null]))).toEqual(['1'])
+      expect(await ids({ not: team('nin', ['a', null]) })).toEqual(['1'])
+    })
+
+    it('finds the rows that have a value with neq null', async () => {
+      expect(await ids(team('neq', null))).toEqual(['1', '2'])
+    })
+
+    it.each(['lt', 'lte', 'gt', 'gte'])('finds no row past an infinite bound: %s', async op => {
+      const value = op.startsWith('l') ? -Infinity : Infinity
+      expect(await ids({ field: 'level', op, value })).toEqual([])
+    })
+  })
+
+  it('keeps the rows with no value out of in, and in nin, as before', async () => {
+    const ids = async (filter: Filter) =>
+      (await providers.postgrest.search('rows', { q: '', filter })).hits.map(hit => hit.id)
+    expect(await ids({ field: 'team', op: 'in', value: ['a'] })).toEqual(['1'])
+    expect(await ids({ field: 'team', op: 'nin', value: ['a'] })).toEqual(['2', '3'])
+    expect(await ids({ field: 'team', op: 'nin', value: [] })).toEqual(['1', '2', '3'])
   })
 })

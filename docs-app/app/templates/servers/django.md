@@ -167,6 +167,9 @@ a plain function: an `async def` hook gives an error when you register the comma
 apply to the `allowed` hook of a `TokenConfig` and of a `SearchIndex`, and their `filter` must also be
 a plain function.
 
+Put a mixin with an `allowed` before the command class, `class Purge(AdminOnly, Command)`. After it, its
+hook does not run.
+
 `scribe_django.permissions.permissions("app.perm")` makes a hook from Django permissions. Set it as a
 class attribute:
 

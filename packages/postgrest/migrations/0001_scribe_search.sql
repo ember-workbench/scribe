@@ -35,7 +35,9 @@ DECLARE
   part jsonb;
   parts text[] := '{}';
   field text := filter ->> 'field';
-  value jsonb := filter -> 'value';
+  -- A null of JSON is no value. A comparison with NULL matches nothing, as in the other servers.
+  value jsonb := nullif(filter -> 'value', 'null'::jsonb);
+  member text;
 BEGIN
   IF jsonb_typeof(filter) <> 'object' THEN
     PERFORM scribe_search_refuse('A filter is an object');
@@ -55,11 +57,16 @@ BEGIN
   IF field IS NULL OR NOT field = ANY (fields) THEN
     PERFORM scribe_search_refuse(format('The index has no field %s', field));
   END IF;
+  member := format('(t.%I IS NOT NULL AND %L::jsonb @> jsonb_build_array(to_jsonb(t.%I)))', field, value, field);
+  -- A value that is not in a list with a null is unknown, as it is for = ANY of an array.
+  IF value IS NULL OR value @> '[null]'::jsonb THEN
+    member := '(' || member || ' OR NULL)';
+  END IF;
   CASE filter ->> 'op'
     WHEN 'eq' THEN RETURN format('to_jsonb(t.%I) = %L::jsonb', field, value);
     WHEN 'neq' THEN RETURN format('to_jsonb(t.%I) IS DISTINCT FROM %L::jsonb', field, value);
-    WHEN 'in' THEN RETURN format('%L::jsonb @> jsonb_build_array(to_jsonb(t.%I))', value, field);
-    WHEN 'nin' THEN RETURN format('NOT (%L::jsonb @> jsonb_build_array(to_jsonb(t.%I)))', value, field);
+    WHEN 'in' THEN RETURN member;
+    WHEN 'nin' THEN RETURN 'NOT ' || member;
     WHEN 'lt' THEN RETURN format('to_jsonb(t.%I) < %L::jsonb', field, value);
     WHEN 'lte' THEN RETURN format('to_jsonb(t.%I) <= %L::jsonb', field, value);
     WHEN 'gt' THEN RETURN format('to_jsonb(t.%I) > %L::jsonb', field, value);

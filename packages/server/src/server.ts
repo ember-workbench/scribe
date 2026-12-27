@@ -2,6 +2,7 @@ import { catalogRoutes } from './catalog'
 import type { ScribeServer, ScribeServerConfig } from './config'
 import { notFound } from './errors'
 import { historyRoutes } from './history'
+import { checkHooks } from './hooks'
 import { errorResponse } from './http'
 import { runRoutes } from './runs'
 import { searchResults, searchTokens } from './search-endpoint'
@@ -19,6 +20,7 @@ export type {
 
 /** Creates the framework-free command server (ADR 0011). The host adapters call its `fetch`. */
 export function createServer(config: ScribeServerConfig): ScribeServer {
+  checkHooks(config)
   const mount = (config.mount ?? '/scribe').replace(/\/$/, '')
   const { catalog, options } = catalogRoutes(config, mount)
   const { runCommand, poll } = runRoutes(config)

@@ -1,4 +1,5 @@
 import type { CommandOptionAttributes, CommandStep, JsonSchema } from '@scribe-ts/protocol'
+import { isBadHook } from './hooks'
 import type { Actor, Row } from './types'
 
 /** The settings of a command: the static fields of its class (ADR 0018). */
@@ -139,12 +140,16 @@ function check(command: CommandClass, known: ReadonlyMap<string, CommandClass>):
   const job = typeof hooks.job === 'function'
   if (run && job) throw new TypeError(`CommandRegistry: "${command.id}" has both run and job.`)
   if (!run && !job) throw new TypeError(`CommandRegistry: "${command.id}" has no run and no job.`)
+  if (isBadHook(hooks.allowed))
+    throw new TypeError(
+      `CommandRegistry: "${command.id}" has an \`allowed\` that is not a function.`,
+    )
 }
 
 /**
  * The command classes of a server (ADR 0018). It refuses an id that the protocol does not
- * allow, a second class with the same id, a class with no title, and a class with both `run`
- * and `job` or with neither.
+ * allow, a second class with the same id, a class with no title, a class with both `run` and
+ * `job` or with neither, and an `allowed` that is not a function.
  */
 export class CommandRegistry implements Iterable<CommandClass> {
   readonly #classes = new Map<string, CommandClass>()

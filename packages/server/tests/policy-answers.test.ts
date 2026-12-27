@@ -12,6 +12,7 @@ import {
 } from '../src/index.ts'
 
 type Answer = () => unknown
+type TokenBody = { data: { attributes: { token: string } } }
 type Body = { data?: { id: string }[]; errors?: { code: string }[] }
 
 /** A server whose hooks give `answer`. With no answer, it has no hooks. */
@@ -34,7 +35,8 @@ function host(answer?: Answer) {
   // The type of a hook is a boolean. An app with no type check can give any value.
   const allowed = answer as (() => boolean) | undefined
   const hook = allowed ? { allowed } : {}
-  const create = (command: new () => Command) => Object.assign(new command(), hook)
+  let instance: object = hook
+  const create = (command: new () => Command) => Object.assign(new command(), instance)
   const config: ScribeServerConfig = {
     commands: new CommandRegistry([Touch], { create }),
     store: memoryStore(),
@@ -74,17 +76,24 @@ function host(answer?: Answer) {
     tokens: { keys: { typesense: 'key' }, indexes: ['books'], filter: () => null, ...hook },
   }
   const server = createServer(config)
+  let token = ''
   const send = async (method: string, path: string, body?: unknown) => {
     const init = body === undefined ? {} : { body: JSON.stringify(body) }
     const response = await server.fetch(
       new Request(`http://test/scribe${path}`, { method, ...init }),
     )
-    return { status: response.status, body: (await response.json()) as Body }
+    const text = await response.text()
+    if (path === '/search-tokens') token = text
+    return { status: response.status, body: JSON.parse(text) as Body }
   }
   const post = async (path: string, attributes: object) =>
     (await send('POST', path, { data: { attributes } })).status
   return {
     config,
+    /** Gives these fields to each instance of the command from now. */
+    commandHook: (fields: object) => (instance = fields),
+    /** The text of the last search token. */
+    tokenText: () => atob((JSON.parse(token) as TokenBody).data.attributes.token),
     rows,
     queries,
     catalog: async () => (await send('GET', '/commands')).body.data?.map(({ id }) => id),
@@ -168,6 +177,97 @@ describe.each([...kinds(YES), ['nothing, because there is no hook', undefined] a
   },
 )
 
+/** Each value that is not a function, `null` or `undefined`. */
+const NO_FUNCTION: [string, unknown][] = [
+  ['false', false],
+  ['0', 0],
+  ['an empty text', ''],
+  ['NaN', NaN],
+  ['true', true],
+  ['an object', {}],
+]
+
+describe.each(NO_FUNCTION)('a hook that is %s', (_name, value) => {
+  const text = (owner: string, name: string) => `${owner}: \`${name}\` is not a function.`
+
+  it('stops the start of the server, for each hook of its configuration', () => {
+    const { config } = host()
+    const books = config.search?.['books'] as object
+    for (const name of ['allowed', 'filter']) {
+      const search = { ...config, search: { books: { ...books, [name]: value } } }
+      expect(() => createServer(search as never)).toThrow(text('The search index "books"', name))
+      const tokens = { ...config, tokens: { ...config.tokens, [name]: value } }
+      expect(() => createServer(tokens as never)).toThrow(text('The search tokens', name))
+    }
+    const history = { ...config, readsAllHistory: value }
+    expect(() => createServer(history as never)).toThrow(text('The server', 'readsAllHistory'))
+  })
+
+  it('stops the registration of a command', () => {
+    class Purge extends Command {
+      static id = 'admin.purge'
+      static title = 'Purge'
+      run() {}
+    }
+    Object.assign(Purge.prototype, { allowed: value })
+    expect(() => new CommandRegistry([Purge])).toThrow(
+      'CommandRegistry: "admin.purge" has an `allowed` that is not a function.',
+    )
+  })
+
+  it('permits nothing when the server sees it only at the call', async () => {
+    const app = host()
+    const hook = { allowed: value }
+    Object.assign(app.config.search?.['books'] as object, hook)
+    Object.assign(app.config.tokens as object, hook)
+    expect(await app.search()).toBe(500)
+    expect(app.queries).toEqual([])
+    expect(await app.token()).toBe(500)
+    // A field of the instance, as `allowed = false` in the class.
+    app.commandHook(hook)
+    expect(await app.catalog()).toBeUndefined()
+    expect([await app.options(), await app.run()]).toEqual([500, 500])
+    expect(app.rows.get('1')?.version).toBe(1)
+  })
+})
+
+describe.each([
+  ['null', null],
+  ['undefined', undefined],
+])('a hook that is %s', (_name, value) => {
+  it('is no hook, so every user may', async () => {
+    const app = host()
+    const { config } = app
+    const search = { books: { ...config.search?.['books'], allowed: value, filter: value } }
+    const more = { search, tokens: { ...config.tokens, allowed: value }, readsAllHistory: value }
+    expect(() => createServer({ ...config, ...more } as never)).not.toThrow()
+    Object.assign(config, more)
+    app.commandHook({ allowed: value })
+    expect([await app.run(), await app.search(), await app.token()]).toEqual([201, 200, 201])
+  })
+})
+
+describe('a hook that is a generator', () => {
+  it.each<[string, Answer]>([
+    [
+      'a sync one',
+      function* () {
+        yield true
+      },
+    ],
+    [
+      'an async one',
+      async function* () {
+        yield true
+      },
+    ],
+  ])('permits nothing: %s', async (_name, answer) => {
+    const app = host(answer)
+    expect(await app.catalog()).toEqual([])
+    expect([await app.run(), await app.search(), await app.token()]).toEqual([403, 403, 403])
+  })
+})
+
 it('calls a hook on its own object', async () => {
   const app = host()
   const index = Object.assign(app.config.search?.['books'] as object, {
@@ -181,21 +281,46 @@ it('calls a hook on its own object', async () => {
   expect(await app.search()).toBe(200)
 })
 
-describe('a policy filter that is a promise', () => {
+describe('the policy filter', () => {
   const owner = { field: 'owner', op: 'eq', value: 'ada' } as const
-
-  it('goes into the query of a search', async () => {
+  const given = { field: 'owner', op: 'neq', value: 'bob' }
+  /** A server whose two policy filters give `answer`. */
+  const filtered = (answer: Answer) => {
     const app = host()
-    Object.assign(app.config.search?.['books'] as object, { filter: later(owner) })
-    const given = { field: 'owner', op: 'neq', value: 'bob' }
-    expect(await app.search()).toBe(200)
-    expect(await app.search(given)).toBe(200)
+    Object.assign(app.config.search?.['books'] as object, { filter: answer })
+    Object.assign(app.config.tokens as object, { filter: answer })
+    return app
+  }
+
+  it.each([
+    ['a filter', () => owner],
+    ['a promise of a filter', later(owner)],
+  ])('goes into the query of a search and into a token: %s', async (_name, answer) => {
+    const app = filtered(answer)
+    expect([await app.search(), await app.search(given)]).toEqual([200, 200])
     expect(app.queries).toEqual([owner, { and: [owner, given] }])
+    expect(await app.token()).toBe(201)
+    expect(app.tokenText()).toContain('owner:=`ada`')
   })
 
-  it('goes into a token', async () => {
-    const app = host()
-    Object.assign(app.config.tokens as object, { filter: later(owner) })
+  it.each([
+    ['null', () => null],
+    ['a promise of null', later(null)],
+  ])('is not there with %s', async (_name, answer) => {
+    const app = filtered(answer)
+    expect([await app.search(), await app.search(given)]).toEqual([200, 200])
+    expect(app.queries).toEqual([undefined, given])
     expect(await app.token()).toBe(201)
   })
+
+  it.each(kinds(NO.filter(([name]) => name !== 'null')))(
+    'is an error with %s, and gives no rows and no token',
+    async (_name, answer) => {
+      const app = filtered(answer)
+      expect([await app.search(), await app.search(given), await app.token()]).toEqual([
+        500, 500, 500,
+      ])
+      expect(app.queries).toEqual([])
+    },
+  )
 })

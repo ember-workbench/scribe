@@ -19,7 +19,10 @@ export interface TokenConfig {
   }>
   /** The indexes that a token can be for. */
   indexes: string[]
-  /** The policy filter of the user. Only `eq` terms, joined with `and`. */
+  /**
+   * The policy filter of the user. Only `eq` terms, joined with `and`. `null` is no filter, so the
+   * token reads all documents. `undefined` is an error.
+   */
   filter(
     user: Actor | null,
     provider: TokenProvider,

@@ -124,6 +124,20 @@ const ID = /^[a-z][A-Za-z0-9_.]{0,199}$/
 
 const nameOf = (command: CommandClass) => command.name || 'a command class'
 
+/** Refuses a policy hook or an `options` that the server does not call as the class gives it. */
+function checkMethods(command: CommandClass, hooks: CommandHooks): void {
+  if (isBadHook(hooks.allowed))
+    throw new TypeError(
+      `CommandRegistry: "${command.id}" has an \`allowed\` that is not a function.`,
+    )
+  // The settings of a command are static, but its hooks are methods of the instance.
+  for (const name of ['allowed', 'options'] as const)
+    if (hooks[name] == null && name in command)
+      throw new TypeError(
+        `CommandRegistry: "${command.id}" has a static \`${name}\`. Make it a method.`,
+      )
+}
+
 /** Refuses a class that the server cannot serve. */
 function check(command: CommandClass, known: ReadonlyMap<string, CommandClass>): void {
   if (typeof command.id !== 'string' || !ID.test(command.id))
@@ -140,16 +154,14 @@ function check(command: CommandClass, known: ReadonlyMap<string, CommandClass>):
   const job = typeof hooks.job === 'function'
   if (run && job) throw new TypeError(`CommandRegistry: "${command.id}" has both run and job.`)
   if (!run && !job) throw new TypeError(`CommandRegistry: "${command.id}" has no run and no job.`)
-  if (isBadHook(hooks.allowed))
-    throw new TypeError(
-      `CommandRegistry: "${command.id}" has an \`allowed\` that is not a function.`,
-    )
+  checkMethods(command, hooks)
 }
 
 /**
  * The command classes of a server (ADR 0018). It refuses an id that the protocol does not
  * allow, a second class with the same id, a class with no title, a class with both `run` and
- * `job` or with neither, and an `allowed` that is not a function.
+ * `job` or with neither, an `allowed` that is not a function, and an `allowed` or an `options`
+ * that is only static.
  */
 export class CommandRegistry implements Iterable<CommandClass> {
   readonly #classes = new Map<string, CommandClass>()

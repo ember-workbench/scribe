@@ -110,6 +110,48 @@ describe('CommandRegistry', () => {
     )
   })
 
+  describe('a hook that is static', () => {
+    class Wipe extends Command {
+      static id = 'note.wipe'
+      static title = 'Wipe the notes'
+      run() {}
+    }
+    class Guarded extends Wipe {
+      static allowed() {
+        return false
+      }
+    }
+    class Child extends Guarded {}
+    class Closed extends Wipe {
+      static allowed = false
+    }
+    class Listed extends Wipe {
+      static options() {
+        return []
+      }
+    }
+
+    it.each([
+      ['a method `allowed`', Guarded, 'allowed'],
+      ['an `allowed` of the parent class', Child, 'allowed'],
+      ['a field `allowed`', Closed, 'allowed'],
+      ['a method `options`', Listed, 'options'],
+    ])('stops the registration: %s', (_name, command, hook) => {
+      expect(() => new CommandRegistry([command])).toThrow(
+        `CommandRegistry: "note.wipe" has a static \`${hook}\`. Make it a method.`,
+      )
+    })
+
+    it('can stand next to the method', () => {
+      class Both extends Guarded {
+        allowed() {
+          return Guarded.allowed()
+        }
+      }
+      expect(new CommandRegistry([Both]).has('note.wipe')).toBe(true)
+    })
+  })
+
   it('makes instances with the create function', () => {
     const made: CommandClass[] = []
     const registry = new CommandRegistry([Hello], {

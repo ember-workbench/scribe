@@ -63,7 +63,8 @@ with no title, and a class with both `run` and `job` or with neither.
 The static fields of a command are `id`, `title`, `section`, `aliases`, `keys`, `needs`,
 `schema`, `steps` and `undoable`. `schema` is the JSON Schema of the arguments, and the catalog
 sends it as `arguments`. (A static field with the name `arguments` collides with
-`Function.arguments`.) The methods are `run`, `job`, `allowed` and `options`. The server checks
+`Function.arguments`.) The methods of the instance are `run`, `job`, `allowed` and `options`. The
+registry refuses a static `allowed` and a static `options`. The server checks
 the arguments with Ajv before the command runs.
 
 `RunContext<typeof RenameNote>` gives `context.note` the type `string`, because `needs` has

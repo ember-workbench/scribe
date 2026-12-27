@@ -48,7 +48,7 @@ has an ADR in `docs/adr/`.
 | 21  | Command backend   | Catalog, step options, run, job and log.                                                                                          |
 | 22  | Protocol          | JSON:API. One OpenAPI file and one conformance suite.                                                                             |
 | 23  | Servers           | Rails, Django, FastAPI, Next.js, Node (Express, Fastify, Hono) and Laravel.                                                       |
-| 24  | Auth              | Host policy hooks: one for each command, one for the history (ADR 0019). Adapters: Pundit, Django permissions, a plain function.  |
+| 24  | Auth              | Host policy hooks (ADR 0012 and 0019). Each permits only when it says yes. Adapters: Pundit, Django permissions, a function.      |
 | 25  | Demo host         | A free Neon project: Postgres, the Data API and one Neon Function for the command server. The site is static on GitHub Pages.     |
 | 26  | Server DSL        | A class and a registry in each stack (ADR 0018): Node and Next, Python, Rails and Laravel.                                        |
 | 27  | Arguments         | JSON Schema. The client builds steps from it. Each server checks it.                                                              |

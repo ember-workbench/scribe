@@ -80,6 +80,13 @@ it is an error on Django and FastAPI.
 Node and FastAPI wait for the answer of an asynchronous hook, and then the same table applies. Django
 gives an error for an `async def` hook.
 
+The hook has one place on each server, and another place is an error:
+
+- In Node, `allowed` is a method of the instance. The registry refuses a static `allowed`.
+- In Rails, `allowed` takes a block. The server refuses a command with a method `allowed` and no hook.
+- In Django and FastAPI, a class is not a hook, because its instance counts as true. It is an error,
+  unless the class has a `__bool__`.
+
 An undo and a redo check the hooks of each command of the history entry. The user must also be able
 to [read the entry](#the-history-of-a-scope). For a run of another user, the hooks get the context
 of that run. The hooks get an empty context, as for the catalog, in these cases:
@@ -161,9 +168,14 @@ Version 2.0.0 adds the hook of the history. Look at these points before the upda
 - **A policy hook of your Node app gives no answer.** `undefined` and `null` refuse now. See the
   [table](#policy-hooks). From a `filter`, `undefined` is an error now. Give `null` for no filter.
 - **Your Django app has an `async def` hook.** The app does not start until the hook is a normal
-  function.
+  function. With an `async` `READS_ALL_HISTORY` or `ACTOR`, the app starts, but each Scribe route gives an
+  error.
 - **Your FastAPI app has an `async def` hook.** The server now waits for its answer. So the hook refuses
   users for the first time.
+- **You have a FastAPI app.** The Scribe routes have a thread limit of their own, so the app can use up to
+  two times as many threads and database connections. Make the connection pool large enough.
+- **A command of your Node app has a static `allowed`, or one of your Rails app has a method `allowed`.**
+  This is an error now. See [Policy hooks](#policy-hooks).
 - **Your client shows the name in a `stale` error.** `actor` and `seq` can be null, so show a text
   with no name. The palette does this.
 - **The user of your Node app is a class with an `id` getter.** The log rows of 1.x have no id for

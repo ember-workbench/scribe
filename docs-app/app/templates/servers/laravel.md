@@ -148,6 +148,8 @@ A command is allowed when each of these [policy hooks](protocol.md) allows the u
 2. Each closure of `Scribe::authorize(fn ($user, Command $command, array $context) => ...)`.
 3. The method `allowed($user, $context)` of the command.
 
+An empty answer of a closure, such as `false` or `null`, refuses.
+
 The server also checks them on undo and redo.
 
 `Scribe::readsAllHistory()` decides who reads
@@ -183,7 +185,7 @@ Scribe::searchIndex('books', new SearchIndex(
 | Argument     | Meaning                                                                      |
 | ------------ | ---------------------------------------------------------------------------- |
 | `searchable` | The searchable fields, with the most important field first.                  |
-| `allowed`    | `false` gives 403.                                                           |
+| `allowed`    | An empty answer, such as `false` or `null`, gives 403.                       |
 | `ability`    | A Gate ability. The Gate gets the index name. A refusal gives 403.           |
 | `filter`     | A filter for the user. Scribe joins it to the query filter with `and`.       |
 | `connection` | The database connection of the index. The default is the default connection. |

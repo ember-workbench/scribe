@@ -50,6 +50,24 @@ Each command has policy hooks. `GET /commands` lists only the commands that the 
 run checks the hooks again, and a refusal gives 403 `forbidden`. Each server page shows the
 form of its hooks.
 
+A hook permits only when it says yes:
+
+| The hook                                           | What permits                                                                                    | What refuses                                                                                |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `allowed` of a command                             | `true`, and a value that counts as true, for example a record or a role. In Rails, only `true`. | `false`, and a value that counts as false, for example `undefined`, `null`, `nil` or `None` |
+| `allowed` of a search index and of the tokens      | `true`, and a value that counts as true                                                         | `false`, and a value that counts as false                                                   |
+| The hook of [the history](#the-history-of-a-scope) | Only `true`                                                                                     | Each other value. The user then reads only the own entries.                                 |
+
+With no hook, each user may use the command, the index and the tokens, and reads only the own
+entries.
+
+The language decides which value counts as true. Some empty objects do: a list in JavaScript, a
+relation in Ruby and a `Collection` in PHP. For these, give a boolean, for example the answer of
+`any?` or of `isNotEmpty()`.
+
+Node and FastAPI wait for the answer of an asynchronous hook, and then the same table applies. Django
+gives an error for an `async def` hook.
+
 An undo and a redo check the hooks of each command of the history entry. The user must also be able
 to [read the entry](#the-history-of-a-scope). For a run of another user, the hooks get the context
 of that run. The hooks get an empty context, as for the catalog, in these cases:
@@ -98,6 +116,11 @@ These rules help you to write the hook:
   app does not know.
 - Give `true` itself. The server takes no other value as a permission, for example `1` or a text.
 - A request with no user has no own entries. An app with no sign-in needs a hook that gives `true`.
+  Your app is such an app for the server when the routes of Scribe do not get the signed-in user. Two
+  examples are Rails with no `current_user`, and tokens of Django REST framework. Then give the user
+  to these routes.
+- `Scribe::Log.history` of Rails and `History::page()` of Laravel give all log rows when your own code
+  calls them. Give a `HistoryReader` as the last argument, or filter the rows yourself.
 - To refuse the route to a user, put your own check before the routes of Scribe. The hook does not
   refuse the own entries.
 
@@ -119,7 +142,13 @@ Version 2.0.0 adds the hook of the history. Look at these points before the upda
 - **Your users read or undo the entries of other users.** Set the hook. Without it, a user reads
   only the own entries, and an undo of another entry gives 403.
 - **Your app has no sign-in.** Set a hook that gives `true`. Without it, the history is empty, and an
-  undo gives 403.
+  undo gives 403. The same occurs when the routes of Scribe do not get the signed-in user, for example
+  in Rails with no `current_user`, or with tokens of Django REST framework.
+- **Your code calls `Scribe::Log.history` or `History::page()`.** They give all log rows, as before.
+  Give a `HistoryReader` as the last argument, or filter the rows yourself.
+- **A policy hook gives no answer.** On Node, `undefined` and `null` refuse now. On Django, an
+  `async def` hook is an error now. On FastAPI, the server waits for it now. See the
+  [table](#policy-hooks).
 - **Your client shows the name in a `stale` error.** `actor` and `seq` can be null, so show a text
   with no name. The palette does this.
 - **The user of your Node app is a class with an `id` getter.** The log rows of 1.x have no id for

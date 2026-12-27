@@ -274,8 +274,9 @@ The runs are in the memory of the process.
 ## Policy hooks
 
 The server has no authentication. The `user` function of the config gives the user. The
-command method `allowed(user, context)` is the [policy hook](protocol.md). The server also
-checks it on undo and redo.
+command method `allowed(user, context)` is the [policy hook](protocol.md#policy-hooks). The server
+also checks it on undo and redo. It can give a promise. An empty answer refuses, also `undefined` from
+a hook with no `return`.
 
 ```ts
 class PurgeNotes extends NoteCommand {
@@ -340,7 +341,7 @@ createServer({
 | ---------- | ---------------------------------------------------------------------------------------- |
 | `provider` | Any `SearchProvider`. See [Postgres search](../search/postgres.md) for `postgresSearch`. |
 | `schema`   | The fields that the client can use. The server refuses a query on another field.         |
-| `allowed`  | Optional. `false` gives 403.                                                             |
+| `allowed`  | Optional. An empty answer, such as `false`, gives 403.                                   |
 | `filter`   | Optional. A policy filter that the server joins to the query with `and`.                 |
 
 A policy filter can use a column that is not in the client `schema`, if the Postgres index

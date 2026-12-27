@@ -58,12 +58,24 @@ A hook permits only when it says yes:
 | `allowed` of a search index and of the tokens      | `true`, and a value that counts as true                                                         | `false`, and a value that counts as false                                                   |
 | The hook of [the history](#the-history-of-a-scope) | Only `true`                                                                                     | Each other value. The user then reads only the own entries.                                 |
 
-With no hook, each user may use the command, the index and the tokens, and reads only the own
-entries.
+The hook `filter` of a search index and of the tokens is different: `null`, `None` or `nil` gives no
+filter, so the user gets all documents. On Node, `undefined` is an error. For a search token, only
+Node takes `null`, and the other servers give an error. To refuse a user, use `allowed`.
 
-The language decides which value counts as true. Some empty objects do: a list in JavaScript, a
-relation in Ruby and a `Collection` in PHP. For these, give a boolean, for example the answer of
-`any?` or of `isNotEmpty()`.
+With no hook, each user may use the command, the index and the tokens, and reads only the own
+entries. On Node, `null` and `undefined` mean that there is no hook. On each server, `false` in the
+place of an `allowed` hook is an error.
+
+The language decides which value counts as true. Some empty objects do:
+
+- a list in JavaScript
+- a relation in Ruby
+- a `Collection` in PHP
+- a query of SQLAlchemy, and its result, for example of `session.scalars(...)`.
+
+For these, give a boolean, for example the answer of `any?`, of `isNotEmpty()`, or
+`session.scalars(...).first() is not None`. A generator is no answer: it permits nothing on Node, and
+it is an error on Django and FastAPI.
 
 Node and FastAPI wait for the answer of an asynchronous hook, and then the same table applies. Django
 gives an error for an `async def` hook.
@@ -146,9 +158,12 @@ Version 2.0.0 adds the hook of the history. Look at these points before the upda
   in Rails with no `current_user`, or with tokens of Django REST framework.
 - **Your code calls `Scribe::Log.history` or `History::page()`.** They give all log rows, as before.
   Give a `HistoryReader` as the last argument, or filter the rows yourself.
-- **A policy hook gives no answer.** On Node, `undefined` and `null` refuse now. On Django, an
-  `async def` hook is an error now. On FastAPI, the server waits for it now. See the
-  [table](#policy-hooks).
+- **A policy hook of your Node app gives no answer.** `undefined` and `null` refuse now. See the
+  [table](#policy-hooks). From a `filter`, `undefined` is an error now. Give `null` for no filter.
+- **Your Django app has an `async def` hook.** The app does not start until the hook is a normal
+  function.
+- **Your FastAPI app has an `async def` hook.** The server now waits for its answer. So the hook refuses
+  users for the first time.
 - **Your client shows the name in a `stale` error.** `actor` and `seq` can be null, so show a text
   with no name. The palette does this.
 - **The user of your Node app is a class with an `id` getter.** The log rows of 1.x have no id for

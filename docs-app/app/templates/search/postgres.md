@@ -93,16 +93,18 @@ export const server = createServer({
         },
       }),
       schema,
-      filter: user => (user ? { field: 'owner', op: 'eq', value: user.id } : null),
+      allowed: user => user !== null,
+      filter: user => ({ field: 'owner', op: 'eq', value: user?.id ?? '' }),
     },
   },
 })
 ```
 
-| Key      | Meaning                                                                                                       |
-| -------- | ------------------------------------------------------------------------------------------------------------- |
-| `schema` | The fields that a client can use. The server refuses a query on any other field.                              |
-| `filter` | Gives a policy filter for the user. The server joins it to the query with `and`. The client cannot remove it. |
+| Key       | Meaning                                                                                                                                                          |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`  | The fields that a client can use. The server refuses a query on any other field.                                                                                 |
+| `allowed` | The policy hook. An empty answer gives 403. Here, a request with no user gets no rows.                                                                           |
+| `filter`  | Gives a policy filter for the user. The server joins it to the query with `and`. The client cannot remove it. `null` gives no filter, so the user gets all rows. |
 
 A policy filter can use a column that is not in the client schema, for example `owner`. The
 Node server answers 422 `invalid-arguments` unless `filterable` of the index `schema` lists

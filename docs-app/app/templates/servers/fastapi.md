@@ -176,7 +176,10 @@ is the result of your `get_user` dependency. The server also checks the hook on 
 An empty answer refuses, such as `False` or `None`. The hook can be an `async def`: the server waits
 for its answer, on the event loop of your app. The same rules apply to the `allowed` hook of a
 `TokenConfig` and of a `SearchIndex`, and their `filter` can also be an `async def`. The other methods
-of a command are plain functions.
+of a command, and `actor`, are plain functions.
+
+Keep an `async` hook short. While a request waits for it, the request has a thread and can have a
+database connection. The requests to Scribe have as many threads as the thread pool of your app.
 
 ```python
 @registry.register

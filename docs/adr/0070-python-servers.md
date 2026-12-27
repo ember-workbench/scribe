@@ -33,7 +33,8 @@ host write answers a retry, or what the id of a history entry is.
   run a command may not undo it.
 - **The answers of the policy hooks** (added on 2026-12-26, ADR 0012). A coroutine is never an answer,
   because it is always true. FastAPI waits for an `async` hook, and for an `async` `filter`: the
-  service runs in a worker thread, and the hook runs on the event loop of the app. Django refuses an
+  service runs in a worker thread, and the hook runs on the event loop of the app. These threads have
+  a limit of their own, so a hook can also use the thread pool of the app. Django refuses an
   `async` hook when the host registers the command or makes the configuration, and at the first call
   for the hook of the history.
 - **A write with no scope** (no scope in `X-Command`, and no `scope` on the command) goes in

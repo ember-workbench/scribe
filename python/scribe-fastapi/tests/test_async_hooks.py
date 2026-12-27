@@ -163,16 +163,17 @@ def two_threads(api):
     assert api.client.portal.call(size, before) == 2
 
 
-def run_home(api, count):
-    """The status of `count` runs of `nav.home` at the same time."""
+def catalogs(api, count):
+    """`count` catalogs at the same time. True for each one that has `nav.home`.
 
-    async def runs():
-        body = {"data": {"attributes": {"command": "nav.home"}}}
-        replies = [api.scribe._reply(lambda s: s.run("ada", body, lambda name: None))
-                   for _ in range(count)]
+    A catalog asks the hooks and uses no database: the threads of the tests share one connection.
+    """
+
+    async def requests():
+        replies = [api.scribe._reply(lambda s: s.catalog("ada", None)) for _ in range(count)]
         return await asyncio.wait_for(asyncio.gather(*replies), 10)
 
-    return [reply.status_code for reply in api.client.portal.call(runs)]
+    return [b"nav.home" in reply.body for reply in api.client.portal.call(requests)]
 
 
 def test_an_async_hook_can_use_a_thread_when_each_request_waits_for_a_hook(
@@ -182,7 +183,7 @@ def test_an_async_hook_can_use_a_thread_when_each_request_waits_for_a_hook(
         return await run_in_threadpool(lambda: user == "ada")
 
     monkeypatch.setattr(registry.commands["nav.home"], "allowed", allowed)
-    assert run_home(api, 8) == [201] * 8
+    assert catalogs(api, 8) == [True] * 8
 
 
 def test_the_requests_that_wait_for_a_hook_have_no_more_threads_than_the_pool(
@@ -199,7 +200,7 @@ def test_the_requests_that_wait_for_a_hook_have_no_more_threads_than_the_pool(
         return True
 
     monkeypatch.setattr(registry.commands["nav.home"], "allowed", allowed)
-    assert run_home(api, 8) == [201] * 8
+    assert catalogs(api, 8) == [True] * 8
     assert most == 2
 
 

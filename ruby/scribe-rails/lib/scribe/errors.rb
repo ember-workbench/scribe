@@ -31,16 +31,22 @@ module Scribe
   end
 
   # A write at an old version (If-Match), or an undo of a record that changed. The answer is 409.
+  # `meta` has the actor and the seq of the last logged write of the record, and `scope` is the
+  # scope of that write.
   class Stale < StandardError
-    attr_reader :meta
+    attr_reader :meta, :scope
 
-    def initialize(meta, title = "The record changed")
+    def initialize(meta, title = "The record changed", scope: nil)
       @meta = meta
+      @scope = scope
       super(title)
     end
 
-    def to_http
-      HttpError.one(409, "stale", message, meta: meta)
+    # The answer. It names the last writer only when the reader, a `HistoryReader`, may read that
+    # log row (ADR 0019). With no reader, it names no writer.
+    def to_http(reader = nil)
+      visible = meta[:seq] && reader&.reads?(meta.dig(:actor, :id), scope)
+      HttpError.one(409, "stale", message, meta: visible ? meta : { **meta, actor: nil, seq: nil })
     end
   end
 

@@ -47,6 +47,9 @@ export const server = createServer({
 ## What it does
 
 - The catalog, step options in pages, runs, and the policy hook `allowed(user, context)`.
+- The history of a scope. The option `readsAllHistory(user, scope)` decides who reads the entries of
+  all users. Without it, a user reads only the own entries, and can undo and redo only these
+  (ADR 0019).
 - JSON Schema checks of the arguments with Ajv (draft 2020-12).
 - Jobs: a command with a `job` method (an async generator that yields the progress) answers 202. The
   option `jobs: 'poll'` moves a job one step for each GET of the run. Use it in a serverless

@@ -23,6 +23,7 @@ SCRIBE = {
     "ACTOR": "tests.conformance.notes.users.actor",
     "TOKENS": "tests.conformance.notes.commands.TOKENS",
     "JOBS": "tests.conformance.notes.commands.JOBS",
+    "READS_ALL_HISTORY": "tests.conformance.notes.users.reads_all_history",
 }
 
 # servers.d/django-postgres.json sets SCRIBE_CONFORMANCE_DB=postgres. The SQLite entry does not,

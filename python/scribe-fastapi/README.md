@@ -24,6 +24,9 @@ scribe.mount(app, prefix="/scribe")
 - `actor(user)` gives the user id in the log. The default is `str(user.id)`.
 - `tokens` is a `TokenConfig`, for `POST /search-tokens`.
 - `jobs` is a job backend. The default runs each job in a background task of FastAPI.
+- `reads_all_history(user, scope)` decides who reads the history of a scope (ADR 0019). It gives
+  `True` when the user may read the entries of all users in the scope. Else, and with no function, a
+  user reads only the own entries, and can undo and redo only these.
 
 `mount()` adds the routes and the error handlers of the write wrapper.
 

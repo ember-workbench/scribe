@@ -167,12 +167,12 @@ export function postgresStore(pool: Pool): CommandStore {
         seq: row['seq'] === null ? null : Number(row['seq']),
       }
     },
-    async historyPage(scope, offset, size) {
+    async historyPage(scope, offset, size, actor) {
       const { rows } = await pool.query(
         `SELECT coalesce(group_id::text, scope || '/' || seq) AS entry, max(seq) AS last
-           FROM scribe_commands WHERE scope = $1
+           FROM scribe_commands WHERE scope = $1 AND ($4::text IS NULL OR actor->>'id' = $4)
           GROUP BY 1 ORDER BY last DESC LIMIT $2 OFFSET $3`,
-        [scope, size + 1, offset],
+        [scope, size + 1, offset, actor ?? null],
       )
       return {
         keys: rows.slice(0, size).map(row => String(row['entry'])),
@@ -197,7 +197,7 @@ export function postgresStore(pool: Pool): CommandStore {
     },
     async lastWrite(model, objectId) {
       const { rows } = await pool.query(
-        `SELECT c.actor, c.seq FROM scribe_changes ch
+        `SELECT c.actor, c.seq, c.scope FROM scribe_changes ch
            JOIN scribe_commands c ON c.id = ch.command_pk
           WHERE ch.model = $1 AND ch.object_id = $2
           ORDER BY ch.command_pk DESC LIMIT 1`,
@@ -205,7 +205,11 @@ export function postgresStore(pool: Pool): CommandStore {
       )
       const row = rows[0]
       if (!row) return null
-      return { actor: (row['actor'] as Actor | null) ?? null, seq: Number(row['seq']) }
+      return {
+        actor: (row['actor'] as Actor | null) ?? null,
+        seq: Number(row['seq']),
+        scope: String(row['scope']),
+      }
     },
   }
 }

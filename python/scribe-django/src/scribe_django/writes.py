@@ -96,7 +96,7 @@ def _logged(
     actor: Callable[[], str] | None,
 ) -> HttpResponse:
     """Runs `call` in a transaction with an open command. With `actor` None, the caller sets
-    the actor of the command (and checks the retry) after its own authentication.
+    the user and the actor of the command (and checks the retry) after its own authentication.
     """
     headers = read_headers(lambda name: request.headers.get(name))
     if headers.errors:
@@ -112,24 +112,26 @@ def _logged(
         group=headers.group,
         client_id=headers.client_id,
         if_match=headers.if_match,
+        user=getattr(request, "user", None) if actor else None,
     )
     try:
         response = _run_open(store, command, call, actor)
     except (_Rollback, _Retry, Stale, ScribeError) as caught:
-        return _refusal(store, caught)
+        return _refusal(store, command.user, caught)
     if command.seq is not None:
         response[HEADER_SEQ] = str(command.seq)
     return response
 
 
-def _refusal(store: DjangoStore, caught: Exception) -> HttpResponse:
+def _refusal(store: DjangoStore, user: Any, caught: Exception) -> HttpResponse:
     """The answer of a write that was rolled back, or that did not run."""
     if isinstance(caught, _Rollback):
         return caught.response
     if isinstance(caught, _Retry):
         return _retry_response(caught.seq)
     if isinstance(caught, Stale):
-        caught = Service(config(), store).stale(caught.model, caught.object_id, caught.version)
+        service = Service(config(), store)
+        caught = service.stale(user, caught.model, caught.object_id, caught.version)
     assert isinstance(caught, ScribeError)
     return error_response(caught)
 
@@ -185,5 +187,6 @@ class CommandWriteMixin:
         getattr(super(), "initial")(request, *args, **kwargs)
         command = current_command()
         if command is not None:
+            command.user = request.user
             command.actor = config().actor(request.user)
             check_retry(command)

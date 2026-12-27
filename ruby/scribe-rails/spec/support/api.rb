@@ -28,8 +28,8 @@ module Api
     api(:post, "/command-runs", body: { data: { type: "command-runs", attributes: attributes } }, **init)
   end
 
-  def history
-    api(:get, "/history-entries?filter[scope]=#{SCOPE}")
+  def history(user: "ada", scope: SCOPE)
+    api(:get, "/history-entries?filter[scope]=#{scope}", user: user)
     json.fetch("data")
   end
 

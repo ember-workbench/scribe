@@ -17,23 +17,43 @@ final class History
     public function __construct(private readonly Scribe $scribe, private readonly Journal $journal) {}
 
     /**
-     * One page of the entries of a scope, newest first.
+     * One page of the entries of a scope, newest first. With a reader, the page has only the log
+     * rows that its user may read (ADR 0019). With no reader, it has all of them: the caller makes
+     * its own check.
      *
      * @return array{0: list<array<string, mixed>>, 1: bool} The entries, and true when a next page exists.
      */
-    public function page(string $scope, int $offset, int $size): array
+    public function page(string $scope, int $offset, int $size, ?HistoryReader $reader = null): array
     {
+        $all = $reader === null || $reader->all($scope);
+        if (! $all && $reader->actor === null) {
+            return [[], false];
+        }
         $rows = LoggedCommand::query()
             ->where('scope', $scope)
+            ->when(! $all, fn ($query) => $query->where('actor', $reader->actor))
             ->groupBy('entry')
             ->selectRaw('entry, max(seq) as last')
             ->orderByDesc('last')
             ->offset($offset)
             ->limit($size + 1)
             ->pluck('entry');
-        $entries = $rows->take($size)->map(fn (string $entry) => $this->resource($this->members($entry)))->all();
+        $entries = $rows->take($size)->map(fn (string $entry) => $this->readableResource($entry, $reader))->filter()->values()->all();
 
         return [$entries, $rows->count() > $size];
+    }
+
+    /**
+     * The entry with the log rows that the reader may read, or null. The check of each row comes
+     * after the query of the entries: a group can have rows in more than one scope, and another
+     * user can add a row at any time.
+     */
+    private function readableResource(string $entry, ?HistoryReader $reader): ?array
+    {
+        $members = $this->members($entry);
+        $rows = $reader?->readable($members) ?? $members;
+
+        return $rows->isEmpty() ? null : $this->resource($rows, $rows->count() === $members->count());
     }
 
     /**
@@ -140,8 +160,12 @@ final class History
         return LoggedCommand::query()->with('changes')->where('entry', $entry)->orderBy('id')->get();
     }
 
-    /** @param  Collection<int, LoggedCommand>  $members */
-    private function resource(Collection $members): array
+    /**
+     * The entry of some log rows. `$whole` is false when the user may not read each of its rows.
+     *
+     * @param  Collection<int, LoggedCommand>  $members
+     */
+    private function resource(Collection $members, bool $whole = true): array
     {
         $last = $members->last();
         $changes = $members->flatMap->changes;
@@ -157,7 +181,7 @@ final class History
                 'actor' => $last->actor === null ? null : ['id' => $last->actor],
                 'createdAt' => $last->created_at?->toIso8601ZuluString(),
                 'undone' => $last->undone,
-                'undoable' => ! $last->undone && $this->atLogged($changes),
+                'undoable' => $whole && ! $last->undone && $this->atLogged($changes),
                 'changes' => $changes->map->toProtocol()->values()->all(),
             ],
         ];
@@ -194,6 +218,6 @@ final class History
         $moved = $this->moved($changes) ?? $this->latest($changes)->first();
         $version = $this->scribe->reverter($moved->model)->version($moved->object_id);
 
-        return StaleException::withMeta($this->journal->staleMeta($moved->model, $moved->object_id, $version), 'A record changed after this entry');
+        return StaleException::of($this->journal->lastWrite($moved->model, $moved->object_id), $version, 'A record changed after this entry');
     }
 }

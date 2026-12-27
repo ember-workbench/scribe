@@ -15,7 +15,7 @@ import { HttpError, StaleError, errorObject, forbidden, invalid, notFound } from
 import { staleError } from './history'
 import { attributesOf, json, readJson, recordOf, replayResponse } from './http'
 import { append, headersOf, openCommand } from './log'
-import { replyUser, userId } from './policy'
+import { historyReader, replyUser, userId } from './policy'
 import { withCommand } from './record'
 import { checkArguments } from './schema'
 import type { CommandStore, StoreTransaction } from './store'
@@ -107,7 +107,7 @@ export function runRoutes(config: ScribeServerConfig) {
       const first = await earlier()
       if (first) return first
       if (caught instanceof StaleError)
-        throw await staleError(store, caught.model, caught.objectId, caught.version)
+        throw await staleError(store, historyReader(config, user), caught)
       throw caught
     }
   }

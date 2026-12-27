@@ -37,6 +37,12 @@ export interface ScribeServerConfig {
   user(request: Request): Actor | null | Promise<Actor | null>
   /** The reverter of each logged model, for undo and redo. */
   reverters?: Record<string, Reverter>
+  /**
+   * The policy hook of the history (ADR 0019): true when the user may read the log rows of all
+   * users in the scope. With another answer, or with no hook, a user reads only the own log rows,
+   * and can undo and redo only the own entries.
+   */
+  readsAllHistory?(user: Actor | null, scope: string): boolean | Promise<boolean>
   /** The scope of a logged run without an `X-Command` scope. */
   scope?(command: CommandClass, context: Record<string, string>): string | null
   /** The mount path of the routes. The default is `/scribe`. */
@@ -68,6 +74,9 @@ export interface ScribeServer {
   open(request: Request): Promise<PendingWrite>
   /** The write wrapper for a host route on the Web `Request` and `Response`. */
   logged(request: Request, handler: () => Response | Promise<Response>): Promise<Response>
-  /** The JSON:API error answer of an error. A `StaleError` gives 409 with its meta. */
-  toResponse(caught: unknown): Promise<Response>
+  /**
+   * The JSON:API error answer of an error. A `StaleError` gives 409 with its meta. The meta names
+   * the last writer only when the user of `request` may read that log row (ADR 0019).
+   */
+  toResponse(caught: unknown, request?: Request): Promise<Response>
 }

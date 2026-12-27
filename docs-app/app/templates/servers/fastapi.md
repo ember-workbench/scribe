@@ -17,15 +17,16 @@ scribe = Scribe(session_factory=SessionLocal, get_user=current_user)
 scribe.mount(app, prefix="/scribe")
 ```
 
-| Argument          | Meaning                                                                    |
-| ----------------- | -------------------------------------------------------------------------- |
-| `session_factory` | Makes a SQLAlchemy `Session`.                                              |
-| `get_user`        | A FastAPI dependency that gives the current user. Scribe ships no auth.    |
-| `actor`           | Gives the user id for the log. The default is `str(user.id)`.              |
-| `registry`        | The commands. The default is the registry that `@registry.register` fills. |
-| `tokens`          | A `TokenConfig`, for `POST /search-tokens`.                                |
-| `jobs`            | A job backend. The default runs each job in a background task of FastAPI.  |
-| `search`          | The indexes of `POST /search-results`, by name.                            |
+| Argument            | Meaning                                                                    |
+| ------------------- | -------------------------------------------------------------------------- |
+| `session_factory`   | Makes a SQLAlchemy `Session`.                                              |
+| `get_user`          | A FastAPI dependency that gives the current user. Scribe ships no auth.    |
+| `actor`             | Gives the user id for the log. The default is `str(user.id)`.              |
+| `registry`          | The commands. The default is the registry that `@registry.register` fills. |
+| `tokens`            | A `TokenConfig`, for `POST /search-tokens`.                                |
+| `jobs`              | A job backend. The default runs each job in a background task of FastAPI.  |
+| `search`            | The indexes of `POST /search-results`, by name.                            |
+| `reads_all_history` | Who reads the history of a scope. See [Policy hooks](#policy-hooks).       |
 
 `mount()` adds the routes of the [command protocol](protocol.md) and the error handlers of the
 write wrapper.
@@ -188,6 +189,23 @@ class PurgeNotes(Command):
         return user.is_admin
 
     def run(self, ctx: RunContext) -> None: ...
+```
+
+The argument `reads_all_history` decides who reads
+[the history of a scope](protocol.md#the-history-of-a-scope). It is a function of the user and the
+scope. Without it, and when it does not give `True`, a user reads only the own entries. It cannot
+be an `async` function.
+
+```python
+def reads_all_history(user, scope: str) -> bool:
+    return user.is_manager_of(scope)
+
+
+scribe = Scribe(
+    session_factory=SessionLocal,
+    get_user=current_user,
+    reads_all_history=reads_all_history,
+)
 ```
 
 ## The search endpoint

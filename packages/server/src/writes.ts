@@ -5,7 +5,7 @@ import { StaleError } from './errors'
 import { staleError } from './history'
 import { errorResponse, replayResponse } from './http'
 import { append, headersOf, openCommand } from './log'
-import { replyUser } from './policy'
+import { historyReader, replyUser } from './policy'
 import { withCommand } from './record'
 
 export function writeWrapper(
@@ -76,14 +76,14 @@ export function writeWrapper(
       // An answer such as 204 has no body, and `Response` refuses even an empty text there.
       return new Response(response.body && body, { status: response.status, headers })
     } catch (caught) {
-      return toResponse(caught)
+      return toResponse(caught, request)
     }
   }
 
-  async function toResponse(caught: unknown): Promise<Response> {
-    if (caught instanceof StaleError)
-      return errorResponse(await staleError(store, caught.model, caught.objectId, caught.version))
-    return errorResponse(caught)
+  async function toResponse(caught: unknown, request?: Request): Promise<Response> {
+    if (!(caught instanceof StaleError)) return errorResponse(caught)
+    const user = request ? await config.user(request) : null
+    return errorResponse(await staleError(store, historyReader(config, user), caught))
   }
 
   return { open, logged, toResponse }

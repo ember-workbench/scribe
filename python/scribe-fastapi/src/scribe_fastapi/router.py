@@ -110,7 +110,9 @@ class Scribe:
     `get_user` is a FastAPI dependency that gives the current user. `actor(user)` gives the id
     of the user in the log. `jobs` is a job backend; the default runs each job in a background
     task of FastAPI. `search` has the indexes of `POST /search-results`, on the Postgres
-    database of `session_factory`.
+    database of `session_factory`. `reads_all_history(user, scope)` is `True` when the user may
+    read the log rows of all users in the scope; without it, a user reads only the own log rows
+    (ADR 0019).
     """
 
     # skillsaw-exempt CQ-PARAM: Public API. A change of the parameters breaks the callers.
@@ -124,6 +126,7 @@ class Scribe:
         tokens: TokenConfig | None = None,
         jobs: Jobs | None = None,
         search: dict[str, SearchIndex] | None = None,
+        reads_all_history: Callable[[Any, str], bool] | None = None,
     ):
         self.session_factory = session_factory
         self.config = Config(
@@ -132,6 +135,7 @@ class Scribe:
             tokens=tokens,
             jobs=jobs or SessionJobs(session_factory, registry),
             search=search or {},
+            reads_all_history=reads_all_history,
         )
         self.router = self._router(get_user)
         self.write = Depends(self._write_dependency(get_user), scope="function")
@@ -185,10 +189,10 @@ class Scribe:
         async def command_run(id: str, user: Any = user_dependency) -> Response:
             return await self._reply(lambda s: s.poll(user, id))
 
-        @router.get("/history-entries", dependencies=[user_dependency])
-        async def history_entries(request: Request) -> Response:
+        @router.get("/history-entries")
+        async def history_entries(request: Request, user: Any = user_dependency) -> Response:
             params = request.query_params.get
-            return await self._reply(lambda s: s.history(request.url.path, params))
+            return await self._reply(lambda s: s.history(user, request.url.path, params))
 
         @router.post("/undos")
         async def undos(request: Request, user: Any = user_dependency) -> Response:
@@ -240,6 +244,8 @@ class Scribe:
             if headers.errors:
                 raise ScribeError(400, headers.errors)
             session = self.session_factory()
+            # For `_stale`: an exception handler has no dependencies.
+            request.state.scribe_user = user
 
             def on_append(seq: int) -> None:
                 response.headers[HEADER_SEQ] = str(seq)
@@ -277,7 +283,8 @@ class Scribe:
         def build() -> ScribeError:
             with self.session_factory() as session:
                 service = Service(self.config, SqlStore(session))
-                return service.stale(caught.model, caught.object_id, caught.version)
+                user = getattr(request.state, "scribe_user", None)
+                return service.stale(user, caught.model, caught.object_id, caught.version)
 
         return error_response(await run_in_threadpool(build))
 

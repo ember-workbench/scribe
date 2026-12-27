@@ -31,8 +31,8 @@ class Api:
         body = {"data": {"type": "command-runs", "attributes": attributes}}
         return self.post("/command-runs", body, user=user, **headers)
 
-    def history(self):
-        return self.get("/history-entries?filter[scope]=notes:1").json()["data"]
+    def history(self, user="ada", scope="notes:1"):
+        return self.get(f"/history-entries?filter[scope]={scope}", user).json()["data"]
 
     def titles(self):
         response = self.get("/commands/note.open/options?filter[step]=note&page[size]=100")

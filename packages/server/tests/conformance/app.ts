@@ -8,6 +8,7 @@ import {
   record,
   type Actor,
   type CommandStore,
+  type Context,
   type JobMode,
   type OptionsInput,
   type Row,
@@ -103,6 +104,9 @@ class DeleteNote extends NoteCommand {
   static title = 'Delete the note'
   static needs = ['note'] as const
   static undoable = true
+  allowed(user: Actor | null, context: Context) {
+    return !(user?.id === 'bob' && context['note'] === '3')
+  }
   run({ context, checkVersion }: RunContext<typeof DeleteNote>) {
     const note = this.notes.find(context.note)
     checkVersion('note', note)
@@ -181,6 +185,7 @@ export function conformanceServer(options: ConformanceOptions = {}) {
     jobs: options.jobs ?? 'poll',
     user: request => ({ id: request.headers.get('x-test-user') || 'ada' }),
     scope: () => 'notes:1',
+    readsAllHistory: (user, scope) => user?.id === 'ada' || scope === 'team:1',
     reverters: {
       note: {
         find: id => notes.rows.get(id) ?? null,

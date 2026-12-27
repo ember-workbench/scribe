@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static void commands(array $commands)
  * @method static \Scribe\Laravel\Command|null command(string $id)
  * @method static void authorize(\Closure $hook)
+ * @method static void readsAllHistory(\Closure $hook)
  * @method static void resolveUserUsing(\Closure $resolver)
  * @method static \Scribe\Laravel\Reverter reverter(string $model, ?\Scribe\Laravel\Reverter $reverter = null)
  * @method static void record(\Illuminate\Database\Eloquent\Model $model, ?array $before, ?array $after)

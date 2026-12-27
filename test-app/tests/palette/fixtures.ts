@@ -107,11 +107,17 @@ export function localCommands(log: { push(entry: string): unknown } = new RunLog
   return new CommandRegistry([ThemeToggle, GoSettings, PinNote, LabelColor, ReadBook])
 }
 
-/** The conformance app on the fake command server, and a client for it. */
-export function notesServer() {
-  const server = new FakeCommandServer(conformanceApp())
+/**
+ * The conformance app on the fake command server, and a client of one user for it. Ada reads the
+ * history of all users, and Bob reads only his own.
+ */
+export function notesServer({
+  user = 'ada',
+  server = new FakeCommandServer(conformanceApp()),
+}: { user?: 'ada' | 'bob'; server?: FakeCommandServer } = {}) {
   const client = createCommandsClient({
     baseUrl: 'http://scribe.test/scribe',
+    headers: () => ({ 'x-test-user': user }),
     fetch: server.fetch,
     backoff: { first: 10, max: 40 },
   })

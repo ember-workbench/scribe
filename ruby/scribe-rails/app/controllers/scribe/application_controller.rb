@@ -12,7 +12,7 @@ module Scribe
       render_errors(HttpError.one(500, "command-failed", "The command failed", detail: error.message))
     end
     rescue_from(ActiveRecord::RecordNotFound) { |error| render_errors(HttpError.one(404, "not-found", error.message)) }
-    rescue_from(Stale) { |error| render_errors(error.to_http) }
+    rescue_from(Stale) { |error| render_errors(error.to_http(history_reader)) }
     rescue_from(HttpError) { |error| render_errors(error) }
 
     private
@@ -24,6 +24,9 @@ module Scribe
     end
 
     def scribe_user_id = Scribe.config.user_id.call(scribe_user)
+
+    # What the user may read of the log (ADR 0019).
+    def history_reader = @history_reader ||= HistoryReader.new(scribe_user)
 
     # The JSON body. Rails does not parse the JSON:API media type, so Scribe parses it here.
     def document

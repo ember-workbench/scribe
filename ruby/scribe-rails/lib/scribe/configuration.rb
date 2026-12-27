@@ -9,6 +9,10 @@ module Scribe
     attr_accessor :current_user
     # The id of a user, as a string, for the log and the token id.
     attr_accessor :user_id
+    # The policy hook of the history (ADR 0019): a proc of the user and the scope. It gives `true`
+    # when the user may read the log rows of all users in the scope. With another answer, or with
+    # no hook, a user reads only the own log rows, and can undo and redo only the own entries.
+    attr_accessor :reads_all_history
     # Token minting (ADR 0002): `keys`, `indexes`, `filter` (a proc of the user), and the
     # optional `allowed` (a proc of the user, the provider and the index) and `ttl` (seconds).
     attr_accessor :tokens
@@ -27,6 +31,7 @@ module Scribe
         controller.respond_to?(:current_user, true) ? controller.send(:current_user) : nil
       end
       @user_id = ->(user) { user.respond_to?(:id) ? user.id.to_s : user&.to_s }
+      @reads_all_history = nil
       @tokens = nil
       @search = {}
       @indexers = {}

@@ -185,6 +185,16 @@ class DeleteNote(Command):
     def run(self, ctx: RunContext) -> None: ...
 ```
 
+The setting `READS_ALL_HISTORY` decides who reads
+[the history of a scope](protocol.md#the-history-of-a-scope). It is a function of the user and the
+scope. Without it, and when it does not give `True`, a user reads only the own entries. It cannot
+be an `async` function.
+
+```python
+def reads_all_history(user, scope: str) -> bool:
+    return user.has_perm("projects.manage", Project.of_scope(scope))
+```
+
 ## Settings
 
 The setting `SCRIBE` is a dictionary. Each value is an object, or the dotted path of the object.
@@ -197,6 +207,7 @@ SCRIBE = {
     "JOBS": "scribe_django.jobs.THREADS",  # THREADS (the default) or CELERY
     "SEARCH": "myapp.scribe.INDEXES",  # {name: SearchIndex}, for POST /search-results
     "INDEXERS": {"books": books},  # for the command scribe_reindex
+    "READS_ALL_HISTORY": "myapp.scribe.reads_all_history",  # (user, scope) -> bool
 }
 ```
 

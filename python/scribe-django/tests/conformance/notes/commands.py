@@ -114,6 +114,9 @@ class DeleteNote(NoteCommand):
     title = "Delete the note"
     needs = ["note"]
 
+    def allowed(self, user: Any, context: dict[str, str]) -> bool:
+        return not (user.pk == "bob" and context.get("note") == "3")
+
     def run(self, ctx: RunContext) -> None:
         note = _note(ctx)
         check_version(note)

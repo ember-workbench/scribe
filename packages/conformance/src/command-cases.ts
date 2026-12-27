@@ -1,6 +1,20 @@
 import { HEADERS, MEDIA_TYPE } from '@scribe-ts/protocol'
+import { accessCases } from './access-cases'
 import { ensure, ensureEqual } from './check'
-import type { ConformanceClient, ConformanceResponse, Json } from './client'
+import type { ConformanceClient } from './client'
+import {
+  SCOPE,
+  at,
+  expectError,
+  expectStatus,
+  history,
+  ids,
+  list,
+  openOptions,
+  run,
+  titles,
+  uuid,
+} from './command-requests'
 
 /**
  * One case of the command suite. The runner calls `POST /test/reset` before each case, so the
@@ -20,85 +34,6 @@ const ALL_COMMANDS = [
   'note.open',
   'note.rename',
 ]
-const SCOPE = 'notes:1'
-
-/** Reads a value from JSON by a path of keys and indexes. Gives undefined if a step is missing. */
-export function at(value: Json | undefined, ...path: (string | number)[]): Json | undefined {
-  let current: Json | undefined = value
-  for (const key of path) {
-    if (current === null || current === undefined || typeof current !== 'object') return undefined
-    current = Array.isArray(current) ? current[key as number] : current[key as string]
-  }
-  return current
-}
-
-function list(value: Json | undefined): Json[] {
-  return Array.isArray(value) ? value : []
-}
-
-function ids(response: ConformanceResponse): string[] {
-  return list(at(response.body, 'data')).map(item => String(at(item, 'id')))
-}
-
-function expectStatus(response: ConformanceResponse, status: number, what: string): void {
-  ensureEqual(
-    response.status,
-    status,
-    `${what}: HTTP status (body ${JSON.stringify(response.body)})`,
-  )
-}
-
-function expectError(response: ConformanceResponse, status: number, code: string, what: string) {
-  expectStatus(response, status, what)
-  const errors = list(at(response.body, 'errors'))
-  ensure(errors.length > 0, `${what}: the body has an errors list`)
-  ensureEqual(at(errors[0], 'status'), String(status), `${what}: errors[0].status`)
-  ensureEqual(at(errors[0], 'code'), code, `${what}: errors[0].code`)
-  return errors
-}
-
-function runBody(
-  command: string,
-  args: Record<string, Json> = {},
-  context?: Record<string, string>,
-) {
-  return {
-    data: {
-      type: 'command-runs',
-      attributes: { command, arguments: args, ...(context ? { context } : {}) },
-    },
-  }
-}
-
-const run = (
-  client: ConformanceClient,
-  command: string,
-  args: Record<string, Json> = {},
-  context?: Record<string, string>,
-  init: { headers?: Record<string, string>; user?: 'ada' | 'bob' } = {},
-) => client.request('POST', '/command-runs', { body: runBody(command, args, context), ...init })
-
-async function openOptions(client: ConformanceClient, q: string): Promise<string[]> {
-  const response = await client.request(
-    'GET',
-    `/commands/note.open/options?filter[step]=note&filter[q]=${encodeURIComponent(q)}`,
-  )
-  expectStatus(response, 200, 'note.open options')
-  return list(at(response.body, 'data')).map(item => String(at(item, 'attributes', 'label')))
-}
-
-async function history(client: ConformanceClient): Promise<Json[]> {
-  const response = await client.request('GET', `/history-entries?filter[scope]=${SCOPE}`)
-  expectStatus(response, 200, 'history')
-  return list(at(response.body, 'data'))
-}
-
-async function titles(client: ConformanceClient): Promise<string[]> {
-  return openOptions(client, '')
-}
-
-const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-
 export function commandCases(): CommandCase[] {
   return [
     {
@@ -337,7 +272,7 @@ export function commandCases(): CommandCase[] {
           'note.rename',
           { title: 'Alpha 2' },
           { note: '1' },
-          { headers: { [HEADERS.ifMatch]: '1' } },
+          { headers: { [HEADERS.ifMatch]: '1' }, user: 'bob' },
         )
         expectStatus(first, 201, 'the first rename')
         const seq = Number(first.headers.get(HEADERS.seq))
@@ -346,13 +281,10 @@ export function commandCases(): CommandCase[] {
           'note.rename',
           { title: 'Alpha 3' },
           { note: '1' },
-          {
-            headers: { [HEADERS.ifMatch]: 'W/"1"' },
-            user: 'bob',
-          },
+          { headers: { [HEADERS.ifMatch]: 'W/"1"' } },
         )
         const errors = expectError(second, 409, 'stale', 'a rename at an old version')
-        ensureEqual(at(errors[0], 'meta'), { actor: { id: 'ada' }, seq, version: 2 }, 'stale meta')
+        ensureEqual(at(errors[0], 'meta'), { actor: { id: 'bob' }, seq, version: 2 }, 'stale meta')
         ensureEqual(
           (await openOptions(client, 'alpha'))[0],
           'Alpha 2',
@@ -537,5 +469,6 @@ export function commandCases(): CommandCase[] {
         )
       },
     },
+    ...accessCases(),
   ]
 }

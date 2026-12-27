@@ -150,6 +150,14 @@ A command is allowed when each of these [policy hooks](protocol.md) allows the u
 
 The server also checks them on undo and redo.
 
+`Scribe::readsAllHistory()` decides who reads
+[the history of a scope](protocol.md#the-history-of-a-scope). The closure gets the user and the
+scope. Without it, and when it does not give `true`, a user reads only the own entries.
+
+```php
+Scribe::readsAllHistory(fn ($user, string $scope): bool => Gate::forUser($user)->allows('read-history', $scope));
+```
+
 ## The search endpoint
 
 `POST /search-results` runs the search SQL on the tables that you register. The strategies are

@@ -164,19 +164,23 @@ class DjangoStore:
         first = found.order_by("id").first()
         return first[0] if first else None
 
-    def last_write(self, label: str, object_id: str) -> tuple[str, int] | None:
+    def last_write(self, label: str, object_id: str) -> tuple[str, int, str] | None:
         row = (
             CommandChange.objects.filter(label=label, object_id=object_id)
             .select_related("log")
             .order_by("-id")
             .first()
         )
-        return (row.log.actor, row.log.seq) if row else None
+        return (row.log.actor, row.log.seq, row.log.scope) if row else None
 
-    def history_keys(self, scope: str, start: int, count: int) -> list[str]:
+    def history_keys(
+        self, scope: str, start: int, count: int, actor: str | None = None
+    ) -> list[str]:
+        logs = CommandLog.objects.filter(scope=scope)
+        if actor is not None:
+            logs = logs.filter(actor=actor)
         rows = (
-            CommandLog.objects.filter(scope=scope)
-            .values("group_key")
+            logs.values("group_key")
             .annotate(top=Max("seq"))
             .order_by("-top")[start : start + count]
         )

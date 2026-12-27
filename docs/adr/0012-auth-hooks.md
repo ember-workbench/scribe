@@ -12,3 +12,4 @@ Proposed (plan, 2026-12-03).
   stack.
 - The host gives the current user. Scribe ships no auth.
 - The same hook gives the filters for scoped search keys (ADR 0002).
+- The history of a scope has a hook of its own (ADR 0019).

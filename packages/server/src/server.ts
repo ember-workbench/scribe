@@ -30,7 +30,7 @@ export function createServer(config: ScribeServerConfig): ScribeServer {
     ['GET', /^\/commands\/([^/]+)\/options$/, c => options(c.user, decoded(c.match), c.query)],
     ['POST', /^\/command-runs$/, c => runCommand(c.request, c.user)],
     ['GET', /^\/command-runs\/([^/]+)$/, c => poll(c.user, decoded(c.match))],
-    ['GET', /^\/history-entries$/, c => history(c.query)],
+    ['GET', /^\/history-entries$/, c => history(c.user, c.query)],
     ['POST', /^\/(undos|redos)$/, c => undoOrRedo(c.user, c.request, c.match[1] === 'undos')],
     ['POST', /^\/search-results$/, c => searchResults(config, c.user, c.request)],
     ['POST', /^\/search-tokens$/, c => searchTokens(config, c.user, c.request)],

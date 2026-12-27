@@ -42,7 +42,8 @@ cannot redo them after that.
 
 For a server part, the client finds the history entry of the group with `client.findEntry`,
 then calls `client.undo` or `client.redo`. The server reverts all
-commands of the group, newest change first.
+commands of the group, newest change first. A user always reads the own entries, so this needs no
+setting on the server.
 
 ## Refusals
 
@@ -55,7 +56,11 @@ When the server refuses an undo, the stack keeps the entry and sets `refusal`. A
 | `not-writable` | The server cannot do it now. For example, the entry is already undone. |
 | `failed`       | A local undo threw an error, or the client failed.                     |
 
-A `stale` refusal also has the `actor` that changed the record and the `version`. Call
+The server can refuse an undo with 403, for example when the group has a command that the user may
+not undo. Then the reason is `failed`, and the `message` is the text of the server.
+
+A `stale` refusal also has the `actor` that changed the record and the `version`. The `actor` is
+null when the user may not [read that write](../servers/protocol.md#the-history-of-a-scope). Call
 `undo.dismiss()` to clear the refusal.
 
 ## The history panel

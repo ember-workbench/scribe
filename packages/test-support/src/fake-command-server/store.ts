@@ -7,15 +7,26 @@ export type Row = { id: string; version: number; [field: string]: unknown }
 export interface LastWrite {
   actor: string
   seq: number
+  /** The scope of the log row. */
+  scope: string
 }
 
 export class StaleError extends Error {
+  /** `scope` is the scope of the log row that `meta` names. */
   constructor(
     readonly meta: { actor: { id: string } | null; seq: number | null; version: number | null },
+    readonly scope: string | null = null,
   ) {
     super('stale')
   }
 }
+
+/** The error of a record at `version`. `last` is its last logged write. */
+export const staleError = (last: LastWrite | undefined, version: number | null) =>
+  new StaleError(
+    { actor: last ? { id: last.actor } : null, seq: last?.seq ?? null, version },
+    last?.scope ?? null,
+  )
 
 /**
  * The tables of the fake server. Each write moves `version` up by one and records a change in
@@ -126,11 +137,7 @@ export class FakeStore {
 
   private stale(model: string, row: Row): StaleError {
     const last = this.lastWrites.get(this.key(model, row.id))
-    return new StaleError({
-      actor: last ? { id: last.actor } : null,
-      seq: last?.seq ?? null,
-      version: row.version,
-    })
+    return staleError(last, row.version)
   }
 
   private require(model: string, id: string): Row {

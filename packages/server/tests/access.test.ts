@@ -128,6 +128,8 @@ function host(userOf: (name: string) => unknown = id => ({ id })) {
     commands: new CommandRegistry([Rename]),
     store: memoryStore(),
     scope: () => 'notes:1',
+    // These tests are on the policy hook of the command, so each user reads the history.
+    readsAllHistory: () => true,
     user: request => {
       const name = request.headers.get('x-test-user') ?? ''
       const user = userOf(name) as Actor
@@ -280,6 +282,7 @@ function formsHost(ids: (() => unknown)[]) {
       },
     },
     scope: () => 'notes:1',
+    readsAllHistory: () => true,
     user: ({ headers }) => {
       const name = headers.get('x-test-user')
       const id = name === 'me' ? ids[request++ % ids.length]?.() : name

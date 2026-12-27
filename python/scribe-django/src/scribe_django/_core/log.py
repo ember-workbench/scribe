@@ -111,12 +111,16 @@ class Store(Protocol):
         """The seq of a logged write of the user with this client id, or None."""
         ...
 
-    def last_write(self, label: str, object_id: str) -> tuple[str, int] | None:
-        """The actor and seq of the last logged write of a record."""
+    def last_write(self, label: str, object_id: str) -> tuple[str, int, str] | None:
+        """The actor, seq and scope of the last logged write of a record."""
         ...
 
-    def history_keys(self, scope: str, start: int, count: int) -> list[str]:
-        """The keys of the history entries of a scope, newest first."""
+    def history_keys(
+        self, scope: str, start: int, count: int, actor: str | None = None
+    ) -> list[str]:
+        """The keys of the history entries of a scope, newest first. With `actor`, only the log
+        rows of that user count, for the pages and for the order.
+        """
         ...
 
     def group(self, key: str) -> list[LoggedCommand]:
@@ -164,6 +168,8 @@ class OpenCommand:
     group: str | None = None
     client_id: str | None = None
     if_match: int | None = None
+    # The user of a host write. A 409 answer names the last writer only when this user may know it.
+    user: Any = None
     seq: int | None = field(default=None, init=False)
     _log: Any = field(default=None, init=False)
 

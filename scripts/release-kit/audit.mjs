@@ -123,7 +123,7 @@ export async function repoPackages(repo, source) {
     ? normalize(JSON.parse(configText))
     : normalize({ repo, npm: { packages: 'packages/*' } })
 
-  const npmDirs = await source.list(config.npm.packagesDir)
+  const npmDirs = config.npm ? await source.list(config.npm.packagesDir) : []
   const manifests = new Map()
   for (const dir of npmDirs) manifests.set(dir, await source.read(`${config.npm.packagesDir}/${dir}/package.json`))
   const npm = publicPackages(

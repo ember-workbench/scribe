@@ -6,7 +6,7 @@
 // https://www.algolia.com/doc/api-reference/api-parameters/typoTolerance/ (typo on and off)
 // The 404 body has the documented `message` of an Algolia error.
 import { readFileSync } from 'node:fs'
-import { describe, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { searchCases } from '../../conformance/src/index.ts'
 import { replay, type Exchange } from '../../conformance/suite/providers.d/typesense.ts'
 import { algolia } from '../src/index.ts'
@@ -22,6 +22,13 @@ const provider = algolia({
 })
 
 describe('the search suite on Algolia fixtures', () => {
+  // The loop below leaves out a case when `supports` has no feature for it.
+  it('has the features of Algolia with a replica', () => {
+    expect([...provider.supports].sort()).toEqual(
+      ['text', 'facets', 'highlight', 'typo', 'sort'].sort(),
+    )
+  })
+
   for (const testCase of searchCases())
     if (testCase.requires.every(feature => provider.supports.includes(feature)))
       it(testCase.name, () => testCase.run(provider))

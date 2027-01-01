@@ -1,6 +1,6 @@
 // The search suite on fixtures that `pnpm conformance` recorded from Typesense in Docker.
 import { readFileSync } from 'node:fs'
-import { describe, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { searchCases } from '../../conformance/src/index.ts'
 import { replay, type Exchange } from '../../conformance/suite/providers.d/typesense.ts'
 import { typesense } from '../src/index.ts'
@@ -16,6 +16,13 @@ const provider = typesense({
 })
 
 describe('the search suite on recorded Typesense fixtures', () => {
+  // The loop below leaves out a case when `supports` has no feature for it.
+  it('has the features of Typesense', () => {
+    expect([...provider.supports].sort()).toEqual(
+      ['text', 'facets', 'highlight', 'typo', 'sort', 'filters', 'vector', 'hybrid'].sort(),
+    )
+  })
+
   for (const testCase of searchCases())
     if (testCase.requires.every(feature => provider.supports.includes(feature)))
       it(testCase.name, () => testCase.run(provider))

@@ -1,4 +1,7 @@
 {
+  "polish": {
+    "level": "high"
+  },
   "quality": {
     "gate": {
       "min": 95,

@@ -154,7 +154,7 @@ export default class Demo extends Component {
                 <s.Empty />
                 <s.Results as |hit|>
                   <s.Hit>
-                    <a href={{gutenberg hit.id}} target="_blank" rel="noopener">
+                    <a href={{gutenberg hit.id}} target="_blank" rel="noopener noreferrer">
                       <strong><s.Highlight @hit={{hit}} @field="title" /></strong>
                     </a>
                     <div class="scribe-demo-author"><s.Highlight

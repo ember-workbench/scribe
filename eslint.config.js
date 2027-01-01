@@ -1,6 +1,7 @@
 import js from '@eslint/js'
 import tseslint from 'typescript-eslint'
 import ember from 'eslint-plugin-ember/recommended'
+import emberTemplates from 'eslint-plugin-ember/configs/template-lint-migration'
 import prettier from 'eslint-config-prettier'
 import globals from 'globals'
 
@@ -72,7 +73,22 @@ export default tseslint.config(
     },
   },
   // The Ember packages: `.gts` needs the Ember parser. These rules do not use type information.
-  ...[ember.configs.base, ember.configs.gts].map(config => ({ ...config, files: emberFiles })),
+  // `emberTemplates` has the rules of ember-template-lint.
+  ...[ember.configs.base, ember.configs.gts, ...emberTemplates].map(config => ({
+    ...config,
+    files: emberFiles,
+  })),
+  {
+    // The search components have no stylesheet: the addon ships none, and `scribe add` copies each
+    // one into an app. A story gives its component a box, for that file only.
+    files: ['packages/ember/src/components/*.gts', 'test-app/app/stories/**/*.gts'],
+    rules: { 'ember/template-no-inline-styles': 'off' },
+  },
+  {
+    // The backdrop is not a control. Escape does the same for a user of the keyboard.
+    files: ['packages/palette/src/components/-private/palette-backdrop.gts'],
+    rules: { 'ember/template-no-invalid-interactive': ['error', { ignoredTags: ['div'] }] },
+  },
   {
     files: emberFiles.map(glob => `${glob}/*.{ts,gts}`),
     languageOptions: {

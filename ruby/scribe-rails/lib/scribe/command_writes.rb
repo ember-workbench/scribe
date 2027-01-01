@@ -81,9 +81,9 @@ module Scribe
                     content_type: response.media_type, body: response.body, seq: seq)
     end
 
-    def scribe_log_open(command, actor, &action)
+    def scribe_log_open(command, actor, &)
       _, seq = Log.open(command_id: command[:id], scope: command[:scope], actor: actor,
-                        group: @scribe_headers[:group], client_id: @scribe_headers[:client_id], &action)
+                        group: @scribe_headers[:group], client_id: @scribe_headers[:client_id], &)
       seq
     end
 

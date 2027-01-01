@@ -4,8 +4,15 @@ import pytest
 
 from scribe_django._core.protocol import MEDIA_TYPE
 
-ALL = ["admin.purge", "nav.home", "note.create", "note.delete", "note.export", "note.open",
-       "note.rename"]
+ALL = [
+    "admin.purge",
+    "nav.home",
+    "note.create",
+    "note.delete",
+    "note.export",
+    "note.open",
+    "note.rename",
+]
 
 
 def ids(response):
@@ -61,8 +68,8 @@ def test_a_failed_command_rolls_back(api, monkeypatch):
     from scribe_django import registry
 
     def broken(self, ctx):
-        from tests.conformance.notes.models import Note
         from scribe_django.writes import record, snapshot
+        from tests.conformance.notes.models import Note
 
         note = Note.objects.create(id=9, title="x")
         record(note, None, snapshot(note))
@@ -117,8 +124,10 @@ def open_history(settings):
 def test_bob_cannot_undo_a_purge(api, open_history):
     api.run("admin.purge")
     [entry] = api.history()
-    assert api.post("/undos", {"data": {"attributes": {"entry": entry["id"]}}}, user="bob")\
-        .status_code == 403
+    assert (
+        api.post("/undos", {"data": {"attributes": {"entry": entry["id"]}}}, user="bob").status_code
+        == 403
+    )
 
 
 def test_history_pages(api):
@@ -143,8 +152,9 @@ def test_a_job(api):
 
 
 def test_tokens(api):
-    body = {"data": {"type": "search-tokens", "attributes": {"provider": "typesense",
-                                                             "index": "books"}}}
+    body = {
+        "data": {"type": "search-tokens", "attributes": {"provider": "typesense", "index": "books"}}
+    }
     response = api.post("/search-tokens", body)
     assert response.status_code == 201
     assert response.json()["data"]["id"] == "typesense:books:ada"
@@ -152,6 +162,7 @@ def test_tokens(api):
     assert api.post("/search-tokens", body, user="bob").status_code == 403
     body["data"]["attributes"]["provider"] = "pinecone"
     assert api.post("/search-tokens", body).status_code == 404
+
 
 def test_a_page_of_history_reads_the_log_with_one_query_for_each_table(
     api,

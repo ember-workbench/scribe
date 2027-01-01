@@ -3,6 +3,9 @@
 # The command registry of the host: `config.commands` (ADR 0018).
 RSpec.describe Scribe::Configuration do
   let(:config) { described_class.new }
+  let(:misplaced) do
+    'Scribe: "note.wipe" has a method `allowed` in the place of its hook. Give the hook as a block: allowed { … }.'
+  end
 
   def command(id, title = "A command")
     Class.new(Scribe::Command) do
@@ -51,14 +54,11 @@ RSpec.describe Scribe::Configuration do
     "a method `allowed` of a module" => proc { include(Module.new { def allowed(_user, _context) = false }) },
     "a class method `allowed`" => proc { def self.allowed(_user, _context) = false }
   }.each do |name, body|
-    message = 'Scribe: "note.wipe" has a method `allowed` in the place of its hook. ' \
-              "Give the hook as a block: allowed { … }."
-
     it "refuses a class with #{name} and no hook" do
       parent = command("note.wipe")
       parent.class_eval(&body)
       config.commands = [Class.new(parent)]
-      expect { config.command_classes }.to raise_error(ArgumentError, message)
+      expect { config.command_classes }.to raise_error(ArgumentError, misplaced)
     end
 
     it "refuses a class with #{name} and the hook of a parent" do
@@ -67,7 +67,7 @@ RSpec.describe Scribe::Configuration do
       child = Class.new(base, &body)
       [child, Class.new(child)].each do |refused|
         config.commands = [refused]
-        expect { config.command_classes }.to raise_error(ArgumentError, message)
+        expect { config.command_classes }.to raise_error(ArgumentError, misplaced)
       end
       own = Class.new(child) { policy(Struct.new(:user, :context) { def show? = user == "ada" }, :show?) }
       config.commands = [own]
@@ -100,11 +100,11 @@ RSpec.describe Scribe::Configuration do
   # A host can add its own arguments to the macro.
   it "takes a class that extends the macro `allowed`, with a hook and with no hook" do
     roles = Module.new do
-      def allowed(*names, &block) = super(&(block || ->(user, _context) { names.include?(user) }))
+      def allowed(*names, &block) = super(&block || ->(user, _context) { names.include?(user) })
     end
     extended = Class.new(Scribe::Command) { extend roles }
     written = Class.new(Scribe::Command) do
-      def self.allowed(*names, &block) = super(&(block || ->(user, _context) { names.include?(user) }))
+      def self.allowed(*names, &block) = super(&block || ->(user, _context) { names.include?(user) })
     end
     [extended, written].each do |base|
       open = Class.new(base) do

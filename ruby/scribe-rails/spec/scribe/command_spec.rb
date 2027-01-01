@@ -1,11 +1,6 @@
 # frozen_string_literal: true
 
 RSpec.describe Scribe::Command do
-  # A policy with the shape of a Pundit policy: `new(user, record)` and a query method.
-  NotePolicy = Struct.new(:user, :record) do
-    def rename? = user == "ada" && record.key?("note")
-  end
-
   let(:command) do
     Class.new(described_class) do
       id "note.rename"
@@ -69,7 +64,11 @@ RSpec.describe Scribe::Command do
   end
 
   it "takes a Pundit policy class and a query as the policy hook" do
-    command.policy NotePolicy, :rename?
+    # The shape of a Pundit policy: `new(user, record)` and a query method.
+    note_policy = Struct.new(:user, :record) do
+      def rename? = user == "ada" && record.key?("note")
+    end
+    command.policy note_policy, :rename?
     expect(command.allowed?("ada", { "note" => "1" })).to be(true)
     expect(command.allowed?("ada", {})).to be(false)
     expect(command.allowed?("bob", { "note" => "1" })).to be(false)

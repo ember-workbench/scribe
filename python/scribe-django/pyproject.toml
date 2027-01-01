@@ -21,6 +21,7 @@ dev = [
     "psycopg[binary]>=3.2",
     "pytest>=8.3",
     "pytest-django>=4.9",
+    "ruff>=0.11",
 ]
 
 [build-system]
@@ -33,6 +34,23 @@ packages = ["src/scribe_django"]
 # The tests and the conformance app stay out of the sdist and the wheel.
 [tool.hatch.build.targets.sdist]
 include = ["src", "README.md", "LICENSE"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+# `manage.py makemigrations` writes these files.
+extend-exclude = ["src/scribe_django/migrations"]
+
+[tool.ruff.lint]
+# The last four find an `except` that only has `pass`, a request with no timeout, a shell command,
+# and a blocking sleep in async code.
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S110", "S113", "S602", "ASYNC251"]
+
+[tool.ruff.lint.per-file-ignores]
+# Django reads the lists of a model from its `Meta` class. No code changes them.
+"src/scribe_django/models.py" = ["RUF012"]
+# A command class gives its `needs` and its `steps` as lists, as the README shows.
+"tests/**" = ["RUF012"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

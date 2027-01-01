@@ -30,8 +30,18 @@ def execute():
         with conn.cursor() as cursor:
             cursor.executemany(
                 "INSERT INTO books_pytest VALUES (%s, %s, %s, %s, %s, %s, NULL, %s::vector)",
-                [(b["id"], b["title"], b["author"], b["genre"], b["year"], b["pages"],
-                  str(b["embedding"]).replace(" ", "")) for b in DATA["books"]],
+                [
+                    (
+                        b["id"],
+                        b["title"],
+                        b["author"],
+                        b["genre"],
+                        b["year"],
+                        b["pages"],
+                        str(b["embedding"]).replace(" ", ""),
+                    )
+                    for b in DATA["books"]
+                ],
             )
         conn.execute(tsvector_column_sql("books_pytest", SCHEMA["searchable"]))
 

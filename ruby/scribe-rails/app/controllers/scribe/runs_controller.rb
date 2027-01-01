@@ -69,10 +69,11 @@ module Scribe
       problems = Schema.problems(command.command_arguments, args)
       return if problems.empty?
 
-      raise HttpError.new(422, problems.map do |problem|
-        Scribe.error_object(422, "invalid-arguments", "Invalid argument", detail: problem[:detail],
-                                                                          source: { pointer: "/data/attributes/arguments#{problem[:pointer]}" })
-      end)
+      errors = problems.map do |problem|
+        source = { pointer: "/data/attributes/arguments#{problem[:pointer]}" }
+        Scribe.error_object(422, "invalid-arguments", "Invalid argument", detail: problem[:detail], source: source)
+      end
+      raise HttpError.new(422, errors)
     end
 
     def run_now(command, args, context, headers)

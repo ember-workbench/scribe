@@ -44,7 +44,7 @@ module Api
 
   def error_codes = json.fetch("errors").map { |e| e["code"] }
 
-  def uuid(n) = format("00000000-0000-4000-8000-%012d", n)
+  def uuid(number) = format("00000000-0000-4000-8000-%012d", number)
 end
 
 RSpec.configure { |config| config.include Api, type: :request }

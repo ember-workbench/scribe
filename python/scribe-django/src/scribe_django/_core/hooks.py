@@ -25,9 +25,10 @@ def set_waiter(waiter: Waiter) -> None:
 
 def is_async(hook: Any) -> bool:
     """True for an `async def`, a partial of one, and an object whose `__call__` is one."""
+    call = hook.__call__ if callable(hook) else None
     return any(
         inspect.iscoroutinefunction(function) or inspect.isasyncgenfunction(function)
-        for function in (hook, getattr(hook, "__call__", None))
+        for function in (hook, call)
     )
 
 
@@ -45,8 +46,8 @@ def check_hook(owner: str, name: str, hook: Any, wait: bool = True) -> None:
 
 
 def settled(answer: Any, name: str) -> Any:
-    """The answer of a hook. It waits for the answer of an `async` hook. A coroutine or a generator is
-    never an answer, because each of them is always true.
+    """The answer of a hook. It waits for the answer of an `async` hook. A coroutine or a generator
+    is never an answer, because each of them is always true.
     """
     while inspect.isawaitable(answer):
         if _waiter is None:

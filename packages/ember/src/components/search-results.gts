@@ -1,4 +1,5 @@
 import Component from '@glimmer/component'
+import { htmlSafe } from '@ember/template'
 import type { Doc, Hit } from '@scribe-ts/core'
 import { t } from '../i18n.ts'
 import { messages } from '../messages.ts'
@@ -13,6 +14,10 @@ export interface SearchResultsSignature<T extends Doc> {
   Blocks: { default: [hit: Hit<T>] }
   Element: HTMLUListElement
 }
+
+const LIST = 'list-style: none; margin: 0; padding: 0; transition: opacity 150ms;'
+const READY = htmlSafe(LIST)
+const DIMMED = htmlSafe(`${LIST} opacity: 0.6;`)
 
 /**
  * The list of hits. It yields each hit: put an `<s.Hit>` in the block. While a new request runs,
@@ -29,10 +34,7 @@ export default class SearchResults<T extends Doc> extends Component<SearchResult
       aria-busy={{if this.isLoading 'true' 'false'}}
       data-test-scribe-search-results
       data-state={{@state.status}}
-      style='list-style: none; margin: 0; padding: 0; transition: opacity 150ms; {{if
-        this.isLoading
-        "opacity: 0.6;"
-      }}'
+      style={{if this.isLoading DIMMED READY}}
       ...attributes
     >
       {{#each @state.hits key='id' as |hit|}}

@@ -27,5 +27,5 @@ class TestUserMiddleware:
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
         name = request.headers.get("X-Test-User") or "ada"
-        setattr(request, "user", TestUser(name if name in ("ada", "bob") else "ada"))
+        request.user = TestUser(name if name in ("ada", "bob") else "ada")
         return self.get_response(request)

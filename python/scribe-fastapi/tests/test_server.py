@@ -6,8 +6,15 @@ from fastapi.testclient import TestClient
 
 from scribe_fastapi import Scribe
 
-ALL = ["admin.purge", "nav.home", "note.create", "note.delete", "note.export", "note.open",
-       "note.rename"]
+ALL = [
+    "admin.purge",
+    "nav.home",
+    "note.create",
+    "note.delete",
+    "note.export",
+    "note.open",
+    "note.rename",
+]
 GROUP = "00000000-0000-4000-8000-000000000002"
 
 
@@ -55,13 +62,15 @@ def test_a_logged_write(api):
 
 
 def test_stale_if_match(api):
-    first = api.run("note.rename", {"title": "A2"}, {"note": "1"}, user="bob",
-                    **{"If-Match": "1"})
+    first = api.run("note.rename", {"title": "A2"}, {"note": "1"}, user="bob", **{"If-Match": "1"})
     second = api.run("note.rename", {"title": "A3"}, {"note": "1"}, **{"If-Match": 'W/"1"'})
     assert second.status_code == 409
     meta = second.json()["errors"][0]["meta"]
-    assert meta == {"actor": {"id": "bob"}, "seq": int(first.headers["X-Command-Seq"]),
-                    "version": 2}
+    assert meta == {
+        "actor": {"id": "bob"},
+        "seq": int(first.headers["X-Command-Seq"]),
+        "version": 2,
+    }
 
 
 def test_a_failed_command_rolls_back(api, monkeypatch):
@@ -149,8 +158,9 @@ def test_a_job(api):
 
 
 def test_tokens(api):
-    body = {"data": {"type": "search-tokens", "attributes": {"provider": "typesense",
-                                                             "index": "books"}}}
+    body = {
+        "data": {"type": "search-tokens", "attributes": {"provider": "typesense", "index": "books"}}
+    }
     response = api.post("/search-tokens", body)
     assert response.status_code == 201
     assert response.json()["data"]["id"] == "typesense:books:ada"

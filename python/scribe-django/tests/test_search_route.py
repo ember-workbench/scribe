@@ -12,8 +12,9 @@ def searches(*items):
 
 
 def test_the_search_route_checks_the_index_and_the_query(api, settings):
-    books = SearchIndex(table="books", strategy="fts", searchable=["title"],
-                        allowed=lambda user: user.pk != "bob")
+    books = SearchIndex(
+        table="books", strategy="fts", searchable=["title"], allowed=lambda user: user.pk != "bob"
+    )
     settings.SCRIBE = {**settings.SCRIBE, "SEARCH": {"books": books}}
     missing = api.post("/search-results", searches({"index": "nope", "query": {"q": ""}}))
     assert missing.status_code == 404
@@ -21,8 +22,9 @@ def test_the_search_route_checks_the_index_and_the_query(api, settings):
     query = {"q": "", "filter": {"field": "colour", "op": "eq", "value": "red"}}
     bad = api.post("/search-results", searches({"index": "books", "query": query}))
     assert (bad.status_code, bad.json()["errors"][0]["code"]) == (422, "invalid-arguments")
-    refused = api.post("/search-results", searches({"index": "books", "query": {"q": ""}}),
-                       user="bob")
+    refused = api.post(
+        "/search-results", searches({"index": "books", "query": {"q": ""}}), user="bob"
+    )
     assert refused.status_code == 403
 
 

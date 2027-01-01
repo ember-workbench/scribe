@@ -8,7 +8,6 @@ class PostgresSpecRecord < ActiveRecord::Base
 end
 
 RSpec.describe Scribe::Search::PostgresIndex, :postgres do
-
   before(:all) do
     PostgresSpecRecord.establish_connection(ENV.fetch("SCRIBE_RAILS_PG_URL"))
     connection = PostgresSpecRecord.connection

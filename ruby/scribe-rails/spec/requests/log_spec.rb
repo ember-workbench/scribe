@@ -1,10 +1,13 @@
 # frozen_string_literal: true
 
 RSpec.describe "The log, undo and redo", type: :request do
+  it "answers a write with 201 and its result" do
+    expect(run_command("note.create", { title: "Delta" }).status).to eq(201)
+    expect(json.dig("data", "attributes", "result")).to eq("id" => "4")
+  end
+
   it "logs a write: X-Command-Seq and a history entry with the change" do
     response = run_command("note.create", { title: "Delta" })
-    expect(response.status).to eq(201)
-    expect(json.dig("data", "attributes", "result")).to eq("id" => "4")
     seq = response.headers["X-Command-Seq"]
     expect(seq).to match(/\A\d+\z/)
     entry = history.first

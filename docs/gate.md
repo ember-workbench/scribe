@@ -31,13 +31,13 @@ shows a summary with `pass` or `FAIL` for each step.
 | ------------- | ------------------- | ------------------------------------------------------------------------ |
 | `format`      | `pnpm format:check` | Prettier.                                                                |
 | `build`       | `pnpm build`        | Each package builds, in dependency order.                                |
-| `lint`        | `pnpm lint`         | ESLint.                                                                  |
+| `lint`        | `pnpm lint`         | ESLint, with the rules of ember-template-lint for the templates.         |
 | `typecheck`   | `pnpm typecheck`    | `tsc --build`, the tools project, and `ember-tsc` in each app and addon. |
 | `unit`        | `pnpm test`         | Vitest (`packages/*/tests`), the script tests and the CLI tests.         |
 | `ember`       | `pnpm test:ember`   | The render tests and the story tests of `test-app`, in Chrome.           |
 | `guide`       | `pnpm test:guide`   | The guide tests of `docs-app`, in Chrome.                                |
-| `ruby`        | `pnpm test:ruby`    | `bundle exec rspec` in `ruby/scribe-rails`.                              |
-| `python`      | `pnpm test:python`  | `uv run pytest` in each package of `python/`.                            |
+| `ruby`        | `pnpm test:ruby`    | RuboCop and RSpec in `ruby/scribe-rails`.                                |
+| `python`      | `pnpm test:python`  | Ruff and pytest in each package of `python/`.                            |
 | `php`         | `pnpm test:php`     | Pest in `php/scribe-laravel`.                                            |
 | `conformance` | `pnpm conformance`  | The conformance suite (`packages/conformance/suite`).                    |
 

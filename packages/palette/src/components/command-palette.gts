@@ -1,6 +1,5 @@
 import Component from '@glimmer/component'
 import { on } from '@ember/modifier'
-import { concat, fn } from '@ember/helper'
 import { guidFor } from '@ember/object/internals'
 import { registerDestructor } from '@ember/destroyable'
 import { waitForPromise } from '@ember/test-waiters'
@@ -10,13 +9,16 @@ import { modifier } from 'ember-modifier'
 import type { Message } from '../message.ts'
 // The Ember package wires Switchyard into Ember (tracking and test waiters) when it loads.
 import { matches } from '@switchyard-ts/ember'
-import { Alert, Badge, Button, Kbd, Progress, Spinner } from '@ember-joinery/ember'
+import { Spinner } from '@ember-joinery/ember'
 import { contexts as pageContexts, type ContextRegistry } from '../context.ts'
-import { comboOf, isField, keyLabels, normalize, resolveKey } from '../keys.ts'
+import { comboOf, isField, normalize, resolveKey } from '../keys.ts'
 import { PaletteState, type PaletteItem, type PaletteMachine } from '../machine.ts'
 import '../palette.css'
-import { sectionTitle, translate } from '../i18n.ts'
+import { translate } from '../i18n.ts'
 import { messages } from '../messages.ts'
+import PaletteBackdrop from './-private/palette-backdrop.gts'
+import PaletteBody from './-private/palette-body.gts'
+import PaletteStatus from './-private/palette-status.gts'
 
 export interface CommandPaletteSignature {
   Args: {
@@ -38,16 +40,6 @@ export interface CommandPaletteSignature {
   }
   Element: HTMLDivElement
 }
-
-/** Shows a preview value as text. */
-const show = (value: unknown) =>
-  typeof value === 'string'
-    ? value
-    : value === null || value === undefined
-      ? ''
-      : JSON.stringify(value)
-
-const percent = (value: number | null) => (value === null ? null : Math.round(value * 100))
 
 /** The element that has the focus, also inside a shadow root. */
 function focused(): HTMLElement | null {
@@ -94,25 +86,27 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
     return this.palette.matches(PaletteState.Loading) || this.palette.loadingCatalog
   }
 
-  get isLoadingMore(): boolean {
-    return this.palette.matches(PaletteState.LoadingMore)
+  get isBusy(): boolean {
+    return this.isRunning || this.isLoading
   }
 
-  get showsEmpty(): boolean {
-    return (
-      this.palette.items.length === 0 && !this.isRunning && !this.isLoading && !this.palette.error
-    )
+  /** The name of the dialog. */
+  get label(): string {
+    return this.args.label || this.t(messages.paletteLabel)
   }
 
-  get progress(): number | null {
-    return percent(this.palette.progress)
+  /** The name of the input: the prompt of the step, or the name of the palette. */
+  get inputLabel(): string {
+    return this.palette.step?.title ?? (this.args.label || this.t(messages.searchLabel))
   }
 
-  get previewFields(): { name: string; value: string }[] {
-    return Object.entries(this.palette.preview ?? {}).map(([name, value]) => ({
-      name,
-      value: show(value),
-    }))
+  get placeholder(): string {
+    return this.args.placeholder || this.t(messages.placeholder)
+  }
+
+  /** The id of the list, while it has items. */
+  get listId(): string | undefined {
+    return this.palette.items.length > 0 ? `${this.id}-list` : undefined
   }
 
   get activeId(): string | undefined {
@@ -120,15 +114,7 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
     return this.palette.activeItem ? `${this.id}-item-${index}` : undefined
   }
 
-  itemId = (item: PaletteItem) =>
-    `${this.id}-item-${this.palette.items.findIndex(i => i.key === item.key)}`
-
-  isActive = (item: PaletteItem) => (item.key === this.palette.activeItem?.key ? 'true' : 'false')
-
   t = (message: Message, values?: Record<string, unknown>) => translate(this, message, values)
-  sectionTitle = (section: { id: string; title: string }) => sectionTitle(this, section)
-
-  labelsOf = (item: PaletteItem) => (item.keys?.[0] ? keyLabels(item.keys[0], this.args.mac) : [])
 
   open(): void {
     this.palette.open(this.contexts.contextFor(document.activeElement))
@@ -146,26 +132,34 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
     this.returnFocus = null
   }
 
+  private toggle(): void {
+    if (this.palette.isOpen) this.close()
+    else this.open()
+  }
+
   onDocumentKey = (event: KeyboardEvent) => {
     const combo = comboOf(event)
     if (combo === normalize(this.args.openKey ?? 'Mod+K', this.args.mac)) {
       event.preventDefault()
-      if (this.palette.isOpen) this.close()
-      else this.open()
+      this.toggle()
       return
     }
     if (this.palette.isOpen) return
-    const context = this.contexts.contextFor(document.activeElement)
-    const command = resolveKey(this.palette.allCommands, {
-      combo,
-      inField: isField(event.target instanceof Element ? event.target : null),
-      context,
-      ...(this.args.mac === undefined ? {} : { mac: this.args.mac }),
-    })
+    const command = this.commandFor(event, combo)
     if (!command) return
     event.preventDefault()
     this.open()
     this.palette.pick(command)
+  }
+
+  /** The command that a key press on the page runs, or null. */
+  private commandFor({ target }: KeyboardEvent, combo: string) {
+    return resolveKey(this.palette.allCommands, {
+      combo,
+      inField: isField(target instanceof Element ? target : null),
+      context: this.contexts.contextFor(document.activeElement),
+      mac: this.args.mac,
+    })
   }
 
   onInput = (event: Event) => {
@@ -194,8 +188,6 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
     if (!this.palette.isOpen) this.restoreFocus()
   }
 
-  more = () => this.palette.more()
-
   /** Takes the focus. It keeps the element that had it, also when the host opened the palette. */
   focus = modifier((element: HTMLInputElement) => {
     const before = focused()
@@ -203,21 +195,16 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
     element.focus()
   })
 
-  /** Keeps the active item in view as the arrows move it. */
-  reveal = modifier((element: HTMLElement, [active]: [string]) => {
-    if (active === 'true') element.scrollIntoView?.({ block: 'nearest' })
-  })
-
   <template>
     {{#if this.palette.isOpen}}
       {{#unless @inline}}
-        <div class='scribe-palette-backdrop' {{on 'click' this.close}}></div>
+        <PaletteBackdrop @onClose={{this.close}} />
       {{/unless}}
       <div
         class='scribe-palette {{if @inline "scribe-palette-inline"}}'
         role='dialog'
         aria-modal={{if @inline 'false' 'true'}}
-        aria-label={{if @label @label (this.t messages.paletteLabel)}}
+        aria-label={{this.label}}
         data-test-scribe-palette
         data-state={{this.stateName}}
         ...attributes
@@ -235,15 +222,11 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
             type='text'
             role='combobox'
             aria-expanded='true'
-            aria-controls={{if this.palette.items.length (concat this.id '-list')}}
+            aria-controls={{this.listId}}
             aria-autocomplete='list'
             aria-activedescendant={{this.activeId}}
-            aria-label={{if
-              this.palette.step
-              this.palette.step.title
-              (if @label @label (this.t messages.searchLabel))
-            }}
-            placeholder={{if @placeholder @placeholder (this.t messages.placeholder)}}
+            aria-label={{this.inputLabel}}
+            placeholder={{this.placeholder}}
             autocomplete='off'
             spellcheck='false'
             readonly={{this.isRunning}}
@@ -257,111 +240,15 @@ export default class CommandPalette extends Component<CommandPaletteSignature> {
           {{/if}}
         </div>
 
-        {{#if this.palette.error}}
-          <Alert @variant='destructive' class='scribe-palette-error' as |a|>
-            <a.Description>{{this.palette.error}}</a.Description>
-          </Alert>
-        {{/if}}
-
-        {{#if this.isRunning}}
-          <div class='scribe-palette-running' role='status' data-test-scribe-palette-running>
-            <Spinner @label={{this.t messages.running}} />
-            <span>{{this.palette.command.title}}</span>
-            {{#if this.palette.progress}}
-              <span>{{this.progress}}%</span>
-              <Progress
-                @value={{this.progress}}
-                aria-label={{this.t messages.progress}}
-                class='scribe-palette-progress'
-              />
-            {{/if}}
-          </div>
-        {{/if}}
-
-        <div class='scribe-palette-body'>
-          <div class='scribe-palette-list'>
-            {{#if this.palette.items.length}}
-              <div
-                id='{{this.id}}-list'
-                role='listbox'
-                aria-label={{if
-                  this.palette.step
-                  this.palette.step.title
-                  (this.t messages.listLabel)
-                }}
-              >
-                {{#each this.palette.sections as |section|}}
-                  <div role='group' aria-labelledby='{{this.id}}-section-{{section.id}}'>
-                    <div
-                      id='{{this.id}}-section-{{section.id}}'
-                      class='scribe-palette-heading'
-                      role='presentation'
-                      data-test-scribe-section-title
-                    >{{this.sectionTitle section}}</div>
-                    {{#each section.items as |item|}}
-                      <div
-                        id={{this.itemId item}}
-                        class='scribe-palette-item'
-                        role='option'
-                        aria-selected={{this.isActive item}}
-                        {{on 'click' (fn this.choose item)}}
-                        {{this.reveal (this.isActive item)}}
-                      >
-                        <span
-                          class='scribe-palette-label'
-                          data-test-scribe-item-label
-                        >{{item.label}}</span>
-                        {{#if item.kind}}
-                          <Badge
-                            @variant='secondary'
-                            data-test-scribe-item-kind
-                          >{{item.kind}}</Badge>
-                        {{/if}}
-                        {{#if item.keys}}
-                          <span class='scribe-palette-keys'>
-                            {{#each (this.labelsOf item) as |label|}}
-                              <Kbd data-test-scribe-item-key>{{label}}</Kbd>
-                            {{/each}}
-                          </span>
-                        {{/if}}
-                      </div>
-                    {{/each}}
-                  </div>
-                {{/each}}
-              </div>
-            {{/if}}
-            {{#if this.showsEmpty}}
-              <p class='scribe-palette-empty' data-test-scribe-palette-empty>{{this.t
-                  messages.noResults
-                }}</p>
-            {{/if}}
-            {{#if this.palette.next}}
-              <div class='scribe-palette-more'>
-                {{#if this.isLoadingMore}}
-                  <Spinner @label={{this.t messages.loadingMore}} />
-                {{else}}
-                  <Button @variant='ghost' @size='sm' {{on 'click' this.more}}>{{this.t
-                      messages.showMore
-                    }}</Button>
-                {{/if}}
-              </div>
-            {{/if}}
-          </div>
-          {{#if this.palette.preview}}
-            <aside
-              class='scribe-palette-preview'
-              aria-label={{this.t messages.preview}}
-              data-test-scribe-preview
-            >
-              <dl>
-                {{#each this.previewFields as |field|}}
-                  <dt>{{field.name}}</dt>
-                  <dd>{{field.value}}</dd>
-                {{/each}}
-              </dl>
-            </aside>
-          {{/if}}
-        </div>
+        <PaletteStatus @palette={{this.palette}} @isRunning={{this.isRunning}} @t={{this.t}} />
+        <PaletteBody
+          @palette={{this.palette}}
+          @id={{this.id}}
+          @isBusy={{this.isBusy}}
+          @mac={{@mac}}
+          @onChoose={{this.choose}}
+          @t={{this.t}}
+        />
       </div>
     {{/if}}
   </template>

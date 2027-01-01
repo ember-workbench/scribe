@@ -63,17 +63,26 @@ def test_a_search(api, hook, monkeypatch, settings):
     assert statements == []
 
 
-@pytest.mark.parametrize("answer, status", [
-    (None, 403), (0, 403), ("", 403), ([], 403), ("admin", 201), (1, 201),
-])
+@pytest.mark.parametrize(
+    "answer, status",
+    [
+        (None, 403),
+        (0, 403),
+        ("", 403),
+        ([], 403),
+        ("admin", 201),
+        (1, 201),
+    ],
+)
 def test_an_empty_answer_refuses_and_a_record_permits(api, monkeypatch, settings, answer, status):
     from scribe_django import views
 
     monkeypatch.setattr(registry.commands["nav.home"], "allowed", lambda *args: answer)
     monkeypatch.setattr(commands.TOKENS, "allowed", lambda *args: answer)
     monkeypatch.setattr(views, "execute", lambda sql, params: [])
-    books = SearchIndex(table="books", strategy="fts", searchable=["title"],
-                        allowed=lambda user: answer)
+    books = SearchIndex(
+        table="books", strategy="fts", searchable=["title"], allowed=lambda user: answer
+    )
     settings.SCRIBE = {**settings.SCRIBE, "SEARCH": {"books": books}}
     assert api.run("nav.home").status_code == status
     assert ("nav.home" in api.get("/commands").text) is (status == 201)

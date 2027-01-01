@@ -41,7 +41,7 @@ module Scribe
         model: instance.class.model_name.singular,
         record_type: instance.class.name,
         record_id: instance.id.to_s,
-        op: if before.nil? then "create" elsif after.nil? then "delete" else "update" end,
+        op: (before && (after ? "update" : "delete")) || "create",
         before: before_kept,
         after: after_kept,
         version_before: before&.fetch("version", nil),

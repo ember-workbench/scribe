@@ -145,11 +145,12 @@ def test_a_hybrid_query_fuses_two_lists_and_writes_the_vector_literal():
         ({"q": "", "perPage": True}, "/perPage"),
         ({"q": "", "perPage": 251}, "/perPage"),
         ({"q": "", "filter": {"field": "colour", "op": "eq", "value": 1}}, "/filter/field"),
-        ({"q": "", "filter": {"and": [{"field": "year", "op": "like", "value": 1}]}},
-         "/filter/and/0/op"),
+        (
+            {"q": "", "filter": {"and": [{"field": "year", "op": "like", "value": 1}]}},
+            "/filter/and/0/op",
+        ),
         ({"q": "", "filter": {"field": "year", "op": "in", "value": 1}}, "/filter/value"),
-        ({"q": "", "filter": {"and": "x", "field": "year", "op": "eq", "value": 1}},
-         "/filter/and"),
+        ({"q": "", "filter": {"and": "x", "field": "year", "op": "eq", "value": 1}}, "/filter/and"),
         ({"q": "", "filter": {"or": {"field": "year"}}}, "/filter/or"),
         ({"q": "", "filter": {"field": ["year"], "op": "eq", "value": 1}}, "/filter/field"),
         ({"q": "", "filter": {"field": "genre", "op": "eq", "value": {"a": 1}}}, "/filter/value"),
@@ -172,8 +173,12 @@ def test_check_query_refuses_a_bad_query(query, pointer):
 def test_a_query_with_absent_or_null_parts_runs():
     query = check_query(
         BOOKS,
-        {"q": "dune", "semantic": {"vector": [1, 0], "ratio": None}, "highlight": [],
-         "filter": {"not": {"or": [{"field": "genre", "op": "eq"}, {"and": []}]}}},
+        {
+            "q": "dune",
+            "semantic": {"vector": [1, 0], "ratio": None},
+            "highlight": [],
+            "filter": {"not": {"or": [{"field": "genre", "op": "eq"}, {"and": []}]}},
+        },
         "",
     )
     execute = Recorder([{"doc": json.dumps({"id": "1"}), "score": 0.1, "total": 4}])
@@ -189,8 +194,9 @@ def test_a_query_with_absent_or_null_parts_runs():
 
 
 def test_the_stored_tsvector_is_only_for_a_query_on_all_its_fields():
-    index = SearchIndex(table="books", strategy="fts", searchable=["title", "author"],
-                        tsvector="search")
+    index = SearchIndex(
+        table="books", strategy="fts", searchable=["title", "author"], tsvector="search"
+    )
     execute = Recorder([], [{"n": 0}], [], [{"n": 0}])
     search(index, {"q": "dune"}, execute)
     search(index, {"q": "dune", "fields": ["title", "nope"]}, execute)
@@ -211,8 +217,11 @@ def body(*searches):
 
 def test_the_route_points_at_an_index_that_does_not_exist():
     with pytest.raises(ScribeError) as caught:
-        service().search("ada", body({"index": "books", "query": {"q": ""}},
-                                     {"index": "nope", "query": {"q": ""}}), Recorder())
+        service().search(
+            "ada",
+            body({"index": "books", "query": {"q": ""}}, {"index": "nope", "query": {"q": ""}}),
+            Recorder(),
+        )
     error = caught.value.errors[0]
     assert (caught.value.status, error["code"]) == (404, "not-found")
     assert error["source"] == {"pointer": "/data/1/attributes/index"}

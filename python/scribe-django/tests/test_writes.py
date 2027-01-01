@@ -10,8 +10,13 @@ CLIENT_ID = "00000000-0000-4000-8000-000000000009"
 
 
 def patch(client, path, title, **headers):
-    return client.patch(path, json.dumps({"title": title}), content_type="application/json",
-                        headers={"X-Test-User": "ada"}, **headers)
+    return client.patch(
+        path,
+        json.dumps({"title": title}),
+        content_type="application/json",
+        headers={"X-Test-User": "ada"},
+        **headers,
+    )
 
 
 @pytest.fixture(params=["/notes/1", "/drf/notes/1"])
@@ -35,8 +40,10 @@ def test_a_write_without_x_command_is_not_logged(api, path):
 
 
 def test_a_retry_applies_nothing(api, path):
-    headers = {"HTTP_X_COMMAND": "note.rename; scope=notes:1",
-               "HTTP_X_COMMAND_CLIENT_ID": CLIENT_ID}
+    headers = {
+        "HTTP_X_COMMAND": "note.rename; scope=notes:1",
+        "HTTP_X_COMMAND_CLIENT_ID": CLIENT_ID,
+    }
     first = patch(api.client, path, "A2", **headers)
     retry = patch(api.client, path, "A3", **headers)
     assert retry.status_code == 200
@@ -45,8 +52,9 @@ def test_a_retry_applies_nothing(api, path):
 
 
 def test_if_match_gives_409(api, path):
-    response = patch(api.client, path, "A2", HTTP_X_COMMAND="note.rename; scope=notes:1",
-                     HTTP_IF_MATCH='"7"')
+    response = patch(
+        api.client, path, "A2", HTTP_X_COMMAND="note.rename; scope=notes:1", HTTP_IF_MATCH='"7"'
+    )
     assert response.status_code == 409
     assert response.json()["errors"][0]["meta"]["version"] == 1
 
@@ -98,5 +106,7 @@ def test_an_error_of_scribe_in_a_wrapped_view_rolls_back_and_gives_its_status(ap
     settings.SCRIBE = {**settings.SCRIBE, "ACTOR": lambda user: "ada"}
     response = view(request)
     assert (response.status_code, json.loads(response.content)["errors"][0]["code"]) == (
-        403, "forbidden")
+        403,
+        "forbidden",
+    )
     assert Note.objects.get(pk=1).title == "Alpha"

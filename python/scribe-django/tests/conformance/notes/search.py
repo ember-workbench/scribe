@@ -18,9 +18,7 @@ def may_search(user: Any) -> bool | None:
     return None if user.pk == "bob" else True
 
 
-INDEXES = {
-    "books": SearchIndex(table="books", strategy="hybrid", allowed=may_search, **_schema)
-}
+INDEXES = {"books": SearchIndex(table="books", strategy="hybrid", allowed=may_search, **_schema)}
 
 
 def load_books() -> None:
@@ -38,8 +36,15 @@ def load_books() -> None:
             "INSERT INTO books (id, title, author, genre, year, pages, embedding)"
             " VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
             [
-                (b["id"], b["title"], b["author"], b["genre"], b["year"], b["pages"],
-                 "[" + ",".join(str(v) for v in b["embedding"]) + "]")
+                (
+                    b["id"],
+                    b["title"],
+                    b["author"],
+                    b["genre"],
+                    b["year"],
+                    b["pages"],
+                    "[" + ",".join(str(v) for v in b["embedding"]) + "]",
+                )
                 for b in _data["books"]
             ],
         )

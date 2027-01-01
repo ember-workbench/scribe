@@ -11,13 +11,16 @@ import {
   type CommandRegistry,
   type Option,
   type OptionPage,
+  type OptionRequest,
+  type RunApi,
+  type SearchOptions,
   type Step,
 } from './command.ts'
 import type { Recents } from './recents.ts'
 import { messages } from './messages.ts'
 import { rank } from './scorer.ts'
 import { serverCommand, type ServerConfig } from './server-commands.ts'
-import type { UndoStack } from './undo-stack.ts'
+import type { ServerPart, UndoStack } from './undo-stack.ts'
 
 /** The states of the palette (ADR 0007). */
 export class PaletteState extends State {
@@ -122,28 +125,48 @@ const labelOf = (hit: Hit) => {
   return String(doc['title'] ?? doc['name'] ?? hit.id)
 }
 
-async function loadPage(
-  command: CommandInstance,
-  step: Step,
+/** The page of options that a step asks for. */
+interface PageRequest {
+  command: CommandInstance
+  step: Step
+  q: string
+  cursor: string | null
+  signal: AbortSignal
+}
+
+async function loadPage({ command, step, q, ...page }: PageRequest): Promise<OptionPage> {
+  if (typeof step.options === 'function') return step.options(q, page)
+  if (step.options) return searchPage(step.options, q, page)
+  if (!command.options) throw new Error(`The step "${step.name}" has no options.`)
+  return command.options(step.name, q, page)
+}
+
+/** A page of options from a search provider. The cursor is the page number. */
+async function searchPage(
+  { search, index, toOption = hitOption, perPage = 20 }: SearchOptions,
   q: string,
-  cursor: string | null,
-  signal: AbortSignal,
+  { cursor, signal }: OptionRequest,
 ): Promise<OptionPage> {
-  if (!step.options) {
-    if (!command.options) throw new Error(`The step "${step.name}" has no options.`)
-    return command.options(step.name, q, { cursor, signal })
-  }
-  if (typeof step.options === 'function') return step.options(q, { cursor, signal })
-  const { search, index, toOption, perPage = 20 } = step.options
   const page = Number(cursor ?? 1)
   const result = await search.search(index, { q, page, perPage, signal })
-  const make =
-    toOption ??
-    ((hit: Hit) => ({ label: labelOf(hit), value: hit.id, preview: { ...hit.document } }))
   return {
-    options: result.hits.map(make),
+    options: result.hits.map(toOption),
     next: page * perPage < result.total ? String(page + 1) : null,
   }
+}
+
+const hitOption = (hit: Hit): Option => ({
+  label: labelOf(hit),
+  value: hit.id,
+  preview: { ...hit.document },
+})
+
+/** The run of a command, while it is in Running. */
+interface CurrentRun {
+  command: CommandInstance
+  api: RunApi
+  /** The log entry of the server, when the command reported one. */
+  entry: ServerPart | null
 }
 
 /**
@@ -321,18 +344,23 @@ export class PaletteMachine extends Machine<PaletteState> {
   }
 
   choose(item: PaletteItem): void {
-    if (this.matches(PaletteState.Commands)) {
-      if (item.hit) {
-        this.config.search?.onSelect(item.hit)
-        this.close()
-      } else if (item.command) this.pick(item.command)
-    } else if (this.matches(PaletteState.Ready) && item.option) {
-      const step = this.step
-      if (!step) return
-      if (this.stepIndex + 1 < (this.command?.steps?.length ?? 0))
-        this.advance(step.name, item.option.value)
-      else this.execute(step.name, item.option.value)
-    }
+    if (this.matches(PaletteState.Commands)) this.chooseFromList(item)
+    else if (this.matches(PaletteState.Ready) && item.option) this.chooseOption(item.option)
+  }
+
+  private chooseFromList({ hit, command }: PaletteItem): void {
+    if (hit) {
+      this.config.search?.onSelect(hit)
+      this.close()
+    } else if (command) this.pick(command)
+  }
+
+  /** Goes to the next step with the value of the option, or runs the command after the last step. */
+  private chooseOption({ value }: Option): void {
+    const step = this.step
+    if (!step) return
+    if (this.stepIndex + 1 < (this.command?.steps?.length ?? 0)) this.advance(step.name, value)
+    else this.execute(step.name, value)
   }
 
   /**
@@ -468,29 +496,30 @@ export class PaletteMachine extends Machine<PaletteState> {
 
   private async loadCommands(signal: AbortSignal) {
     const { server, search } = this.config
-    if (server && !this.catalogLoaded) {
-      this.catalogLoaded = true
-      this.loadingCatalog = true
-      try {
-        const resources = await server.client.catalog({ context: Object.keys(this.context.values) })
-        signal.throwIfAborted()
-        this.serverCommands = resources.map(resource => serverCommand(resource, server))
-      } catch (caught) {
-        if (!signal.aborted) this.error = message(caught)
-      } finally {
-        this.loadingCatalog = false
-      }
-    }
+    if (server && !this.catalogLoaded) await this.loadCatalog(server, signal)
     if (!search || this.query === '') return
     // An abort (the next key press) ends the wait: that search is not necessary now.
     await wait(this.config.debounce ?? 150, signal).catch(() => undefined)
-    if (signal.aborted) return
+    if (!signal.aborted) await this.loadHits(search, signal)
+  }
+
+  private async loadCatalog(server: ServerConfig, signal: AbortSignal) {
+    this.catalogLoaded = true
+    this.loadingCatalog = true
     try {
-      const result = await search.provider.search(search.index, {
-        q: this.query,
-        perPage: search.perPage ?? 5,
-        signal,
-      })
+      const resources = await server.client.catalog({ context: Object.keys(this.context.values) })
+      signal.throwIfAborted()
+      this.serverCommands = resources.map(resource => serverCommand(resource, server))
+    } catch (caught) {
+      if (!signal.aborted) this.error = message(caught)
+    } finally {
+      this.loadingCatalog = false
+    }
+  }
+
+  private async loadHits({ provider, index, perPage = 5 }: SearchSection, signal: AbortSignal) {
+    try {
+      const result = await provider.search(index, { q: this.query, perPage, signal })
       if (!signal.aborted) this.hits = result.hits
     } catch (caught) {
       if (!signal.aborted) this.error = message(caught)
@@ -504,7 +533,7 @@ export class PaletteMachine extends Machine<PaletteState> {
     this.activeIndex = 0
     if (!command || !step) return
     try {
-      const page = await loadPage(command, step, this.query, null, signal)
+      const page = await loadPage({ command, step, q: this.query, cursor: null, signal })
       if (signal.aborted) return
       this.options = page.options
       this.next = page.next
@@ -521,7 +550,7 @@ export class PaletteMachine extends Machine<PaletteState> {
     const { command, step } = this
     if (!command || !step || !this.next) return
     try {
-      const page = await loadPage(command, step, this.query, this.next, signal)
+      const page = await loadPage({ command, step, q: this.query, cursor: this.next, signal })
       if (signal.aborted) return
       this.options = [...this.options, ...page.options]
       this.next = page.next
@@ -534,34 +563,12 @@ export class PaletteMachine extends Machine<PaletteState> {
   async perform(signal: AbortSignal) {
     const command = this.command
     if (!command) return
-    const group = crypto.randomUUID()
-    const context = { ...this.context.values }
-    const args = { ...this.args }
-    let entry: { scope: string; group: string | null; seq: number | null } | null = null
-    const api = {
-      args,
-      context,
-      signal,
-      group,
-      progress: (value: number) => (this.progress = value),
-      logged: (logged: typeof entry) => (entry = logged),
-    }
+    const run = this.startRun(command, signal)
     this.progress = null
     try {
-      const { session } = this.config
-      const scope = (this.config.scope ?? this.config.server?.scope)?.(context) ?? null
-      const result = session
-        ? await session.run({ id: command.id, scope, group }, async () => command.run(api))
-        : await command.run(api)
+      const result = await this.runInSession(run)
       this.config.recents?.add(command.id)
-      const undo = this.config.undo
-      if (undo && command.undo)
-        undo.push({
-          title: command.title,
-          group,
-          local: { undo: () => command.undo?.(result, { context }), redo: () => command.run(api) },
-        })
-      if (undo && entry) undo.push({ title: command.title, group, server: entry })
+      this.remember(run, result)
       this.config.onResult?.(command, result)
     } catch (caught) {
       this.error = message(caught)
@@ -569,5 +576,41 @@ export class PaletteMachine extends Machine<PaletteState> {
       this.query = ''
       throw caught
     }
+  }
+
+  private startRun(command: CommandInstance, signal: AbortSignal): CurrentRun {
+    const api: RunApi = {
+      args: { ...this.args },
+      context: { ...this.context.values },
+      signal,
+      group: crypto.randomUUID(),
+      progress: value => (this.progress = value),
+      logged: entry => (run.entry = entry),
+    }
+    const run: CurrentRun = { command, api, entry: null }
+    return run
+  }
+
+  /** Runs the command, in the command session of the host when there is one. */
+  private async runInSession({ command, api }: CurrentRun): Promise<unknown> {
+    const { session, server } = this.config
+    const scope = (this.config.scope ?? server?.scope)?.(api.context) ?? null
+    if (!session) return command.run(api)
+    return session.run({ id: command.id, scope, group: api.group }, async () => command.run(api))
+  }
+
+  /** Puts a run on the undo stack: its local undo, and its entry in the log of the server. */
+  private remember({ command, api, entry }: CurrentRun, result: unknown): void {
+    const { undo } = this.config
+    if (!undo) return
+    const { title } = command
+    const { group, context } = api
+    if (command.undo)
+      undo.push({
+        title,
+        group,
+        local: { undo: () => command.undo?.(result, { context }), redo: () => command.run(api) },
+      })
+    if (entry) undo.push({ title, group, server: entry })
   }
 }

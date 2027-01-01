@@ -1,0 +1,72 @@
+plugins:
+  - rubocop-rspec
+
+AllCops:
+  TargetRubyVersion: 3.3
+  NewCops: enable
+  SuggestExtensions: false
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+
+Layout/LineLength:
+  Max: 130
+
+# The same limits as the other Workbench gems.
+Metrics/AbcSize:
+  Max: 35
+Metrics/MethodLength:
+  Max: 16
+Metrics/CyclomaticComplexity:
+  Max: 10
+Metrics/PerceivedComplexity:
+  Max: 10
+Metrics/ModuleLength:
+  Max: 150
+Metrics/ClassLength:
+  Max: 150
+Metrics/ParameterLists:
+  Max: 6
+
+# A spec checks several values of one answer in one example.
+RSpec/MultipleExpectations:
+  Max: 6
+RSpec/ExampleLength:
+  Max: 25
+
+# `q` is the typed text in the protocol (`filter[q]`). The `options` method of each command takes it.
+Naming/MethodParameterName:
+  AllowedNames:
+    - id
+    - q
+    - _q
+
+# The macros `undoable` and `job` of a command class are public: `undoable false`.
+Style/OptionalBooleanParameter:
+  AllowedMethods:
+    - undoable
+    - job
+
+# These classes have a method `allowed` in the place of the hook, and Scribe must refuse them.
+Naming/PredicateMethod:
+  Exclude:
+    - spec/scribe/configuration_spec.rb
+
+# Rails makes the controller of a request, so a spec cannot give its own one.
+RSpec/AnyInstance:
+  Exclude:
+    - spec/requests/command_writes_spec.rb
+
+# The second spec of `PostgresIndex`, on a real database. It makes one table for all its examples,
+# and it drops the table after them.
+RSpec/SpecFilePathFormat:
+  Exclude:
+    - spec/scribe/search/postgres_live_spec.rb
+RSpec/BeforeAfterAll:
+  Exclude:
+    - spec/scribe/search/postgres_live_spec.rb
+
+# Bundler.require loads the gem by its name.
+Naming/FileName:
+  Exclude:
+    - lib/scribe-rails.rb

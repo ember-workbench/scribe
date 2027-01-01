@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+# The command server of Scribe for Rails: its settings, and the record of a write.
 module Scribe
   # The settings of the host app. Set them in an initializer with `Scribe.configure`.
   class Configuration
@@ -89,7 +90,7 @@ module Scribe
       end
       return unless on_instance || misplaced?(command.method(:allowed), giver.singleton_class)
 
-      raise ArgumentError, %(Scribe: "#{command.command_id}" has a method `allowed` in the place of its hook. ) +
+      raise ArgumentError, %(Scribe: "#{command.command_id}" has a method `allowed` in the place of its hook. ) \
                            "Give the hook as a block: allowed { … }."
     end
 
@@ -106,7 +107,7 @@ module Scribe
     # the two parameters of a hook, or `any` parameters. A host can extend the macro with other
     # parameters.
     def misplaced?(method, giver, any: false)
-      (any || method.arity == 2) && !(giver <= method.owner)
+      (any || method.arity == 2) && giver.ancestors.exclude?(method.owner)
     end
   end
 

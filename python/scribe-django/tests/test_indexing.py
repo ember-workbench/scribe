@@ -45,8 +45,9 @@ def test_signals_send_each_write_after_the_commit(django_capture_on_commit_callb
 @pytest.mark.django_db
 def test_the_reindex_command_sends_all_records_in_batches(api, settings):
     engine = MemoryEngine()
-    indexer = Indexer(engine, map=note_doc, batch_size=2,
-                      source=lambda: QuerySetSource(Note.objects.all()))
+    indexer = Indexer(
+        engine, map=note_doc, batch_size=2, source=lambda: QuerySetSource(Note.objects.all())
+    )
     settings.SCRIBE = {**settings.SCRIBE, "INDEXERS": {"notes": indexer}}
     out = StringIO()
     call_command("scribe_reindex", "notes", stdout=out)
@@ -62,8 +63,9 @@ def test_a_reindex_is_the_job_of_a_command(api):
     from scribe_django.store import DjangoStore
 
     engine = MemoryEngine()
-    indexer = Indexer(engine, map=note_doc, batch_size=2,
-                      source=lambda: QuerySetSource(Note.objects.all()))
+    indexer = Indexer(
+        engine, map=note_doc, batch_size=2, source=lambda: QuerySetSource(Note.objects.all())
+    )
     registry = Registry()
 
     @registry.register
@@ -75,8 +77,9 @@ def test_a_reindex_is_the_job_of_a_command(api):
             return (yield from indexer.reindex())
 
     store = DjangoStore()
-    run = Run(id="r1", command="notes.reindex", arguments={}, context={}, actor="ada",
-              status="queued")
+    run = Run(
+        id="r1", command="notes.reindex", arguments={}, context={}, actor="ada", status="queued"
+    )
     store.save_run(run)
     assert registry.get("notes.reindex").is_job
     job = start(store, registry, run)

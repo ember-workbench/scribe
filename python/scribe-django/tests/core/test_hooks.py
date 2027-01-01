@@ -51,7 +51,7 @@ def test_the_registry_refuses_a_command_with_an_async_policy_hook(hook):
             return None
 
     registry = Registry()
-    with pytest.raises(TypeError, match='"note.rename" has an `async` hook `allowed`'):
+    with pytest.raises(TypeError, match=r'"note.rename" has an `async` hook `allowed`'):
         registry.register(RenameNote)
     assert "note.rename" not in registry
 
@@ -106,7 +106,7 @@ def test_a_hook_that_is_not_a_function_is_an_error(hook):
         def run(self, ctx):
             return None
 
-    with pytest.raises(TypeError, match='"note.rename" has a hook `allowed` that is not a func'):
+    with pytest.raises(TypeError, match=r'"note.rename" has a hook `allowed` that is not a func'):
         Registry().register(RenameNote)
     for name in ("allowed", "filter"):
         with pytest.raises(TypeError, match=f"TokenConfig has a hook `{name}` that is not a func"):
@@ -130,7 +130,7 @@ def test_a_class_in_the_place_of_an_allowed_hook_is_an_error():
         def run(self, ctx):
             return None
 
-    with pytest.raises(TypeError, match='"note.rename" has a class as the hook `allowed`'):
+    with pytest.raises(TypeError, match=r'"note.rename" has a class as the hook `allowed`'):
         Registry().register(RenameNote)
     with pytest.raises(TypeError, match="TokenConfig has a class as the hook `allowed`"):
         TokenConfig(keys={}, indexes=[], filter=lambda user: {}, allowed=Policy)
@@ -151,7 +151,7 @@ def test_the_registry_checks_the_hook_of_a_class_whose_parent_has_one(hook):
             return None
 
     registry = Registry()
-    with pytest.raises(TypeError, match='"note.rename" has .* hook `allowed`'):
+    with pytest.raises(TypeError, match=r'"note.rename" has .* hook `allowed`'):
         registry.register(type("RenameNote", (NoteCommand,), {"allowed": hook}))
     assert "note.rename" not in registry
 

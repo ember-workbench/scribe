@@ -59,7 +59,9 @@ class ModelReverter:
         if change.op == "create":
             return self._delete(session, change.object_id)
         if change.op == "delete":
-            return self._write(session, change.object_id, change.before or {}, change.version_before)
+            return self._write(
+                session, change.object_id, change.before or {}, change.version_before
+            )
         current = self.version(session, change.object_id)
         return self._write(session, change.object_id, change.before or {}, current)
 

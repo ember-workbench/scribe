@@ -70,8 +70,9 @@ def test_a_retry_applies_nothing(client):
 
 
 def test_if_match_gives_409(client):
-    response = client.patch("/notes/1", json={"title": "A2"}, headers={**COMMAND,
-                                                                       "If-Match": '"7"'})
+    response = client.patch(
+        "/notes/1", json={"title": "A2"}, headers={**COMMAND, "If-Match": '"7"'}
+    )
     assert response.status_code == 409
     assert response.json()["errors"][0]["meta"] == {"actor": None, "seq": None, "version": 1}
 

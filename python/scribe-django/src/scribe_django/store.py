@@ -60,7 +60,7 @@ class ModelReverter:
             if name in fields and name != "version":
                 setattr(instance, name, fields[name].to_python(value))
         next_version = (version or 0) + 1
-        setattr(instance, "version", next_version)
+        instance.version = next_version
         instance.save()
         return next_version
 

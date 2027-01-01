@@ -180,11 +180,11 @@ class CommandWriteMixin:
     """
 
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        parent: Callable[..., HttpResponse] = getattr(super(), "dispatch")
+        parent: Callable[..., HttpResponse] = super().dispatch
         return _logged(request, lambda: parent(request, *args, **kwargs), None)
 
     def initial(self, request: Any, *args: Any, **kwargs: Any) -> None:
-        getattr(super(), "initial")(request, *args, **kwargs)
+        super().initial(request, *args, **kwargs)
         command = current_command()
         if command is not None:
             command.user = request.user

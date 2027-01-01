@@ -59,7 +59,9 @@ def test_each_route_waits_for_the_policy_hook_of_a_command(api, monkeypatch):
     [entry] = api.history()
     assert [api.undo(entry["id"], user=u).status_code for u in ("bob", "ada")] == [403, 201]
     assert [api.undo(entry["id"], redo=True, user=u).status_code for u in ("bob", "ada")] == [
-        403, 201]
+        403,
+        201,
+    ]
     # The hook runs on the event loop of the app, so it can use the async clients of the app.
     assert {on_loop for _, _, on_loop in seen} == {True}
 
@@ -68,17 +70,20 @@ def test_the_routes_for_search_wait_for_the_policy_hooks(monkeypatch):
     from scribe_fastapi import router
 
     queries = []
-    monkeypatch.setattr(router, "_execute", lambda session: lambda sql, params: queries.append(
-        (sql, params)) or [])
+    monkeypatch.setattr(
+        router, "_execute", lambda session: lambda sql, params: queries.append((sql, params)) or []
+    )
 
     async def owner(user):
         return {"field": "title", "op": "eq", "value": f"of {user}"}
 
-    books = SearchIndex(table="books", strategy="fts", searchable=["title"],
-                        allowed=only_ada, filter=owner)
+    books = SearchIndex(
+        table="books", strategy="fts", searchable=["title"], allowed=only_ada, filter=owner
+    )
     app, scribe = make_app("sqlite://", search={"books": books})
-    scribe.config.tokens = TokenConfig(keys={"algolia": "key"}, indexes=["books"],
-                                       filter=owner, allowed=only_ada)
+    scribe.config.tokens = TokenConfig(
+        keys={"algolia": "key"}, indexes=["books"], filter=owner, allowed=only_ada
+    )
     with TestClient(app) as client:
         api = Api(client)
         assert api.post("/search-tokens", TOKEN, user="bob").status_code == 403

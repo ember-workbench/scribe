@@ -111,7 +111,5 @@ def mint(config: TokenConfig, provider: str, index: str, user: Any, expires_at: 
         payload = _b64url(_json(claims).encode())
         return f"{header}.{payload}.{_b64url(_hmac(key, f'{header}.{payload}'))}"
     key = config.keys["algolia"]
-    query = urlencode(
-        {"filters": filter, "validUntil": str(expires_at), "restrictIndices": index}
-    )
+    query = urlencode({"filters": filter, "validUntil": str(expires_at), "restrictIndices": index})
     return base64.b64encode(f"{_hmac(key, query).hex()}{query}".encode()).decode()

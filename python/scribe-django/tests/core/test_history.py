@@ -42,7 +42,11 @@ def test_the_hook_runs_one_time_for_each_scope():
 
     reader = HistoryReader("ada", "ada", hook)
     assert [reader.reads("bob", scope) for scope in ("a:1", "b:1", "a:1", "b:1")] == [
-        True, False, True, False]
+        True,
+        False,
+        True,
+        False,
+    ]
     assert calls == [("ada", "a:1"), ("ada", "b:1")]
 
 

@@ -23,8 +23,14 @@ def test_session_jobs_run_a_job_to_the_end():
 
     with sessions.begin() as session:
         SqlStore(session).save_run(
-            Run(id="r1", command="count", arguments={"n": 2}, context={}, actor="ada",
-                status="queued")
+            Run(
+                id="r1",
+                command="count",
+                arguments={"n": 2},
+                context={},
+                actor="ada",
+                status="queued",
+            )
         )
     SessionJobs(sessions, registry).enqueue("r1")
     with sessions() as session:

@@ -48,8 +48,13 @@ def test_the_hook_gets_the_user_and_the_scope(api):
 
     api.scribe.config.reads_all_history = hook
     api.run("note.rename", {"title": "A2"}, {"note": "1"}, **GROUP)
-    api.run("note.rename", {"title": "B2"}, {"note": "2"},
-            **{"X-Command": "note.rename; scope=team:1"}, **GROUP)
+    api.run(
+        "note.rename",
+        {"title": "B2"},
+        {"note": "2"},
+        **{"X-Command": "note.rename; scope=team:1"},
+        **GROUP,
+    )
     [entry] = api.history("bob")
     assert len(entry["attributes"]["changes"]) == 2
     assert calls == [("bob", "notes:1"), ("bob", "team:1")]

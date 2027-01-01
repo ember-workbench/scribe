@@ -87,5 +87,8 @@ def test_typesense_quotes_each_value_that_is_not_a_number_or_a_boolean():
     with pytest.raises(ValueError, match="backtick"):
         policy(["a`"])
     assert [policy(2), policy(1.5), policy(Decimal("2.50")), policy(True)] == [
-        "team:=2", "team:=1.5", "team:=2.50", "team:=true"
+        "team:=2",
+        "team:=1.5",
+        "team:=2.50",
+        "team:=true",
     ]

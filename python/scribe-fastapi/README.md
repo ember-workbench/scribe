@@ -142,18 +142,22 @@ module.
 ```python
 from scribe_fastapi import Scribe, SearchIndex
 
-scribe = Scribe(session_factory=SessionLocal, get_user=current_user, search={
-    "books": SearchIndex(
-        table="books",
-        strategy="hybrid",
-        searchable=["title", "author"],
-        facets=["genre"],
-        sortable=["year"],
-        vector="embedding",
-        allowed=lambda user: user is not None,  # False gives 403
-        filter=lambda user: {"field": "owner", "op": "eq", "value": str(user.pk)},
-    )
-})
+scribe = Scribe(
+    session_factory=SessionLocal,
+    get_user=current_user,
+    search={
+        "books": SearchIndex(
+            table="books",
+            strategy="hybrid",
+            searchable=["title", "author"],
+            facets=["genre"],
+            sortable=["year"],
+            vector="embedding",
+            allowed=lambda user: user is not None,  # False gives 403
+            filter=lambda user: {"field": "owner", "op": "eq", "value": str(user.pk)},
+        )
+    },
+)
 ```
 
 `filter(user)` gives a filter that the server joins to the query filter with `and`.

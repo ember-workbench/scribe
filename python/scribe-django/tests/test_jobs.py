@@ -37,8 +37,7 @@ def jobs_registry():
 
 
 def queued(command, **args):
-    run = Run(id=command, command=command, arguments=args, context={}, actor="ada",
-              status="queued")
+    run = Run(id=command, command=command, arguments=args, context={}, actor="ada", status="queued")
     DjangoStore().save_run(run)
     return run.id
 
@@ -61,8 +60,9 @@ def test_a_job_that_raises_fails(db, jobs_registry):
 def test_celery_jobs_send_the_run_to_the_task(monkeypatch):
     sent = []
     task = types.SimpleNamespace(delay=sent.append)
-    monkeypatch.setitem(sys.modules, "scribe_django.tasks",
-                        types.SimpleNamespace(run_scribe_job=task))
+    monkeypatch.setitem(
+        sys.modules, "scribe_django.tasks", types.SimpleNamespace(run_scribe_job=task)
+    )
     CeleryJobs().enqueue("r1")
     assert sent == ["r1"]
 

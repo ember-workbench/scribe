@@ -146,6 +146,8 @@ def read_headers(get: Callable[[str], str | None]) -> Headers:
             setattr(result, attribute, parse(get(header.lower())))
         except ValueError as caught:
             result.errors.append(
-                error(400, "bad-header", "Bad header", detail=str(caught), source={"header": header})
+                error(
+                    400, "bad-header", "Bad header", detail=str(caught), source={"header": header}
+                )
             )
     return result

@@ -61,7 +61,6 @@ def reads_all_history(user: str, scope: str) -> bool | str:
     return user == "ada" or scope == "team:1" or (scope == "text:1" and "yes")
 
 
-
 def may_get_token(user: Any, provider: str, index: str) -> bool | None:
     """Bob gets no token for Algolia (`False`) and for Meilisearch (nothing)."""
     if user == "bob" and provider == "meilisearch":
@@ -239,9 +238,7 @@ class NoAnswer(Command):
         return None
 
 
-def make_app(
-    url: str, search: dict[str, SearchIndex] | None = None
-) -> tuple[FastAPI, Scribe]:
+def make_app(url: str, search: dict[str, SearchIndex] | None = None) -> tuple[FastAPI, Scribe]:
     """The app on the database at `url`. `sqlite://` is one database in memory.
 
     On Postgres, the app also has the `books` index, and the reset loads the books.

@@ -137,9 +137,7 @@ class Service:
         ]
         return Reply(200, {"data": data})
 
-    def options(
-        self, user: Any, id: str, path: str, params: Callable[[str], str | None]
-    ) -> Reply:
+    def options(self, user: Any, id: str, path: str, params: Callable[[str], str | None]) -> Reply:
         command = self.config.registry.get(id)
         if not command.allows(user, {}):
             raise forbidden()
@@ -454,7 +452,6 @@ class Service:
             },
         }
         return Reply(201, {"data": data})
-
 
     # --- search results -----------------------------------------------------------------------
 

@@ -18,6 +18,14 @@ describe('searchQueryParams', () => {
     })
   })
 
+  it('leaves out a facet that has no list of values', () => {
+    expect(params.serialize({ q: 'dune', page: 1, refinements: { genre: undefined } })).toEqual({
+      q: 'dune',
+      page: null,
+      refine: null,
+    })
+  })
+
   it('reads back what it writes', () => {
     const state = { q: 'dune', page: 3, refinements: { genre: ['a,b', 'c:d'], author: ['X'] } }
     const url = params.serialize(state)

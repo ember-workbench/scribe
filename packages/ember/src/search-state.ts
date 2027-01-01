@@ -17,6 +17,14 @@ import {
 /** The selected values of each facet. */
 export type Refinements<F extends string = string> = Partial<Record<F, string[]>>
 
+/** The facets with one selected value or more, each with its values. */
+export function refinedFacets<F extends string>(refinements: Refinements<F>): [string, string[]][] {
+  // The type permits a facet with no list (`{ genre: undefined }`).
+  return Object.entries<string[] | undefined>(refinements).filter(
+    (entry): entry is [string, string[]] => (entry[1]?.length ?? 0) > 0,
+  )
+}
+
 /** The part of the state that a URL keeps (`searchQueryParams()`). */
 export interface SearchParams<F extends string = string> {
   q: string
@@ -42,6 +50,7 @@ export interface SearchOptions<T extends Doc = Doc, F extends keyof T & string =
   /** The first query, page and refinements, for example from the URL. */
   q?: string
   page?: number
+  /** A refinement of a field that is not a facet of the index or of `facets` is ignored. */
   refinements?: Refinements<F>
   /** Called after each change of the query, page or refinements. */
   onChange?: (params: SearchParams<F>) => void
@@ -105,7 +114,7 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
     this.options = options
     this.q = options.q ?? ''
     this.page = options.page ?? 1
-    this.refinements = options.refinements ?? {}
+    this.refinements = this.facetRefinements(options.refinements ?? {})
     associateDestroyableChild(parent, this)
     registerDestructor(this, () => this.cancel())
     this.run()
@@ -141,7 +150,7 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
 
   /** True when the last search is done and found nothing. */
   get isEmpty(): boolean {
-    return this.status === 'ready' && this.result !== null && this.total === 0
+    return this.machine.matches(SearchPhase.Ready) && this.result !== null && this.total === 0
   }
 
   /** Sets the typed text. The search runs after the debounce, from page 1. */
@@ -188,9 +197,11 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
   /** The query that the state sends now. */
   get query(): SearchQuery {
     const { options } = this
-    const refined: Filter[] = Object.entries(this.refinements as Record<string, string[]>)
-      .filter(([, values]) => values.length > 0)
-      .map(([field, value]) => ({ field, op: 'in', value }))
+    const refined: Filter[] = refinedFacets(this.refinements).map(([field, value]) => ({
+      field,
+      op: 'in',
+      value,
+    }))
     const filters = [...(options.filter ? [options.filter] : []), ...refined]
     return {
       ...options.query,
@@ -211,6 +222,21 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
     this.controller?.abort()
   }
 
+  /**
+   * The refinements of the facets of the index and of `facets`. A field name can come from a
+   * URL, and some providers write it into the filter text as it is.
+   */
+  private facetRefinements(refinements: Refinements<F>): Refinements<F> {
+    const { index, facets = [] } = this.options
+    const isFacet = (field: string): field is F =>
+      [...index.facets, ...facets].some(facet => facet === field)
+    const kept: Refinements<F> = {}
+    for (const [field, values] of Object.entries<string[] | undefined>(refinements)) {
+      if (values && isFacet(field)) kept[field] = values
+    }
+    return kept
+  }
+
   /** Tells the host of a change by the user. The first search is not a change. */
   private changed(): void {
     this.options.onChange?.({ q: this.q, page: this.page, refinements: this.refinements })
@@ -229,8 +255,13 @@ export class SearchState<T extends Doc = Doc, F extends keyof T & string = keyof
     const controller = new AbortController()
     this.controller = controller
     this.machine.request()
-    this.options.provider
-      .search<T>(this.options.index.name, { ...this.query, signal: controller.signal })
+    // An `async` function gives a rejected promise for an error that `search` throws at once.
+    const search = async (): Promise<SearchResult<T>> =>
+      this.options.provider.search<T>(this.options.index.name, {
+        ...this.query,
+        signal: controller.signal,
+      })
+    search()
       .then(
         result => {
           if (controller.signal.aborted) return

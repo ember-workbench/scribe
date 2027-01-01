@@ -34,7 +34,8 @@ export interface CommandHeaders {
 const ID = /^[a-z][A-Za-z0-9_.]{0,199}$/
 const SCOPE = /^[a-z][a-z_-]{0,49}:\d{1,20}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const VERSION = /^(?:W\/)?"?(\d{1,15})"?$/
+// A quote on one side only is malformed. A weak tag must have quotes.
+const VERSION = /^(?:(\d{1,15})|(?:W\/)?"(\d{1,15})")$/
 
 function badHeader(header: string, detail: string): ErrorObject {
   return { status: '400', code: 'bad-header', title: 'Bad header', detail, source: { header } }
@@ -44,26 +45,21 @@ function blank(value: string | null | undefined): value is null | undefined | ''
   return value === null || value === undefined || value.trim() === ''
 }
 
+/** The scope of the parameters of `X-Command`: null with no parameter, undefined when malformed. */
+function readScope(params: string[]): string | null | undefined {
+  if (params.length === 0) return null
+  const scope = params.length === 1 ? /^scope=(.*)$/.exec(params[0] ?? '')?.[1] : undefined
+  return scope && SCOPE.test(scope) ? scope : undefined
+}
+
 /** Reads `X-Command`. An empty or absent header gives null. */
 export function parseCommandHeader(value: string | null | undefined): Parsed<CommandHeader | null> {
   if (blank(value)) return { ok: true, value: null }
-  const [idPart = '', ...params] = value.split(';').map(part => part.trim())
-  const fail = () =>
-    ({
-      ok: false,
-      error: badHeader(
-        HEADERS.command,
-        'Expected <command.id> or <command.id>; scope=<kind>:<id>.',
-      ),
-    }) as const
-  if (!ID.test(idPart) || params.length > 1) return fail()
-  let scope: string | null = null
-  if (params.length === 1) {
-    const match = /^scope=(.*)$/.exec(params[0] ?? '')
-    if (!match?.[1] || !SCOPE.test(match[1])) return fail()
-    scope = match[1]
-  }
-  return { ok: true, value: { id: idPart, scope } }
+  const [id = '', ...params] = value.split(';').map(part => part.trim())
+  const scope = readScope(params)
+  if (ID.test(id) && scope !== undefined) return { ok: true, value: { id, scope } }
+  const detail = 'Expected <command.id> or <command.id>; scope=<kind>:<id>.'
+  return { ok: false, error: badHeader(HEADERS.command, detail) }
 }
 
 /** Writes `X-Command`. */
@@ -75,13 +71,8 @@ export function formatCommandHeader({ id, scope }: CommandHeader): string {
 export function parseIfMatch(value: string | null | undefined): Parsed<number | null> {
   if (blank(value) || value.trim() === '*') return { ok: true, value: null }
   const match = VERSION.exec(value.trim())
-  const weak = value.trim().startsWith('W/')
-  const text = value.trim().replace(/^W\//, '')
-  // A quote on one side only is malformed. A weak tag must have quotes.
-  const quoted = text.startsWith('"') && text.endsWith('"') && text.length > 1
-  if (!match?.[1] || text.startsWith('"') !== text.endsWith('"') || (weak && !quoted))
-    return { ok: false, error: badHeader(HEADERS.ifMatch, 'Expected a version: 2, "2" or W/"2".') }
-  return { ok: true, value: Number(match[1]) }
+  if (match) return { ok: true, value: Number(match[1] ?? match[2]) }
+  return { ok: false, error: badHeader(HEADERS.ifMatch, 'Expected a version: 2, "2" or W/"2".') }
 }
 
 /** Reads a UUID header (`X-Command-Group`, `X-Command-Client-Id`). Gives it in lower case. */

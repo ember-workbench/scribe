@@ -93,6 +93,18 @@ export interface KeyPress {
   mac?: boolean
 }
 
+/** True when the command takes the key press. */
+function answers(command: Command, { combo, inField, context, mac }: KeyPress): boolean {
+  return (
+    (command.keys ?? []).some(key => normalize(key, mac) === combo) &&
+    (!inField || command.inFields === true) &&
+    (!command.surface || context.surfaces.includes(command.surface)) &&
+    available(command, context)
+  )
+}
+
+const needCount = (command: Command) => command.needs?.length ?? 0
+
 /**
  * The command that a key press runs, or null (ADR 0008):
  * - a key in a field belongs to the field, unless the command sets `inFields`;
@@ -101,12 +113,8 @@ export interface KeyPress {
  */
 export function resolveKey<C extends Command>(commands: readonly C[], press: KeyPress): C | null {
   let winner: C | null = null
-  for (const command of commands) {
-    if (!(command.keys ?? []).some(key => normalize(key, press.mac) === press.combo)) continue
-    if (press.inField && !command.inFields) continue
-    if (command.surface && !press.context.surfaces.includes(command.surface)) continue
-    if (!available(command, press.context)) continue
-    if (!winner || (command.needs?.length ?? 0) > (winner.needs?.length ?? 0)) winner = command
-  }
+  for (const command of commands)
+    if (answers(command, press) && (!winner || needCount(command) > needCount(winner)))
+      winner = command
   return winner
 }

@@ -68,29 +68,17 @@ export class UndoStack {
   }
 
   push(input: UndoInput): void {
-    const part: Part | null = input.local
-      ? { local: input.local }
-      : input.server
-        ? { server: input.server }
-        : null
+    const part = partOf(input)
     if (!part) return
     // A new action drops the entries that the user undid: they cannot be redone now.
     const kept = this.entries.filter(entry => !entry.undone)
-    const top = kept[0]
-    if (top && top.group === input.group) {
-      // The server undoes a whole group, so one server part of a group is enough.
-      const known = 'server' in part && top.parts.some(p => 'server' in p)
-      this.entries = [{ ...top, parts: known ? top.parts : [...top.parts, part] }, ...kept.slice(1)]
-    } else {
-      const entry = {
-        id: `u${++this.count}`,
-        title: input.title,
-        group: input.group,
-        parts: [part],
-        undone: false,
-      }
-      this.entries = [entry, ...kept]
-    }
+    const [top, ...older] = kept
+    if (top?.group === input.group) this.entries = [withPart(top, part), ...older]
+    else this.entries = [this.newEntry(input, part), ...kept]
+  }
+
+  private newEntry({ title, group }: UndoInput, part: Part): UndoEntry {
+    return { id: `u${++this.count}`, title, group, parts: [part], undone: false }
   }
 
   /** Undoes the newest entry that is not undone, or the given entry. */
@@ -137,6 +125,17 @@ export class UndoStack {
       ])
     await (undo ? this.client.undo(found.id) : this.client.redo(found.id))
   }
+}
+
+function partOf({ local, server }: UndoInput): Part | null {
+  if (local) return { local }
+  return server ? { server } : null
+}
+
+/** The entry with one more part. One server part is enough: the server undoes a whole group. */
+function withPart(entry: UndoEntry, part: Part): UndoEntry {
+  const known = 'server' in part && entry.parts.some(p => 'server' in p)
+  return { ...entry, parts: known ? entry.parts : [...entry.parts, part] }
 }
 
 function refusalOf(title: string, caught: unknown): Refusal {

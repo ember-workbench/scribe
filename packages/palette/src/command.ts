@@ -209,6 +209,14 @@ const nameOf = (command: CommandClass) => command.name || 'a command class'
 
 /** Refuses a class that the palette cannot use. */
 function check(command: CommandClass, known: ReadonlyMap<string, CommandClass>): void {
+  checkId(command, known)
+  if (typeof command.title !== 'string' || command.title === '')
+    throw new TypeError(`CommandRegistry: "${command.id}" has no title.`)
+  checkSteps(command)
+}
+
+/** Refuses a bad id, and an id that another class has. */
+function checkId(command: CommandClass, known: ReadonlyMap<string, CommandClass>): void {
   if (typeof command.id !== 'string' || !ID.test(command.id))
     throw new TypeError(`CommandRegistry: ${nameOf(command)} has a bad id "${String(command.id)}".`)
   const other = known.get(command.id)
@@ -216,14 +224,17 @@ function check(command: CommandClass, known: ReadonlyMap<string, CommandClass>):
     throw new TypeError(
       `CommandRegistry: ${nameOf(command)} and ${nameOf(other)} have the same id "${command.id}".`,
     )
-  if (typeof command.title !== 'string' || command.title === '')
-    throw new TypeError(`CommandRegistry: "${command.id}" has no title.`)
+}
+
+/** Refuses a step with no options, when the command has no `options` hook. */
+function checkSteps(command: CommandClass): void {
   const hooks = (command as unknown as { prototype: CommandHooks }).prototype
-  for (const step of command.steps ?? [])
-    if (!step.options && typeof hooks.options !== 'function')
-      throw new TypeError(
-        `CommandRegistry: the step "${step.name}" of "${command.id}" has no options, and the command has no options hook.`,
-      )
+  if (typeof hooks.options === 'function') return
+  const bare = command.steps?.find(step => !step.options)
+  if (bare)
+    throw new TypeError(
+      `CommandRegistry: the step "${bare.name}" of "${command.id}" has no options, and the command has no options hook.`,
+    )
 }
 
 /**

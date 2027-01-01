@@ -34,6 +34,37 @@ RSpec/MultipleExpectations:
 RSpec/ExampleLength:
   Max: 25
 
+# `q` is the typed text in the protocol (`filter[q]`). The `options` method of each command takes it.
+Naming/MethodParameterName:
+  AllowedNames:
+    - q
+    - _q
+
+# The macros `undoable` and `job` of a command class are public: `undoable false`.
+Style/OptionalBooleanParameter:
+  AllowedMethods:
+    - undoable
+    - job
+
+# These classes have a method `allowed` in the place of the hook, and Scribe must refuse them.
+Naming/PredicateMethod:
+  Exclude:
+    - spec/scribe/configuration_spec.rb
+
+# Rails makes the controller of a request, so a spec cannot give its own one.
+RSpec/AnyInstance:
+  Exclude:
+    - spec/requests/command_writes_spec.rb
+
+# The second spec of `PostgresIndex`, on a real database. It makes one table for all its examples,
+# and it drops the table after them.
+RSpec/SpecFilePathFormat:
+  Exclude:
+    - spec/scribe/search/postgres_live_spec.rb
+RSpec/BeforeAfterAll:
+  Exclude:
+    - spec/scribe/search/postgres_live_spec.rb
+
 # Bundler.require loads the gem by its name.
 Naming/FileName:
   Exclude:

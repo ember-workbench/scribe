@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+# The errors of Scribe, and the JSON:API error objects of their answers.
 module Scribe
   # An error with a status and a list of JSON:API error objects. The controllers answer with it.
   class HttpError < StandardError

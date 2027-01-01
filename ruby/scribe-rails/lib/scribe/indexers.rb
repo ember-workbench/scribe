@@ -59,8 +59,8 @@ module Scribe
       # Typesense: "To delete multiple documents by ID, you can use filter_by=id: [id1, id2, id3]".
       ID = /\A[A-Za-z0-9_-]+\z/
 
-      def initialize(url:, api_key:, collection:, **options)
-        super(**options)
+      def initialize(url:, api_key:, collection:, **)
+        super(**)
         @base = "#{url.chomp('/')}/collections/#{ERB::Util.url_encode(collection)}/documents"
         @headers = { "X-TYPESENSE-API-KEY" => api_key }
       end
@@ -86,8 +86,8 @@ module Scribe
 
     # Meilisearch: add or replace, and delete by batch. It waits for each task.
     class Meilisearch < Base
-      def initialize(url:, api_key:, index:, primary_key: "id", **options)
-        super(**options)
+      def initialize(url:, api_key:, index:, primary_key: "id", **)
+        super(**)
         @root = url.chomp("/")
         @base = "#{@root}/indexes/#{ERB::Util.url_encode(index)}/documents"
         @primary_key = primary_key
@@ -107,7 +107,9 @@ module Scribe
         loop do
           task = json("GET", "#{@root}/tasks/#{uid}", @headers)
           return if task["status"] == "succeeded"
-          raise Error, "meilisearch: task #{uid} #{task['status']}: #{task.dig('error', 'message')}" if %w[failed canceled].include?(task["status"])
+          if %w[failed canceled].include?(task["status"])
+            raise Error, "meilisearch: task #{uid} #{task['status']}: #{task.dig('error', 'message')}"
+          end
 
           pause
         end
@@ -118,8 +120,8 @@ module Scribe
     # batch page does not document the body of `deleteObject`, so a delete sends one request
     # for each id.
     class Algolia < Base
-      def initialize(app_id:, api_key:, index:, **options)
-        super(**options)
+      def initialize(app_id:, api_key:, index:, **)
+        super(**)
         @base = "https://#{app_id}.algolia.net/1/indexes/#{ERB::Util.url_encode(index)}"
         @headers = { "x-algolia-application-id" => app_id, "x-algolia-api-key" => api_key,
                      "content-type" => "application/json" }
@@ -147,8 +149,8 @@ module Scribe
 
     # Elasticsearch and OpenSearch: the `_bulk` API with `index` and `delete` actions.
     class Elasticsearch < Base
-      def initialize(url:, index:, headers: {}, refresh: nil, **options)
-        super(**options)
+      def initialize(url:, index:, headers: {}, refresh: nil, **)
+        super(**)
         query = refresh ? "?#{URI.encode_www_form(refresh: refresh)}" : ""
         @url = "#{url.chomp('/')}/#{ERB::Util.url_encode(index)}/_bulk#{query}"
         @headers = headers.merge("content-type" => "application/x-ndjson")
@@ -180,8 +182,8 @@ module Scribe
     class Pinecone < Base
       VERSION = "2026-07"
 
-      def initialize(host:, api_key:, embed:, text:, namespace: nil, **options)
-        super(**options)
+      def initialize(host:, api_key:, embed:, text:, namespace: nil, **)
+        super(**)
         @host = host.chomp("/")
         @embed = embed
         @text = text

@@ -77,7 +77,7 @@ RSpec.describe Scribe::Search::PostgresIndex do
 
     it "gives the page as a limit and an offset" do
       sql, values = index.hits_sql({ "q" => "", "page" => 3, "perPage" => 5 })
-      expect(sql).to match(/LIMIT \$1 OFFSET \$2/)
+      expect(sql).to include("LIMIT $1 OFFSET $2")
       expect(values).to eq([5, 10])
     end
 

@@ -2,7 +2,7 @@
 
 # The indexers on recorded answers of each engine (ADR 0062). No network: each spec gives the
 # `http` transport.
-RSpec.describe "Scribe indexers" do
+RSpec.describe Scribe::Indexers do
   def fixture(name) = File.read(File.expand_path("../fixtures/indexers/#{name}", __dir__))
 
   # A transport that answers each request with the next recorded answer, and keeps the requests.
@@ -59,6 +59,15 @@ RSpec.describe "Scribe indexers" do
 
   describe Scribe::Indexed do
     let(:calls) { [] }
+    let(:model) do
+      Class.new(ActiveRecord::Base) do
+        self.table_name = "notes"
+        def self.name = "IndexedNote"
+        include Scribe::Indexed
+
+        scribe_index "notes"
+      end
+    end
 
     around do |example|
       log = calls
@@ -71,15 +80,6 @@ RSpec.describe "Scribe indexers" do
       example.run
     ensure
       Scribe.config.indexers = saved
-    end
-
-    let(:model) do
-      Class.new(ActiveRecord::Base) do
-        self.table_name = "notes"
-        def self.name = "IndexedNote"
-        include Scribe::Indexed
-        scribe_index "notes"
-      end
     end
 
     it "upserts a record after a create or an update, and deletes it after a destroy" do
@@ -141,11 +141,11 @@ RSpec.describe "Scribe indexers" do
                                 [200, fixture("meilisearch-task-succeeded.json")])
       described_class.new(url: "http://meili:7700", api_key: "k", index: "books", poll: 0, http: http)
                      .upsert([{ "id" => "1", "title" => "Dune" }])
-      expect(requests.map { |r| "#{r[:method]} #{r[:url]}" }).to eq([
-                                                                     "POST http://meili:7700/indexes/books/documents?primaryKey=id",
-                                                                     "GET http://meili:7700/tasks/147",
-                                                                     "GET http://meili:7700/tasks/147"
-                                                                   ])
+      expect(requests.map { |r| "#{r[:method]} #{r[:url]}" }).to eq(
+        ["POST http://meili:7700/indexes/books/documents?primaryKey=id",
+         "GET http://meili:7700/tasks/147",
+         "GET http://meili:7700/tasks/147"]
+      )
       expect(JSON.parse(requests.first[:body])).to eq([{ "id" => "1", "title" => "Dune" }])
       expect(requests.first[:headers]).to include("Authorization" => "Bearer k")
     end
@@ -158,7 +158,8 @@ RSpec.describe "Scribe indexers" do
     end
 
     it "deletes by batch" do
-      http, requests = recorded([202, fixture("meilisearch-task-enqueued.json")], [200, fixture("meilisearch-task-succeeded.json")])
+      http, requests = recorded([202, fixture("meilisearch-task-enqueued.json")],
+                                [200, fixture("meilisearch-task-succeeded.json")])
       described_class.new(url: "http://meili:7700", api_key: "k", index: "books", poll: 0, http: http).delete(%w[1 2])
       expect(requests.first[:url]).to eq("http://meili:7700/indexes/books/documents/delete-batch")
       expect(JSON.parse(requests.first[:body])).to eq(%w[1 2])
@@ -170,10 +171,10 @@ RSpec.describe "Scribe indexers" do
       http, requests = recorded([200, fixture("algolia-batch.json")], [200, fixture("algolia-task-published.json")])
       described_class.new(app_id: "app", api_key: "k", index: "books", poll: 0, http: http)
                      .upsert([{ "id" => "1", "title" => "Dune" }])
-      expect(requests.map { |r| "#{r[:method]} #{r[:url]}" }).to eq([
-                                                                     "POST https://app.algolia.net/1/indexes/books/batch",
-                                                                     "GET https://app.algolia.net/1/indexes/books/task/1514562690001"
-                                                                   ])
+      expect(requests.map { |r| "#{r[:method]} #{r[:url]}" }).to eq(
+        ["POST https://app.algolia.net/1/indexes/books/batch",
+         "GET https://app.algolia.net/1/indexes/books/task/1514562690001"]
+      )
       expect(JSON.parse(requests.first[:body]))
         .to eq({ "requests" => [{ "action" => "addObject", "body" => { "objectID" => "1", "title" => "Dune" } }] })
       expect(requests.first[:headers]).to include("x-algolia-application-id" => "app", "x-algolia-api-key" => "k")
@@ -220,13 +221,9 @@ RSpec.describe "Scribe indexers" do
                               { "id" => "2", "title" => "Foundation", "tags" => %w[a b] }])
       expect(requests.first[:url]).to eq("https://books-abc.svc.pinecone.io/vectors/upsert")
       expect(requests.first[:headers]).to include("Api-Key" => "k", "X-Pinecone-Api-Version" => "2026-07")
-      expect(JSON.parse(requests.first[:body])).to eq({
-                                                        "namespace" => "books",
-                                                        "vectors" => [
-                                                          { "id" => "1", "values" => [4, 1], "metadata" => { "title" => "Dune", "year" => 1965 } },
-                                                          { "id" => "2", "values" => [10, 1], "metadata" => { "title" => "Foundation", "tags" => %w[a b] } }
-                                                        ]
-                                                      })
+      vectors = [{ "id" => "1", "values" => [4, 1], "metadata" => { "title" => "Dune", "year" => 1965 } },
+                 { "id" => "2", "values" => [10, 1], "metadata" => { "title" => "Foundation", "tags" => %w[a b] } }]
+      expect(JSON.parse(requests.first[:body])).to eq({ "namespace" => "books", "vectors" => vectors })
     end
 
     it "deletes vectors by id" do

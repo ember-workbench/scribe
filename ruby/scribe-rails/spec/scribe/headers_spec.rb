@@ -60,7 +60,7 @@ RSpec.describe Scribe::Headers do
     it "gives one error for each bad header" do
       expect { read("X-Command-Group" => "x", "If-Match" => "W/2") }.to raise_error(Scribe::HttpError) { |error|
         expect(error.status).to eq(400)
-        expect(error.errors.map { |e| e[:source][:header] }).to eq(["X-Command-Group", "If-Match"])
+        expect(error.errors.map { |e| e[:source][:header] }).to eq(%w[X-Command-Group If-Match])
         expect(error.errors.map { |e| e[:code] }.uniq).to eq(["bad-header"])
       }
     end

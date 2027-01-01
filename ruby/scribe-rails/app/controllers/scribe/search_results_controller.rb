@@ -9,7 +9,7 @@ module Scribe
     def create
       items = document.is_a?(Hash) && document["data"].is_a?(Array) ? document["data"] : []
       invalid!("/data", "data is a list of searches") if items.empty?
-      searches = items.each_with_index.map { |item, n| prepare(item, n) }
+      searches = items.each_with_index.map { |item, index| prepare(item, index) }
       results = searches.map do |config, query|
         config[:index].search(query)
       rescue Search::Error => e
@@ -24,16 +24,16 @@ module Scribe
 
     private
 
-    def prepare(item, n)
+    def prepare(item, index)
       attributes = attributes_of(item)
       name = attributes["index"].to_s
       config = Scribe.config.search&.[](name)
       unless config
         raise HttpError.one(404, "not-found", "Index #{name} does not exist",
-                            source: { pointer: "/data/#{n}/attributes/index" })
+                            source: { pointer: "/data/#{index}/attributes/index" })
       end
       forbidden! unless config[:allowed].nil? || config[:allowed].call(scribe_user)
-      query = check_query(config[:index].schema, attributes["query"], "/data/#{n}/attributes/query")
+      query = check_query(config[:index].schema, attributes["query"], "/data/#{index}/attributes/query")
       # The policy filter comes after the check: it can name a column that is not in the schema.
       policy = config[:filter]&.call(scribe_user)&.deep_stringify_keys
       query["filter"] = query["filter"] ? { "and" => [policy, query["filter"]] } : policy if policy
@@ -89,11 +89,14 @@ module Scribe
         invalid!("#{pointer}/vector", "vector is a list of numbers")
       end
       ratio = semantic["ratio"]
-      invalid!("#{pointer}/ratio", "ratio is a number from 0 to 1") unless ratio.nil? || (ratio.is_a?(Numeric) && ratio.between?(0, 1))
+      return if ratio.nil? || (ratio.is_a?(Numeric) && ratio.between?(0, 1))
+
+      invalid!("#{pointer}/ratio", "ratio is a number from 0 to 1")
     end
 
     def check_names(names, allowed, pointer)
       return if names.nil? || names == false
+
       invalid!(pointer, "a list of field names") unless names.is_a?(Array)
 
       names.each_with_index do |name, i|

@@ -3,6 +3,7 @@
 # A host endpoint with the write wrapper, for the specs of `Scribe::CommandWrites`.
 class NotesController < ActionController::API
   include Scribe::CommandWrites
+
   scribe_commands only: :update
 
   def update

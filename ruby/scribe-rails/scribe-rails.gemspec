@@ -8,7 +8,8 @@ Gem::Specification.new do |spec|
   spec.authors = ["Joe Gaudet"]
   spec.email = ["joe@joegaudet.com"]
 
-  spec.summary = "Scribe for Rails: the command server, the command log with undo, the search endpoint, scoped search keys and indexers."
+  spec.summary = "Scribe for Rails: the command server, the command log with undo, the search endpoint, " \
+                 "scoped search keys and indexers."
   spec.homepage = "https://ember-workbench.dev/scribe/"
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.3"
@@ -20,8 +21,8 @@ Gem::Specification.new do |spec|
   spec.files = Dir["lib/**/*.{rb,tt,rake}", "app/**/*.rb", "config/**/*.rb", "db/**/*.rb", "LICENSE", "README.md"]
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "railties", ">= 7.1", "< 9"
-  spec.add_dependency "activerecord", ">= 7.1", "< 9"
   spec.add_dependency "activejob", ">= 7.1", "< 9"
+  spec.add_dependency "activerecord", ">= 7.1", "< 9"
   spec.add_dependency "json_schemer", "~> 2.3"
+  spec.add_dependency "railties", ">= 7.1", "< 9"
 end

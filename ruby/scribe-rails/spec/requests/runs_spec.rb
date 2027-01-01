@@ -109,9 +109,22 @@ RSpec.describe "Runs", type: :request do
     expect(api(:get, "/command-runs/#{id}").status).to eq(404)
   end
 
-  it "keeps no change of a run that fails" do
+  it "answers 404 for a run on a record that does not exist" do
     run_command("note.rename", { title: "A2" }, { note: "99" })
     expect(last_response.status).to eq(404)
+    expect(history).to eq([])
+  end
+
+  # The command writes and records, then it fails.
+  it "keeps no change of a run that fails" do
+    allow(Scribe).to receive(:record).and_wrap_original do |record, *args|
+      record.call(*args)
+      raise "The command failed after the write."
+    end
+    run_command("note.rename", { title: "A2" }, { note: "1" })
+    expect(last_response.status).to eq(500)
+    expect(error_codes).to eq(["command-failed"])
+    expect(titles).to eq(%w[Alpha Beta Gamma])
     expect(history).to eq([])
   end
 

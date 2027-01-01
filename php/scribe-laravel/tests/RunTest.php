@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use Scribe\Laravel\Command;
+use Scribe\Laravel\Facades\Scribe;
+use Scribe\Laravel\Invocation;
 use Workbench\App\ConformanceApp;
 use Workbench\App\Note;
 
@@ -89,8 +92,30 @@ it('applies a retry with the same client id only once', function () {
 });
 
 it('rolls back the writes of a command that fails', function () {
-    $this->postJson('/scribe/command-runs', runBody('note.rename', ['title' => 'X'], ['note' => '99']), api())
+    Scribe::commands([new class extends Command
+    {
+        public string $id = 'note.rename_and_fail';
+
+        public string $title = 'Rename note 1, then fail';
+
+        public function scope(array $context): ?string
+        {
+            return 'notes:1';
+        }
+
+        public function handle(Invocation $run): mixed
+        {
+            $note = Note::query()->findOrFail(1);
+            $before = $note->getAttributes();
+            $note->update(['title' => 'X']);
+            Scribe::record($note, $before, $note->getAttributes());
+            throw new RuntimeException('The command failed after the write.');
+        }
+    }]);
+
+    $this->postJson('/scribe/command-runs', runBody('note.rename_and_fail'), api())
         ->assertStatus(500)->assertJsonPath('errors.0.code', 'command-failed');
+    expect(Note::query()->find(1)->title)->toBe('Alpha');
     expect($this->get('/scribe/history-entries?filter[scope]=notes:1', api())->json('data'))->toBe([]);
 });
 

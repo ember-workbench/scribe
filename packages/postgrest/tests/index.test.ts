@@ -173,6 +173,13 @@ describe('postgrest on the shipped SQL function (PGlite)', () => {
     expect(file).toBe(SEARCH_MIGRATION)
   })
 
+  // The loop below leaves out a case when `supports` has no feature for it.
+  it('has the features of the search function', () => {
+    expect([...provider.supports].sort()).toEqual(
+      ['text', 'facets', 'highlight', 'typo', 'sort', 'filters'].sort(),
+    )
+  })
+
   for (const testCase of searchCases())
     if (testCase.requires.every(feature => provider.supports.includes(feature)))
       it(testCase.name, () => testCase.run(provider))

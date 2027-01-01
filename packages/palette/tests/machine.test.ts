@@ -321,16 +321,23 @@ describe('the command instances', () => {
   })
 
   it('gives the instance and the result of a run to onResult', async () => {
+    class Count extends Command {
+      static id = 'book.count'
+      static title = 'Count the books'
+      run() {
+        return { count: 3 }
+      }
+    }
     const results: [Command, unknown][] = []
     const m = new PaletteMachine({
-      commands: local(),
+      commands: new CommandRegistry([Count]),
       onResult: (command, result) => void results.push([command, result]),
     })
     m.open()
-    m.type('go to settings')
+    m.type('count')
     m.choose(m.items[0]!)
     await at(m, PaletteState.Closed)
-    expect(results[0]?.[0]).toBeInstanceOf(GoSettings)
+    expect(results).toEqual([[expect.any(Count), { count: 3 }]])
   })
 
   it('asks the options hook of the command for a step with no options', async () => {

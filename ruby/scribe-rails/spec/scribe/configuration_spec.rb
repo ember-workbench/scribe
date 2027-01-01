@@ -3,6 +3,9 @@
 # The command registry of the host: `config.commands` (ADR 0018).
 RSpec.describe Scribe::Configuration do
   let(:config) { described_class.new }
+  let(:misplaced) do
+    'Scribe: "note.wipe" has a method `allowed` in the place of its hook. Give the hook as a block: allowed { … }.'
+  end
 
   def command(id, title = "A command")
     Class.new(Scribe::Command) do
@@ -41,10 +44,6 @@ RSpec.describe Scribe::Configuration do
     expect { config.command_classes }.to raise_error(ArgumentError, "Scribe: NoId has no id.")
     config.commands = %w[NoTitle]
     expect { config.command_classes }.to raise_error(ArgumentError, 'Scribe: "untitled" has no title.')
-  end
-
-  let(:misplaced) do
-    'Scribe: "note.wipe" has a method `allowed` in the place of its hook. Give the hook as a block: allowed { … }.'
   end
 
   # The hook is the block of the macro `allowed`. A method is not the hook.

@@ -12,25 +12,31 @@ module Scribe
     end
 
     def options
-      command = Scribe.config.find_command(params[:id])
-      raise HttpError.one(404, "not-found", "Command #{params[:id]} does not exist") unless command
-
-      forbidden! unless command.allowed?(scribe_user, {})
-
+      command = permitted_command
       step = filter("step").to_s
       q = filter("q").to_s
       # shortcut: the command gives all options and the server cuts the page; give the command
       # the page if a step has many options.
       all = command.new(user: scribe_user).options(step, q)
       page = all[page_start, page_size] || []
+      following = page_start + page_size
       data = page.each_with_index.map { |option, index| option_resource("#{command.command_id}:#{step}", option, index) }
-      more = page_start + page_size < all.size
-      link = more && next_link("/commands/#{command.command_id}/options", { "filter[step]" => step, "filter[q]" => q },
-                               page_start + page_size)
-      render_document(200, { data: data, links: { next: link || nil } })
+      if following < all.size
+        link = next_link("/commands/#{command.command_id}/options", { "filter[step]" => step, "filter[q]" => q }, following)
+      end
+      render_document(200, { data: data, links: { next: link } })
     end
 
     private
+
+    # The command of the path. Else 404 or 403.
+    def permitted_command
+      command = Scribe.config.find_command(params[:id])
+      raise HttpError.one(404, "not-found", "Command #{params[:id]} does not exist") unless command
+
+      forbidden! unless command.allowed?(scribe_user, {})
+      command
+    end
 
     def option_resource(prefix, option, index)
       attributes = option.to_h.compact

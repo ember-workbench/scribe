@@ -41,7 +41,7 @@ module Scribe
         model: instance.class.model_name.singular,
         record_type: instance.class.name,
         record_id: instance.id.to_s,
-        op: op_of(before, after),
+        op: (before && (after ? "update" : "delete")) || "create",
         before: before_kept,
         after: after_kept,
         version_before: before&.fetch("version", nil),
@@ -49,13 +49,6 @@ module Scribe
       }
       nil
     end
-
-    def op_of(before, after)
-      return "create" if before.nil?
-
-      after.nil? ? "delete" : "update"
-    end
-    private_class_method :op_of
 
     # An update keeps only the changed fields. A create and a delete keep the full record.
     def kept(before, after)

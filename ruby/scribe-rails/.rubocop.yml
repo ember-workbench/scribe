@@ -37,6 +37,7 @@ RSpec/ExampleLength:
 # `q` is the typed text in the protocol (`filter[q]`). The `options` method of each command takes it.
 Naming/MethodParameterName:
   AllowedNames:
+    - id
     - q
     - _q
 

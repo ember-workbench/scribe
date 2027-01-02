@@ -1,15 +1,5 @@
 name: pages
 
-# Publishes docs/site to GitHub Pages at ember-workbench.dev/scribe/.
-#
-# docs/site/index.html is the landing page, with the Joinery tokens in docs/site/joinery
-# (`pnpm site:css`). The guide build writes docs/site/guide and docs/site/404.html, so the deep
-# links of the guide load. `pnpm site:build` builds the Jig stories of test-app into
-# docs/site/stories. `pnpm site:check` then checks that each local link of the landing page
-# resolves, before the upload.
-#
-# The deploy works only when the Pages source of the repository is "GitHub Actions"
-# (Settings, Pages).
 on:
   push:
     branches: [main]
@@ -20,60 +10,29 @@ on:
       - 'scripts/site-*.mjs'
       - 'packages/*/src/**'
       - '.github/workflows/pages.yml'
+      - 'package.json'
   workflow_dispatch:
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
+  workflow_run:
+    workflows: [release]
+    types: [completed]
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 jobs:
-  # The build and the deploy are two jobs. In one job, the deploy step asked for the artifact
-  # too soon after the upload and did not find it, and a second run uploaded a second artifact.
-  build:
-    permissions:
-      contents: read
-      pages: read
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.11.1
-          # No `cache: pnpm`: unprivileged jobs can write that store, so a deploy job never
-          # restores it.
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm guide:build
-      - run: pnpm site:build
-      - run: pnpm site:check
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
-        with:
-          path: docs/site
-
-  deploy:
-    permissions:
-      pages: write
-      id-token: write
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
-    steps:
-      # Pages can refuse a deployment for a short time ("Deployment failed, try again later").
-      # Wait, then try one more time, so that a push publishes with no re-run by hand.
-      - id: deployment
-        continue-on-error: true
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
-      - if: steps.deployment.outcome == 'failure'
-        run: sleep 60
-      - id: retry
-        if: steps.deployment.outcome == 'failure'
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+  pages:
+    # Refresh Pages only after a successful tag run.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        startsWith(github.event.workflow_run.head_branch, 'v')))
+    uses: ember-workbench/release-kit/.github/workflows/pages.yml@7891561277fdf22fed0f00abc9a292d80f93ffff
+    with:
+      build: pnpm build:pages
+      directory: docs/site
+      cache: false
+      node-version: '24.11.1'

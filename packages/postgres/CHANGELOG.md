@@ -1,5 +1,14 @@
 # @scribe-ts/postgres
 
+## 2.0.0
+
+### Patch Changes
+
+- Updated dependencies [4ebcd1a]
+- Updated dependencies [3147ed2]
+  - @scribe-ts/core@2.0.0
+  - @scribe-ts/protocol@2.0.0
+
 ## 1.1.0
 
 ### Patch Changes

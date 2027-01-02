@@ -1,5 +1,13 @@
 # @scribe-ts/protocol
 
+## 2.0.0
+
+### Patch Changes
+
+- 3147ed2: The long functions and the template of the palette are in smaller parts, and the header parsers of the
+  protocol too. The behavior does not change. The style of `<s.Results>` is a safe string, so Ember gives
+  no warning about it.
+
 ## 1.1.0
 
 ### Patch Changes

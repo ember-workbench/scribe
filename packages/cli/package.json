@@ -1,6 +1,6 @@
 {
   "name": "@scribe-ts/cli",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Copy the source of the Scribe search, palette and providers into your Ember app, and update it: shadcn's `add`, for Ember.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

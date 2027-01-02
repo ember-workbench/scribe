@@ -1,5 +1,18 @@
 # @scribe-ts/next
 
+## 2.0.0
+
+### Patch Changes
+
+- Updated dependencies [5882fc0]
+- Updated dependencies [4ebcd1a]
+- Updated dependencies [3ab0b0f]
+- Updated dependencies [fd1f6c3]
+- Updated dependencies [c970df8]
+- Updated dependencies [dfd7456]
+- Updated dependencies [23b403f]
+  - @scribe-ts/server@2.0.0
+
 ## 1.1.0
 
 ### Patch Changes

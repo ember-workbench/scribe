@@ -24,8 +24,6 @@ export default tseslint.config(
       'docs-app/tmp/**',
       'test-app/tmp/**',
       '**/*.cjs',
-      // The Ember Workbench release kit: a copy, checked by scripts/release-kit.test.mjs.
-      'scripts/release-kit/**',
       // The Ember Workbench footer kit: a copy and the component that it writes, checked by
       // scripts/workbench-footer.test.mjs.
       'scripts/workbench-footer/**',

@@ -14,10 +14,6 @@ docs/site/joinery/
 docs/site/404.html
 # The gems have their own formatter (rubocop).
 ruby/
-# The Workbench release kit: a copy, locked by scripts/release-kit/lock.json, and the
-# workflow that it writes from release-kit.json (node scripts/release-kit/release-kit.mjs).
-scripts/release-kit/
-.github/workflows/release.yml
 # The Ember Workbench footer: a copy of the kit and the files it writes. Change
 # workbench-footer.json, then run `node scripts/workbench-footer/footer.mjs`.
 scripts/workbench-footer/
